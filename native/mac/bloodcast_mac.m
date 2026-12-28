@@ -120,6 +120,20 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
 uint64_t bloodcast_less_motion(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
 uint64_t bloodcast_more_contrast(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast; }
 
+static NSColor *scrim_color(CGFloat alpha) { return [NSColor colorWithSRGBRed:0.055 green:0.043 blue:0.045 alpha:alpha]; }
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+API_AVAILABLE(macos(26.0))
+static void set_menu_glass(BloodcastGlass *g, CGFloat radius) {
+    bool clear = !bloodcast_more_contrast();
+    g.style = clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
+    g.wantsLayer = YES;
+    g.layer.cornerRadius = radius;
+    g.layer.cornerCurve = kCACornerCurveContinuous;
+    g.layer.backgroundColor = clear ? scrim_color(0.65).CGColor : nil;
+}
+#endif
+
 // Fades in the menu on a palette that was there already. Its words fade with it, in `draw`. The words of the
 // other controls come at once, so their glass does too: without it they would stand bare on the rows.
 static void appear(NSView *control) {
@@ -200,7 +214,7 @@ uint64_t bloodcast_glass_sync(float scrim_alpha, float fade_h, const float *rect
             g_scrim.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
             [root addSubview:g_scrim positioned:NSWindowBelow relativeTo:metal];
         }
-        g_scrim.layer.backgroundColor = [NSColor colorWithSRGBRed:0.055 green:0.043 blue:0.045 alpha:scrim_alpha].CGColor;
+        g_scrim.layer.backgroundColor = scrim_color(scrim_alpha).CGColor;
         sync_fade(metal, fade_h);
         size_t n = count / 5;
         for (size_t i = 0; i < MAX_CONTROLS; i++) {
@@ -217,7 +231,10 @@ uint64_t bloodcast_glass_sync(float scrim_alpha, float fade_h, const float *rect
                 g_controls[i] = g;
                 g.hidden = YES;
             }
-            if (g.hidden) { g.hidden = NO; if (i == MENU_CONTROL) appear(g); }
+            if (g.hidden) {
+                g.hidden = NO;
+                if (i == MENU_CONTROL) { set_menu_glass(g, r[4]); appear(g); }
+            }
             g.cornerRadius = r[4];
             if (!NSEqualRects(g.frame, frame)) g.frame = frame;
         }

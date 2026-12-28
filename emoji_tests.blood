@@ -213,6 +213,15 @@ test "an emoji whose skin tones the system lacks is shown without one" {
     assert emoji_actions(s, s.results[dancers]).len() == 2u64 && emoji_actions(s, s.results[shake]).len() == 3u64
 }
 
+test "a view does not wait for the files that the search asked for" {
+    let s = State {}
+    update(mut s, .SetQuery("qqqq"))
+    s.look.asked = wanted_files(s)
+    s.look.waiting = true
+    update(mut s, .SetMode(.Emoji))
+    assert s.results.len() == 0u64 && !s.look.waiting && spoken(s).starts_with("No results")
+}
+
 test "on Linux the fonts decide about the symbols too" {
     let s = State { os: .Linux }
     update(mut s, .SetMode(.Emoji))

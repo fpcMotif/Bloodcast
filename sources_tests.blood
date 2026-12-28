@@ -68,7 +68,7 @@ test "a new link gets a line of its own, whatever the file ends with" {
 
 test "built-in sources are complete" {
     let sys = builtin_system(.Mac, Desk {})
-    assert sys.len() == 29u64
+    assert sys.len() == 34u64
     for i in 0..sys.len() {
         assert sys[i].name.len() > 0u64
         assert (sys[i].command.len() > 0u64) != (sys[i].deed is .Some(_))

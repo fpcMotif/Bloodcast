@@ -136,3 +136,50 @@ uint64_t bloodcast_media(uint64_t which) {
     if (r) dbus_message_unref(r);
     return r != NULL;
 }
+
+#define PORTAL "org.freedesktop.portal.Desktop"
+
+static bool timing;
+// What the desktop calls our wish to stay awake, once it has answered.
+static char *held;
+
+static void let_go(void) {
+    if (!held) return;
+    bloodcast_ask(bloodcast_bus(), dbus_message_new_method_call(PORTAL, held, "org.freedesktop.portal.Request", "Close"), WAIT_MS, NULL, NULL);
+    free(held);
+    held = NULL;
+}
+
+static void holds(DBusMessage *answer, void *unused) {
+    (void)unused;
+    const char *path = NULL;
+    if (!answer || !dbus_message_get_args(answer, NULL, DBUS_TYPE_OBJECT_PATH, &path, DBUS_TYPE_INVALID)) return;
+    let_go();
+    held = strdup(path);
+    // The timer ended before the desktop answered.
+    if (!timing) let_go();
+}
+
+// Has the desktop not suspend by itself while a timer runs, or no longer. The display may go off meanwhile. A desktop
+// without a portal suspends, and the timer rings when it wakes. Ends with Bloodcast.
+void bloodcast_keep_time(uint64_t on) {
+    if (timing == (on != 0)) return;
+    timing = on != 0;
+    if (!timing) { let_go(); return; }
+    DBusMessage *call = dbus_message_new_method_call(PORTAL, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Inhibit", "Inhibit");
+    const char *window = "", *key = "reason", *why = "A timer is running";
+    uint32_t suspend = 4;
+    DBusMessageIter all, list, pair, value;
+    dbus_message_iter_init_append(call, &all);
+    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &window);
+    dbus_message_iter_append_basic(&all, DBUS_TYPE_UINT32, &suspend);
+    dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &list);
+    dbus_message_iter_open_container(&list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
+    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
+    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, "s", &value);
+    dbus_message_iter_append_basic(&value, DBUS_TYPE_STRING, &why);
+    dbus_message_iter_close_container(&pair, &value);
+    dbus_message_iter_close_container(&list, &pair);
+    dbus_message_iter_close_container(&all, &list);
+    bloodcast_ask(bloodcast_bus(), call, 5000, holds, NULL);
+}

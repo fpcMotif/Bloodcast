@@ -443,15 +443,23 @@ float bloodcast_scale(uint64_t settings) {
     return 1.0f;
 }
 
-// Says `text` for a moment, while the palette is hidden.
-void bloodcast_tell(const uint8_t *bytes, size_t len) {
+static void add_hint(DBusMessageIter *list, const char *key, int type, const void *is) {
+    DBusMessageIter pair, value;
+    dbus_message_iter_open_container(list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
+    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
+    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, (char[]){ (char)type, 0 }, &value);
+    dbus_message_iter_append_basic(&value, type, is);
+    dbus_message_iter_close_container(&pair, &value);
+    dbus_message_iter_close_container(list, &pair);
+}
+
+// Says `text` for `ms`. With a `sound`, by its name in the desktop's theme, it stays in the desktop's list after that.
+static void notify(const char *text, int32_t ms, const char *sound) {
     DBusMessage *call = dbus_message_new_method_call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify");
-    char *text = bloodcast_text_of(bytes, len);
-    const char *name = "Bloodcast", *icon = "bloodcast", *body = "", *key = "transient";
+    const char *name = "Bloodcast", *icon = "bloodcast", *body = "";
     uint32_t replaces = 0;
-    int32_t ms = 2500;
     dbus_bool_t yes = TRUE;
-    DBusMessageIter all, list, pair, value;
+    DBusMessageIter all, list;
     dbus_message_iter_init_append(call, &all);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &name);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_UINT32, &replaces);
@@ -461,14 +469,38 @@ void bloodcast_tell(const uint8_t *bytes, size_t len) {
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "s", &list);
     dbus_message_iter_close_container(&all, &list);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &list);
-    dbus_message_iter_open_container(&list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, "b", &value);
-    dbus_message_iter_append_basic(&value, DBUS_TYPE_BOOLEAN, &yes);
-    dbus_message_iter_close_container(&pair, &value);
-    dbus_message_iter_close_container(&list, &pair);
+    if (sound) add_hint(&list, "sound-name", DBUS_TYPE_STRING, &sound);
+    else add_hint(&list, "transient", DBUS_TYPE_BOOLEAN, &yes);
     dbus_message_iter_close_container(&all, &list);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_INT32, &ms);
     bloodcast_ask(bloodcast_bus(), call, 5000, NULL, NULL);
+}
+
+// Says `text` for a moment, while the palette is hidden.
+void bloodcast_tell(const uint8_t *bytes, size_t len) {
+    char *text = bloodcast_text_of(bytes, len);
+    notify(text, 2500, NULL);
     free(text);
+}
+
+#define ALARM "alarm-clock-elapsed"
+
+// Plays the sound where the desktop's notifications have none. Without a player there is only the text.
+static void sound_unless_played(DBusMessage *answer, void *unused) {
+    (void)unused;
+    char **can = NULL;
+    int n = 0;
+    bool plays = false;
+    if (answer && dbus_message_get_args(answer, NULL, DBUS_TYPE_ARRAY, DBUS_TYPE_STRING, &can, &n, DBUS_TYPE_INVALID)) for (int i = 0; i < n; i++) if (!strcmp(can[i], "sound")) plays = true;
+    dbus_free_string_array(can);
+    static const char play[] = "f=/usr/share/sounds/freedesktop/stereo/" ALARM ".oga; { canberra-gtk-play -i " ALARM " || pw-play $f || paplay $f; } >/dev/null 2>&1; true";
+    if (!plays) bloodcast_run(1, 0, (const uint8_t *)play, sizeof play - 1);
+}
+
+// A timer is up: the same for longer, with a sound.
+void bloodcast_ring(const uint8_t *bytes, size_t len) {
+    char *text = bloodcast_text_of(bytes, len);
+    notify(text, 10000, ALARM);
+    free(text);
+    bloodcast_ask(bloodcast_bus(), dbus_message_new_method_call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "GetCapabilities"), 5000, sound_unless_played, NULL);
 }

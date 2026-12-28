@@ -21,6 +21,7 @@ struct wl_interface;
 char *bloodcast_text_of(const uint8_t *bytes, size_t len);
 uint64_t bloodcast_put_text(const char *text, uint8_t *out, size_t cap);
 void bloodcast_tell(const uint8_t *text, size_t len);
+uint64_t bloodcast_run(uint64_t own_rights, uint64_t keep, const uint8_t *command, size_t len);
 // printf into a string to free.
 char *bloodcast_format(const char *format, ...) __attribute__((format(printf, 1, 2)));
 

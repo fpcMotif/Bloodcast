@@ -243,5 +243,5 @@ fn choose_menu(mut s: State, id: u64) needs { Native } {
 /// What an app would answer in the self-check.
 fn made_up_menus(mut s: State) {
     s.app_menus.state = .Reading
-    take_menus(mut s, "more\n1\tNotes\tSettings…\t44\t0\t0\t0\t0\n2\tFile\tNew Note\t78\t0\t0\t0\t0\n3\tFile › Export as\tPDF…\t0\t0\t0\t0\t0\nmore\n4\tEdit\tPaste and Match Style\t86\t0\t0\t3\t0\n5\tEdit › Find\tFind Next\t71\t0\t0\t0\t0\n6\tView\tShow Folders\t83\t0\t0\t6\t1\ndone\n7\tView\tEnter Full Screen\t70\t0\t0\t24\t0\n")
+    take_menus(mut s, "more\n2\tFile\tNew Note\t78\t0\t0\t0\t0\n3\tFile › Export as\tPDF…\t0\t0\t0\t0\t0\nmore\n4\tEdit\tPaste and Match Style\t86\t0\t0\t3\t0\n5\tEdit › Find\tFind Next\t71\t0\t0\t0\t0\n6\tView\tShow Folders\t83\t0\t0\t6\t1\ndone\n7\tView\tEnter Full Screen\t70\t0\t0\t24\t0\n1\tNotes\tSettings…\t44\t0\t0\t0\t0\n")
 }

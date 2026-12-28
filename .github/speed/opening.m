@@ -1,0 +1,97 @@
+// opening MODE ROUNDS LABEL: presses the shortcut and times how the palette comes up. Every line is LABEL MODE ROUND WHAT MS.
+// warm: the palette was hidden a moment ago. rest: the process was replaced and has no window.
+// list: polls the window list. film: compares pictures of the screen (ScreenCaptureKit).
+#import <AppKit/AppKit.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
+#include <libproc.h>
+#include <sys/resource.h>
+#include <time.h>
+static uint64_t now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static void key(int code, uint64_t flags, bool down) { CGEventRef e = CGEventCreateKeyboardEvent(NULL, code, down); CGEventSetFlags(e, flags); CGEventPost(kCGHIDEventTap, e); CFRelease(e); }
+static pid_t find(void) { pid_t all[4096]; int n = proc_listallpids(all, sizeof all); pid_t best = 0; for (int i = 0; i < n; i++) { char name[64] = {0}; proc_name(all[i], name, sizeof name); if (!strcmp(name, "bloodcast") && all[i] > best) best = all[i]; } return best; }
+// 0 when the palette is not on screen, else its alpha, at least 0.001.
+static double seen(void) {
+    double alpha = 0;
+    NSArray *l = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, 0));
+    for (NSDictionary *w in l) {
+        CGRect r; CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &r);
+        if ([[w[(id)kCGWindowOwnerName] lowercaseString] isEqual:@"bloodcast"] && r.size.width > 300) alpha = MAX(0.001, [w[(id)kCGWindowAlpha] doubleValue]);
+    }
+    return alpha;
+}
+@interface Film : NSObject <SCStreamOutput> @end
+static NSMutableArray *g_frames; // time, and a thumbnail of the middle of the screen
+@implementation Film
+- (void)stream:(SCStream *)s didOutputSampleBuffer:(CMSampleBufferRef)b ofType:(SCStreamOutputType)t {
+    CVPixelBufferRef p = CMSampleBufferGetImageBuffer(b);
+    if (!p) return;
+    NSArray *a = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, NO);
+    uint64_t at = [a.firstObject[SCStreamFrameInfoDisplayTime] unsignedLongLongValue];
+    static mach_timebase_info_data_t tb; if (!tb.denom) mach_timebase_info(&tb);
+    at = at * tb.numer / tb.denom;
+    CVPixelBufferLockBaseAddress(p, 1);
+    size_t w = CVPixelBufferGetWidth(p), h = CVPixelBufferGetHeight(p), row = CVPixelBufferGetBytesPerRow(p);
+    const uint8_t *px = CVPixelBufferGetBaseAddress(p);
+    NSMutableData *d = [NSMutableData data];
+    for (size_t y = 0; y < h; y += 4) for (size_t x = 0; x < w; x += 4) [d appendBytes:px + y * row + x * 4 length:3];
+    CVPixelBufferUnlockBaseAddress(p, 1);
+    @synchronized (g_frames) { [g_frames addObject:@[@(at), d]]; }
+}
+@end
+static double apart(NSData *a, NSData *b) { const uint8_t *p = a.bytes, *q = b.bytes; double s = 0; for (NSUInteger i = 0; i < MIN(a.length, b.length); i++) s += abs(p[i] - q[i]); return s / MAX(1, a.length); }
+int main(int c, char **v) { @autoreleasepool {
+    [NSApplication sharedApplication];
+    bool rest = !strncmp(v[1], "rest", 4), film = strstr(v[1], "film") != NULL;
+    int rounds = atoi(v[2]);
+    SCStream *stream = nil;
+    static Film *f;
+    if (film) {
+        g_frames = [NSMutableArray array]; f = [Film new];
+        dispatch_semaphore_t ok = dispatch_semaphore_create(0); __block SCShareableContent *all = nil;
+        [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *x, NSError *e) { all = x; if (e) NSLog(@"%@", e); dispatch_semaphore_signal(ok); }];
+        dispatch_semaphore_wait(ok, dispatch_time(0, 10 * NSEC_PER_SEC));
+        if (!all.displays.count) { puts("no film"); return 0; }
+        SCDisplay *d = all.displays[0];
+        SCStreamConfiguration *how = [SCStreamConfiguration new];
+        how.width = d.width / 4; how.height = d.height / 4; how.minimumFrameInterval = kCMTimeZero; how.pixelFormat = kCVPixelFormatType_32BGRA; how.showsCursor = NO; how.queueDepth = 6;
+        stream = [[SCStream alloc] initWithFilter:[[SCContentFilter alloc] initWithDisplay:d excludingWindows:@[]] configuration:how delegate:nil];
+        [stream addStreamOutput:f type:SCStreamOutputTypeScreen sampleHandlerQueue:dispatch_queue_create("film", 0) error:nil];
+        [stream startCaptureWithCompletionHandler:^(NSError *e) { if (e) NSLog(@"%@", e); dispatch_semaphore_signal(ok); }];
+        dispatch_semaphore_wait(ok, dispatch_time(0, 10 * NSEC_PER_SEC));
+    }
+    for (int i = 0; i < rounds; i++) @autoreleasepool {
+        if (rest) { // Wait until a fresh process has taken over, and has settled.
+            pid_t was = find(); uint64_t from = now();
+            while (find() == was && now() - from < 25e9) usleep(50000);
+            if (find() == was) { printf("%s %s %d stuck 0\n", v[3], v[1], i); }
+            usleep(1500000);
+            struct rusage_info_v4 r; if (!proc_pid_rusage(find(), RUSAGE_INFO_V4, (rusage_info_t *)&r)) printf("%s %s %d rest-MB %.2f\n", v[3], v[1], i, r.ri_phys_footprint / 1048576.0);
+        } else usleep(700000);
+        @synchronized (g_frames) { while (g_frames.count > 1) [g_frames removeObjectAtIndex:0]; }
+        FILE *m = fopen("/tmp/bloodcast-marks.txt", "a");
+        uint64_t t0 = now(); if (m) { fprintf(m, "0 %llu POST %s %s %d\n", t0, v[3], v[1], i); fclose(m); }
+        t0 = now(); key(49, kCGEventFlagMaskAlternate, true);
+        uint64_t on = 0, half = 0, full = 0; bool up = false;
+        while (now() - t0 < (film ? 900e6 : 700e6)) {
+            uint64_t t = now();
+            if (!up && t - t0 > 40e6) { key(49, 0, false); up = true; }
+            if (film) { usleep(5000); continue; }
+            double a = seen(); t = now();
+            if (a > 0 && !on) on = t; if (a >= 0.5 && !half) half = t; if (a >= 0.99 && !full) full = t;
+            if (full && up) break;
+            usleep(300);
+        }
+        if (!film) printf("%s %s %d on-screen %.1f\n%s %s %d half %.1f\n%s %s %d solid %.1f\n", v[3], v[1], i, on ? (on - t0) / 1e6 : -1, v[3], v[1], i, half ? (half - t0) / 1e6 : -1, v[3], v[1], i, full ? (full - t0) / 1e6 : -1);
+        else @synchronized (g_frames) {
+            NSArray *first = g_frames.firstObject, *last = g_frames.lastObject; double whole = apart(first[1], last[1]); double a1 = -1, a2 = -1;
+            for (NSArray *x in g_frames) { double at = ([x[0] unsignedLongLongValue] - (double)t0) / 1e6; if (at < 0) continue; double part = apart(first[1], x[1]) / MAX(whole, 1e-9); if (part > 0.1 && a1 < 0) a1 = at; if (apart(x[1], last[1]) < 0.1 * whole && a2 < 0) a2 = at; }
+            printf("%s %s %d first-light %.1f\n%s %s %d there %.1f\n%s %s %d change %.2f\n", v[3], v[1], i, a1, v[3], v[1], i, a2, v[3], v[1], i, whole);
+        }
+        fflush(stdout);
+        usleep(400000);
+        key(53, 0, true); usleep(30000); key(53, 0, false);
+        usleep(300000);
+        if (seen() > 0) { printf("%s %s %d not-hidden 1\n", v[3], v[1], i); key(53, 0, true); usleep(30000); key(53, 0, false); usleep(300000); }
+    }
+    if (stream) { dispatch_semaphore_t ok = dispatch_semaphore_create(0); [stream stopCaptureWithCompletionHandler:^(NSError *e) { dispatch_semaphore_signal(ok); }]; dispatch_semaphore_wait(ok, dispatch_time(0, 3 * NSEC_PER_SEC)); }
+} return 0; }

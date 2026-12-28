@@ -1159,6 +1159,24 @@ test "a menu drops from its row and comes to rest where it was placed" {
     }
 }
 
+test "the highlight of a menu stretches on its way, and is one row tall when it arrives" {
+    let s = fixture()
+    let w = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
+    update(mut s, .OpenActions)
+    at(mut s, mut w, 1000u64)
+    let light = menu_id().child("glide").child("light")
+    let from = w.rect_of(light) ?? ui.Rect.zero()
+    assert from.h == MENU_ROW_H
+    s.menu.sel = s.menu.items.len() - 1u64
+    at(mut s, mut w, 1000u64)
+    at(mut s, mut w, 1040u64)
+    let between = w.rect_of(light) ?? ui.Rect.zero()
+    assert between.y >= from.y && between.h > MENU_ROW_H && between.h <= 2.0 * MENU_ROW_H
+    at(mut s, mut w, 2000u64)
+    let there = w.rect_of(light) ?? ui.Rect.zero()
+    assert there.h == MENU_ROW_H && there.y > between.y && key_on(w, menu_id(), s.menu.sel) && !w.wants_frame()
+}
+
 test "a palette that opens again is at rest, whatever was open before" {
     let s = fixture()
     update(mut s, .SetMode(.Clipboard))

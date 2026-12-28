@@ -43,6 +43,13 @@ Bloodcast is written in [Blood](https://github.com/anomalyco/blood), Copyright (
 app contains its runtime and interface library. See [its MIT license](licenses/BLOOD-LICENSE.txt), [the
 works it builds on](licenses/THIRD-PARTY-NOTICES.md) and [the Unicode license](licenses/UNICODE-LICENSE.txt).
 
+## BloodHeroUI
+
+The empty view and its button are components of [BloodHeroUI](https://github.com/Porabuild/BloodHeroUI) 0.2.0,
+Copyright 2026 BloodHeroUI contributors, which the app contains. It is used under
+[the Apache License 2.0](licenses/BLOODHEROUI-LICENSE.txt). [Its notices](licenses/BLOODHEROUI-NOTICE.txt) name the
+works it builds on, among them HeroUI and the Lucide icons.
+
 ## Leech
 
 The glow of the selected row, in `glow.blood`, is modelled on the Metal shaders of

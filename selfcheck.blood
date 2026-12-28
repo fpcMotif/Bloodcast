@@ -176,10 +176,11 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
     if now < c.due || (s.headless && c.turns < 3u64) { return }
     // The main loop handles actions and hide requests after this check.
     if c.turns == 1u64 && (s.want_hide || !(s.action is .None)) { return }
-    // Some things take a slow Mac a few seconds: to bring Settings to the front, to open the palette beside it,
-    // to make the first picture of a file, to hand over a key, and to close Quick Look. They have to happen, but not
-    // by the next step.
+    // Some things take a slow Mac a few seconds: to bring another app or Settings to the front, to open the palette
+    // beside it, to make the first picture of a file, to hand over a key, and to close Quick Look. They have to happen,
+    // but not by the next step.
     let there = match c.step {
+        10 => !p.visible
         31 | 43 => s.pane.note_bad
         32 => s.prefs.hotkey == "ctrl+option+k"
         49 => Native.form_state() == 31u64

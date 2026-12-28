@@ -1,0 +1,490 @@
+diff --git a/art.blood b/art.blood
+index cb63fc5..57c8e78 100644
+--- a/art.blood
++++ b/art.blood
+@@ -154,6 +154,23 @@ fn Shelf.drop_thumbs_but(mut h: Shelf, mut sh: ui.Window, keep: Vec<ArtSpec>) ne
+     h.art.retain(|a| !(a.spec.kind is .Thumb) || keep.contains(a.spec))
+ }
+ 
++/// Whether an icon is one that macOS draws, or one of `native/icons.inc`.
++priv fn ArtSpec.native_kind(a: ArtSpec) -> u64 { if a.kind is .File { 0u64 } else { 1u64 } }
++
++/// Draw the icons of the view that opens next, for the Bloodcast that replaces this one.
++fn keep_art(s: State) needs { Native } {
++    let scale = if s.art.scale > 0.0 { s.art.scale } else { Native.scale(0u64) }
++    for a in wanted_art(s) {
++        if !(a.kind is .Thumb) { Native.keep_icon(a.native_kind(), a.size, a.pt, scale, a.ink, a.name) }
++    }
++}
++
++/// Let go of the icons that macOS draws, so that `prepare` asks for them again.
++fn Shelf.drop_files(mut h: Shelf, mut sh: ui.Window) needs { ui.WindowHost } {
++    for a in h.art { if a.spec.kind is .File { sh.release_image(a.image) } }
++    h.art.retain(|a| !(a.spec.kind is .File))
++}
++
+ /// Draw and upload the icons in `wanted` that are missing, at most `limit`. Returns whether there are
+ /// new ones to show; the rest follow on the next turn.
+ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f32, limit: u64) -> bool needs { ui.WindowHost, Native } {
+@@ -187,8 +204,7 @@ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f
+             break
+         }
+         if bytes.len() == 0u64 { bytes = Vec.filled<u8>(262144u64, 0u8) }
+-        let kind = if spec.kind is .File { 0u64 } else { 1u64 }
+-        let side = Native.draw_icon(kind, spec.size, spec.pt, scale, spec.ink, spec.name, mut bytes)
++        let side = Native.draw_icon(spec.native_kind(), spec.size, spec.pt, scale, spec.ink, spec.name, mut bytes)
+         // macOS is slow with this one, which wakes the loop when it is there.
+         if side == ICON_LATER { continue }
+         made += 1u64
+diff --git a/main.blood b/main.blood
+index 6888692..08e25bf 100644
+--- a/main.blood
++++ b/main.blood
+@@ -135,21 +135,29 @@ fn PaletteWindow.hide(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
+     s.look.peeked = ""
+     s.art.drop_thumbs_but(mut p.sh, [])
+     reset_after_hide(mut s)
++    Native.mark("hidden")
++    Native.marks_out()
+     p.w.invalidate()
+     s.dirty = true
+ }
+ 
+ fn PaletteWindow.show(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost, Native, std.sys.Clock } {
++    Native.mark("show")
+     s.now = wall_seconds()
+     if !s.headless && front_app(false).len() > 0u64 { p.be_regular(false) }
+     if !s.sandbox {
++        Native.mark("regular")
+         s.utc_offset = Native.utc_offset()
+         s.running = running_apps()
++        Native.mark("running")
+         s.front_app = front_app(true)
++        Native.mark("front")
+         s.can_paste = s.prefs.paste && Native.can_paste() == 1u64
++        Native.mark("canpaste")
+     }
+     expire_clips(mut s)
+     rebuild(mut s)
++    Native.mark("rebuild")
+     s.status = ""
+     if s.notice.len() > 0u64 {
+         let text = s.notice.clone()
+@@ -158,23 +166,34 @@ fn PaletteWindow.show(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
+     }
+     // Asked before the first frame, which would say that there are no files.
+     poll_files(mut s, true)
++    Native.mark("files")
+     if !s.headless { p.place() }
++    Native.mark("place")
+     s.shows += 1
+     p.w.prefer(if s.headless { ui.MotionPref.Instant } else { motion_pref() })
+     s.more_contrast = Native.more_contrast() == 1u64
+     if !s.headless {
+         Native.rest(0u64)
++        Native.mark("layers")
+         s.native_glass = sync_glass(s, p.w)
+     }
++    Native.mark("glass")
+     let _ = s.art.prepare(mut p.sh, wanted_art(s), if s.headless { 2.0 } else { Native.scale(0u64) }, ART_TO_OPEN)
++    Native.mark("art")
+     p.w.invalidate()
+     let k = p.w.step_host_with(s, mut p.sh, draw)
++    Native.mark("step")
+     if !s.headless {
+         let _ = p.sh.present(mut p.w, k, true)
++        Native.mark("present")
+         let _ = sync_glass(s, p.w)
+         Native.settings_aside()
++        Native.mark("glass2")
+         Native.arrive()
++        Native.mark("arrive")
+         p.sh.set_visible(true)
++        Native.mark("visible")
++        Native.check_icons()
+     } else { present_check(mut s, mut p.sh, mut p.w, k) }
+     p.w.input_with(mut s, ui.Input.Focus { id: search_id() }, draw, on_msg)
+     p.w.invalidate()
+@@ -183,10 +202,12 @@ fn PaletteWindow.show(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
+     p.left = false
+     p.lost_at = 0u64
+     s.dirty = true
++    Native.mark("focus")
+ }
+ 
+ /// Draw what changed.
+ fn PaletteWindow.frame(mut p: PaletteWindow, mut s: State, dirty: bool) needs { ui.WindowHost, Native } {
++    if Native.icons_outdated() == 1u64 { s.art.drop_files(mut p.sh) }
+     // Blood redraws by itself after input, so look for newly needed icons on every turn.
+     let fresh = s.art.prepare(mut p.sh, wanted_art(s), if s.headless { 2.0 } else { Native.scale(0u64) }, ART_PER_TURN)
+     if dirty || fresh { p.w.invalidate() }
+@@ -198,7 +219,9 @@ fn PaletteWindow.frame(mut p: PaletteWindow, mut s: State, dirty: bool) needs {
+         present_check(mut s, mut p.sh, mut p.w, kind)
+         return
+     }
++    Native.mark("step+")
+     let _ = p.sh.present(mut p.w, kind, p.w.wants_frame())
++    Native.mark("present+")
+     let native = sync_glass(s, p.w)
+     if native != s.native_glass {
+         s.native_glass = native
+@@ -211,6 +234,7 @@ fn PaletteWindow.listen(mut p: PaletteWindow, mut s: State, wait_ms: u64) -> boo
+     std.buf.fill(mut p.ev, no_event())
+     let ev: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut p.ev, 0u64, 32u64)
+     if !p.sh.poll_inputs_with(wait_ms, mut ev, mut p.w, mut s, ui.OutlineText {}, draw, on_msg) { return false }
++    if p.visible { Native.mark("polled") }
+     let scrolling = false
+     let moved: Option<(f32, f32)> = .None
+     let pressed: Vec<u32> = []
+@@ -219,6 +243,7 @@ fn PaletteWindow.listen(mut p: PaletteWindow, mut s: State, wait_ms: u64) -> boo
+         if k == ui.engine.EV_HOTKEY {
+             // Not a key of the view: that has none until the palette was drawn once.
+             let id = p.ev.get(i).a.to_u32()
++            Native.mark("hotkey")
+             if id == HOTKEY_ID { s.toggle = true } else if id > HOTKEY_ID { pressed.push(id) }
+         }
+         if k == ui.engine.EV_SCROLL {
+@@ -352,26 +377,32 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+     let quiet = !headless && (renewed || Native.opened_at_login() == 1u64)
+     let pressed = if quiet { rest(mut state) } else { 0u32 }
+     if state.want_quit { return 0u8 }
++    Native.mark("rested")
+     let sh = ui.Window.open(WIN_W, WIN_H, "Bloodcast", ui.tokens.Theme.Dark, if headless { ui.SurfaceMode.Headless {} } else { ui.SurfaceMode.FloatingPanel { start_hidden: true, focus: ui.PanelFocus.Activating, min_w_pt: 460.0, min_h_pt: 320.0 } })
+     if !sh.is_open() {
+         std.sys.Stdio.eprintln("bloodcast: could not open the palette window")
+         return 2u8
+     }
++    Native.mark("w:open")
+     if !headless && !sh.set_glass(ui.GlassKnobs.glass(ui.GlassStyle.Regular, PANEL_RADIUS)) {
+         std.sys.Stdio.eprintln("bloodcast: native glass is not available on this system")
+     }
++    Native.mark("w:glass")
+     if !headless { let _ = sh.set_dock_icon_visible(false) }
+     let w: ui.Scene<Msg> = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+     let p = PaletteWindow { sh, w, ev: std.buf.filled<ui.engine.HostEvent>(32u64, no_event()) }
++    Native.mark("w:scene")
+     let unregistered = false
+     let reads = true
+     let said = ""
+     let expired_at = state.now
+     apply_hotkeys(mut state, mut p.sh)
++    Native.mark("w:keys")
+     if pressed == HOTKEY_ID { state.summon = true } else if pressed > HOTKEY_ID { p.press(mut state, [pressed]) }
+     if state.sandbox { check_first_shortcut(mut check, mut p, mut state) }
+     if !quiet { p.show(mut state) }
+     sync_menus(state)
++    Native.mark("w:menus")
+     let used_at = std.sys.Clock.now()
+     while p.sh.is_open() {
+         Native.turn()
+diff --git a/native.blood b/native.blood
+index 51ea4fd..9db11a5 100644
+--- a/native.blood
++++ b/native.blood
+@@ -7,6 +7,8 @@ const SCRIM_ALPHA_MORE: f32 = 0.95
+ const FADE_H: f32 = 64.0
+ 
+ extern service Native {
++    fn mark(name: [u8]) = "bloodcast_mark"
++    fn marks_out() = "bloodcast_marks_out"
+     fn turn() = "bloodcast_turn"
+     fn offscreen_turn() = "bloodcast_offscreen_turn"
+     fn rest(rest: u64) = "bloodcast_rest"
+@@ -95,6 +97,9 @@ extern service Native {
+     fn scale(settings: u64) -> f32 = "bloodcast_scale"
+     fn name_key(name: [u8], mut out: [u8]) -> u64 = "bloodcast_name_key"
+     fn draw_icon(kind: u64, box: f32, pt: f32, scale: f32, ink: u32, name: [u8], mut out: [u8]) -> u64 = "bloodcast_draw_icon"
++    fn keep_icon(kind: u64, box: f32, pt: f32, scale: f32, ink: u32, name: [u8]) = "bloodcast_keep_icon"
++    fn check_icons() = "bloodcast_check_icons"
++    fn icons_outdated() -> u64 = "bloodcast_icons_outdated"
+     fn photograph(settings: u64, path: [u8]) -> u64 = "bloodcast_photograph"
+ }
+ 
+diff --git a/native/bloodcast_mac.m b/native/bloodcast_mac.m
+index fdedd9d..7cbc49f 100644
+--- a/native/bloodcast_mac.m
++++ b/native/bloodcast_mac.m
+@@ -6,11 +6,13 @@
+ // glass therefore bends the rows that scroll beneath it. It never takes clicks.
+ #import "shared.h"
+ #import <Carbon/Carbon.h>
++#import <Metal/Metal.h>
+ #import <QuartzCore/QuartzCore.h>
+ #import <ServiceManagement/ServiceManagement.h>
+ #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+ #include <crt_externs.h>
+ #include <dlfcn.h>
++#include <pthread.h>
+ #include <fcntl.h>
+ #include <mach-o/dyld.h>
+ #include <malloc/malloc.h>
+@@ -37,6 +39,51 @@ API_AVAILABLE(macos(26.0))
+ @end
+ #endif
+ 
++// Measuring only.
++#include <objc/runtime.h>
++#include <time.h>
++static struct { uint64_t at; char name[28]; } g_marks[4096];
++static int g_mark_count;
++static pthread_mutex_t g_mark_lock = PTHREAD_MUTEX_INITIALIZER;
++static void mark_at(uint64_t at, const char *name, size_t len) {
++    pthread_mutex_lock(&g_mark_lock);
++    if (g_mark_count < 4096) {
++        g_marks[g_mark_count].at = at;
++        size_t n = MIN(len, sizeof g_marks[0].name - 1);
++        memcpy(g_marks[g_mark_count].name, name, n);
++        g_marks[g_mark_count++].name[n] = 0;
++    }
++    pthread_mutex_unlock(&g_mark_lock);
++}
++void bloodcast_mark(const uint8_t *name, size_t len) { mark_at(clock_gettime_nsec_np(CLOCK_UPTIME_RAW), (const char *)name, len); }
++static void mark(const char *name) { bloodcast_mark((const uint8_t *)name, strlen(name)); }
++void bloodcast_marks_out(void) {
++    pthread_mutex_lock(&g_mark_lock);
++    FILE *f = fopen("/tmp/bloodcast-marks.txt", "a");
++    for (int i = 0; f && i < g_mark_count; i++) fprintf(f, "%d %llu %s\n", getpid(), g_marks[i].at, g_marks[i].name);
++    if (f) fclose(f);
++    g_mark_count = 0;
++    pthread_mutex_unlock(&g_mark_lock);
++}
++static IMP g_front, g_active, g_next, g_icon_for;
++static void t_front(id me, SEL s, id x) { mark("[front"); ((void (*)(id, SEL, id))g_front)(me, s, x); mark("front]"); }
++static void t_active(id me, SEL s, BOOL x) { mark("[activate"); ((void (*)(id, SEL, BOOL))g_active)(me, s, x); mark("activate]"); }
++static id t_icon(id me, SEL s, id x) { mark("[icon"); id i = ((id (*)(id, SEL, id))g_icon_for)(me, s, x); mark("icon]"); return i; }
++static id t_next(id me, SEL s) {
++    mark("[drawable");
++    id<CAMetalDrawable> d = ((id (*)(id, SEL))g_next)(me, s);
++    mark("drawable]");
++    [d addPresentedHandler:^(id<MTLDrawable> p) { CFTimeInterval t = p.presentedTime; mark(t > 0 ? "shown-frame" : "unshown-frame"); if (t > 0) mark_at((uint64_t)(t * 1e9), "frame-on-glass", 14); }];
++    return d;
++}
++static IMP swap(Class c, SEL s, void *with) { return method_setImplementation(class_getInstanceMethod(c, s), (IMP)with); }
++__attribute__((constructor)) static void measure(void) {
++    g_front = swap(NSWindow.class, @selector(makeKeyAndOrderFront:), t_front);
++    g_active = swap(NSApplication.class, @selector(activateIgnoringOtherApps:), t_active);
++    g_next = swap(CAMetalLayer.class, @selector(nextDrawable), t_next);
++    g_icon_for = swap(NSWorkspace.class, @selector(iconForFile:), t_icon);
++}
++
+ static __weak NSView *g_root;
+ static NSView *g_scrim;
+ static CAGradientLayer *g_fade;
+@@ -1047,6 +1094,39 @@ uint64_t bloodcast_busy(void) {
+         || CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType) < 5.0;
+ }
+ 
++// Icons that were drawn before anybody asked, by what they are of. A fresh Bloodcast gets those of the first
++// view from the one it replaces, because drawing them is slow in a new process.
++static NSMutableDictionary<NSString *, NSData *> *g_ready;
++// One of them does not look like that any more.
++static bool g_outdated;
++
++static NSData *icons_packed(void) {
++    NSMutableData *all = [NSMutableData data];
++    for (NSString *key in g_ready) {
++        NSData *k = [key dataUsingEncoding:NSUTF8StringEncoding], *px = g_ready[key];
++        uint32_t n[2] = {(uint32_t)k.length, (uint32_t)px.length};
++        [all appendBytes:n length:sizeof n];
++        [all appendData:k];
++        [all appendData:px];
++    }
++    return all;
++}
++
++static void icons_unpack(const uint8_t *bytes, size_t len) {
++    uint32_t n[2];
++    g_ready = [NSMutableDictionary dictionary];
++    while (len > sizeof n) {
++        memcpy(n, bytes, sizeof n);
++        bytes += sizeof n;
++        len -= sizeof n;
++        if (n[0] > len || n[1] > len - n[0]) return;
++        NSString *key = bloodcast_text_of(bytes, n[0]);
++        if (key) g_ready[key] = [NSData dataWithBytes:bytes + n[0] length:n[1]];
++        bytes += (size_t)n[0] + n[1];
++        len -= (size_t)n[0] + n[1];
++    }
++}
++
+ #define FRESH @"--fresh"
+ 
+ // What a new Bloodcast gets from the one it replaces: memory that both have, with the copies after this.
+@@ -1055,6 +1135,7 @@ struct handover {
+     pid_t old;
+     uint64_t length;
+     uint64_t pictures; // How many bytes of copied pictures follow the text.
++    uint64_t icons; // And how many of drawn icons after those.
+     uint32_t reopened; // The user opened the app while the old one was already leaving.
+ };
+ 
+@@ -1120,16 +1201,19 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
+     int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+     if (fd < 0) return 0;
+     NSData *pictures = bloodcast_pictures_packed();
+-    size_t size = sizeof(struct handover) + len + pictures.length;
++    NSData *icons = icons_packed();
++    size_t size = sizeof(struct handover) + len + pictures.length + icons.length;
+     struct handover *h = ftruncate(fd, (off_t)size) == 0 ? mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
+     close(fd);
+     if (h == MAP_FAILED) { shm_unlink(name); return 0; }
+     h->old = getpid();
+     h->length = len;
+     h->pictures = pictures.length;
++    h->icons = icons.length;
+     h->reopened = false;
+     memcpy(h + 1, keep, len);
+     memcpy((uint8_t *)(h + 1) + len, pictures.bytes, pictures.length);
++    memcpy((uint8_t *)(h + 1) + len + pictures.length, icons.bytes, icons.length);
+     @autoreleasepool {
+         NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
+         how.createsNewApplicationInstance = YES;
+@@ -1186,7 +1270,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
+     if (len > g_handover_size - sizeof *g_handover) return 0;
+     if (len > cap) return len;
+     memcpy(out, g_handover + 1, len);
+-    if (g_handover->pictures <= g_handover_size - sizeof *g_handover - len) bloodcast_pictures_unpack((const uint8_t *)(g_handover + 1) + len, g_handover->pictures);
++    const uint8_t *rest = (const uint8_t *)(g_handover + 1) + len;
++    uint64_t left = g_handover_size - sizeof *g_handover - len, pictures = g_handover->pictures;
++    if (pictures <= left) {
++        bloodcast_pictures_unpack(rest, pictures);
++        if (g_handover->icons <= left - pictures) icons_unpack(rest + pictures, g_handover->icons);
++    }
+     munmap(g_handover, g_handover_size);
+     g_handover = NULL;
+     return len;
+@@ -1204,6 +1293,8 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
+     EventHotKeyID which;
+     if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof which, NULL, &which) != noErr
+         || which.signature != 'BLcr') return eventNotHandledErr;
++    mark_at((uint64_t)(GetEventTime(event) * 1e9), "key-event", 9);
++    mark("key-heard");
+     if (!g_pressed) g_pressed = which.id;
+     bloodcast_wake_loop();
+     return noErr;
+@@ -1334,6 +1425,26 @@ static NSData *file_icon(NSString *path, size_t side) {
+     return now;
+ }
+ 
++// Where the icon of the app or file `name` is taken from. An empty name stands for Bloodcast itself.
++static NSString *icon_path(NSString *name) {
++    NSString *path = name.length ? name.stringByResolvingSymlinksInPath : NSBundle.mainBundle.bundlePath;
++    // Another macOS can keep a pane's icon elsewhere. The app it opens in will do.
++    bool gone = [path.pathExtension isEqualToString:@"appex"] && ![NSFileManager.defaultManager fileExistsAtPath:path];
++    return gone ? @"/System/Applications/System Settings.app" : path;
++}
++
++// Premultiplied pixels as straight ones.
++static void straighten(uint8_t *px, size_t side) {
++    for (size_t i = 0; i < side * side; i++) {
++        uint8_t *p = px + i * 4;
++        if (p[3] > 0 && p[3] < 255) for (int k = 0; k < 3; k++) p[k] = (uint8_t)MIN(255, (p[k] * 255 + p[3] / 2) / p[3]);
++    }
++}
++
++static NSString *icon_key(uint64_t kind, float box, float pt, float scale, uint32_t ink, const uint8_t *name, size_t len) {
++    return [NSString stringWithFormat:@"%llu %.1f %.1f %.2f %06x %@", kind, box, pt, scale, ink, bloodcast_text_of(name, len)];
++}
++
+ // Draws one icon as straight-alpha sRGB RGBA in a square of `box` points at `scale`, and returns its
+ // side in pixels, 0 when `name` has no icon, or all ones while it is being made.
+ //   kind 0: the icon of the app or file at path `name`, or of Bloodcast itself when `name` is empty
+@@ -1343,6 +1454,11 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
+     @autoreleasepool {
+         size_t side = (size_t)lroundf(box * scale);
+         if (side == 0 || side * side * 4 > cap) return 0;
++        NSData *ready = g_ready.count ? g_ready[icon_key(kind, box, pt, scale, ink, name, name_len)] : nil;
++        if (ready.length == side * side * 4) {
++            memcpy(out, ready.bytes, ready.length);
++            return side;
++        }
+         memset(out, 0, side * side * 4);
+         NSString *n = [[NSString alloc] initWithBytes:name length:name_len encoding:NSUTF8StringEncoding];
+         if (!n) return 0;
+@@ -1362,20 +1478,54 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
+             }
+             return side;
+         }
+-        NSString *path = n.length ? n.stringByResolvingSymlinksInPath : NSBundle.mainBundle.bundlePath;
+-        // Another macOS can keep a pane's icon elsewhere. The app it opens in will do.
+-        if ([path.pathExtension isEqualToString:@"appex"] && ![NSFileManager.defaultManager fileExistsAtPath:path]) path = @"/System/Applications/System Settings.app";
+-        NSData *px = file_icon(path, side);
++        NSData *px = file_icon(icon_path(n), side);
+         if (!px) return UINT64_MAX;
+         memcpy(out, px.bytes, px.length);
+-        for (size_t i = 0; i < side * side; i++) {
+-            uint8_t *p = out + i * 4;
+-            if (p[3] > 0 && p[3] < 255) for (int k = 0; k < 3; k++) p[k] = (uint8_t)MIN(255, (p[k] * 255 + p[3] / 2) / p[3]);
+-        }
++        straighten(out, side);
+         return side;
+     }
+ }
+ 
++// Draws one icon for the Bloodcast that replaces this one. The arguments are those of `bloodcast_draw_icon`.
++void bloodcast_keep_icon(uint64_t kind, float box, float pt, float scale, uint32_t ink, const uint8_t *name, size_t name_len) {
++    @autoreleasepool {
++        size_t side = (size_t)lroundf(box * scale);
++        NSMutableData *px = [NSMutableData dataWithLength:side * side * 4];
++        if (bloodcast_draw_icon(kind, box, pt, scale, ink, name, name_len, px.mutableBytes, px.length) != side) return;
++        if (!g_ready) g_ready = [NSMutableDictionary dictionary];
++        g_ready[icon_key(kind, box, pt, scale, ink, name, name_len)] = px;
++    }
++}
++
++// To be called once the palette is open. Lets go of the icons from the Bloodcast before this one, and looks a
++// little later whether macOS still draws them like that.
++void bloodcast_check_icons(void) {
++    NSDictionary<NSString *, NSData *> *were = g_ready;
++    g_ready = nil;
++    if (!were.count) return;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
++        for (NSString *key in were) {
++            if (![key hasPrefix:@"0 "]) continue;
++            NSString *name = key;
++            for (int i = 0; i < 5; i++) name = [name substringFromIndex:[name rangeOfString:@" "].location + 1];
++            size_t side = (size_t)lround(sqrt(were[key].length / 4.0));
++            make_file_icon(icon_path(name), side, ^(NSData *px) {
++                NSMutableData *now = [px mutableCopy];
++                straighten(now.mutableBytes, side);
++                if ([now isEqualToData:were[key]]) return;
++                dispatch_async(dispatch_get_main_queue(), ^{ g_outdated = true; bloodcast_wake_loop(); });
++            });
++        }
++    });
++}
++
++// Whether the icons of files have to be drawn anew, once.
++uint64_t bloodcast_icons_outdated(void) {
++    bool was = g_outdated;
++    g_outdated = false;
++    return was;
++}
++
+ // Saves the palette or the settings window as macOS shows it, glass included, for the self-check. An app
+ // may always look at its own windows. Returns 0 when that is not possible.
+ uint64_t bloodcast_photograph(uint64_t settings, const uint8_t *path, size_t len) {
+diff --git a/rest.blood b/rest.blood
+index a140062..5c868fa 100644
+--- a/rest.blood
++++ b/rest.blood
+@@ -4,7 +4,7 @@
+ namespace bloodcast
+ 
+ /// How long the palette and Settings must have been away, in nanoseconds.
+-const REST_AFTER_NS: u64 = 60000000000
++const REST_AFTER_NS: u64 = 1000000000
+ 
+ /// What the next start needs to go on, as text: a line of facts, then a line for each copy with the bytes
+ /// of its two texts after it.
+@@ -86,7 +86,9 @@ priv fn called(s: State) -> bool {
+ 
+ /// Start anew, resting. Comes back when that is not possible, or not now.
+ fn renew(s: State) needs { Native } {
+-    if may_rest(s) && Native.busy() == 0u64 { let _ = Native.renew(pack(s)) }
++    if !may_rest(s) || Native.busy() != 0u64 { return }
++    keep_art(s)
++    let _ = Native.renew(pack(s))
+ }
+ 
+ /// What the Bloodcast before this one handed over, or `""` when this is an ordinary start.

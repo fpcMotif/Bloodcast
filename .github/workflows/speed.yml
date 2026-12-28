@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - name: Get Blood
         run: ./scripts/get-blood.sh "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
-      - run: SAMPLE=1 TURNS=1 REST=8 bash .github/speed/measure.sh
+      - run: SAMPLE=1 TURNS=2 WARM=10 REST=6 FILM=5 bash .github/speed/measure.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

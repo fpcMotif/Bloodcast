@@ -10,7 +10,12 @@
 - `shell show` in `commands.tsv` shows what a command prints, `shell copy` copies it, and `confirm` asks first
 - The import from Raycast keeps placeholders and takes links with several arguments
 - Emoji & Symbols: find any emoji or symbol by name or meaning, with the ones you used last first, your skin tone, and Return to paste it
+- Window commands: halves, thirds, quarters, center, maximize, restore, next display and more, from the search, an alias or a global shortcut
+- Open Windows lists every window, and Return goes there
+- Menu Items finds what is in the menus of the app you came from, and Return chooses it
+- More system actions: volume, media keys, Wi-Fi, eject, hide or quit all other apps and more. Quitting and everything else that could cost work asks first
 - The calculator answers dates and times (`days until march 3`, `3pm london in new york`), number bases, tips, discounts and split bills, and knows about 150 units
+- It converts currencies (`100 usd to eur`) once you turn that on in Settings, Search. While it is on, Bloodcast gets the European Central Bank's rates once a day. Nothing you type leaves your computer
 
 ## 0.1.4
 

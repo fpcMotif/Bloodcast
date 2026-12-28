@@ -549,6 +549,8 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         68 => {
             expect(mut c, "and Return narrows the view to that", !s.menu.open && s.mode is .Files && s.only == "t" && c.dropped == 3u64)
             s.prefs.clipboard = true
+            // Without a window the history was never emptied.
+            s.clipboard.clear()
             for t in ["third", "second", "first"] { clipboard_push(mut s.clipboard, Clip { text: t.clone(), at: s.now, from: "Notes" }) }
             update(mut s, .SetMode(.Clipboard))
             update(mut s, .Move(1))

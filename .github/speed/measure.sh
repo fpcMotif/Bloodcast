@@ -17,13 +17,14 @@ git checkout -q -- .
 mkdir -p ~/.bloodcast; printf 'updates = off\n' > ~/.bloodcast/settings.txt
 rm -f /tmp/bloodcast-marks.txt; : > out/seen.txt
 now=""
-start() { [ "$now" = "$1" ] && return; pkill -x bloodcast; sleep 1; now=$1; [ -z "$1" ] && return; open apps/$1/Bloodcast.app; sleep 3; ./opening warm 2 skip > /dev/null; }
+start() { [ "$now" = "$1" ] && return; pkill -x bloodcast; sleep 1; now=$1; [ -z "$1" ] && return; open apps/${1%%:*}/Bloodcast.app; sleep 3; ./opening warm 2 skip > /dev/null; }
+app() { case $2 in *d*) start $1:d;; *) start $1;; esac; } # The d is read when it starts.
 for turn in $(seq ${TURNS:-2}); do for step in $PLAN; do
   IFS=: read n flags mode rounds <<< "$step"
-  printf '%s' "$flags" > /tmp/bloodcast-flags; start $n
+  printf '%s' "${flags}p" > /tmp/bloodcast-flags; app $n "$flags"
   ./opening $mode $rounds $n${flags:+-$flags} | tee -a out/seen.txt | grep -E 'stuck|not-hidden'
 done; done
-start ""; : > /tmp/bloodcast-flags
+start ""
 cp /tmp/bloodcast-marks.txt out/marks.txt
 python3 $S/sum.py out/seen.txt out/marks.txt | tee out/summary.txt
 for n in ${STRIPS:-}; do # Films, as text in the log: `base64 -d` makes pictures of them.
@@ -33,12 +34,10 @@ for n in ${STRIPS:-}; do # Films, as text in the log: `base64 -d` makes pictures
     echo "== picture strip-$m-$n.jpg"; base64 -i out/strip-$m-$n.jpg | fold -w 4000; echo "== end"
   done
 done
-: > /tmp/bloodcast-flags; start ""
-for n in ${SAMPLE:-}; do
-  start $n
-  ( ./opening warm 10 sampled >/dev/null ) & sudo sample "$(pgrep -nx bloodcast)" 12 1 -file out/sample-warm-$n.txt >/dev/null 2>&1; wait
-  was=$(pgrep -nx bloodcast); while [ "$(pgrep -nx bloodcast)" = "$was" ]; do sleep 0.2; done; sleep 1.5
-  ( sleep 1.2; ./opening warm 1 sampled >/dev/null ) & sudo sample "$(pgrep -nx bloodcast)" 3 1 -file out/sample-rest-$n.txt >/dev/null 2>&1; wait
-  for m in warm rest; do echo "== $n, $m: milliseconds the main thread was busy${m/rest/}"; python3 $S/tree.py out/sample-$m-$n.txt $([ $m = warm ] && echo 6 || echo 2) | cut -c1-260 | head -110; done
+for step in ${STACKS:-}; do # NAME:MODE:FLAGS
+  IFS=: read n mode flags <<< "$step"
+  printf '%s' "${flags}sp" > /tmp/bloodcast-flags; app $n "$flags"
+  ./opening $mode 2 stacks > /dev/null; rm -f /tmp/bloodcast-stacks.txt; ./opening $mode 1 stacks > /dev/null; sleep 1
+  echo "== stacks, $step"; python3 $S/stacks.py /tmp/bloodcast-stacks.txt /tmp/bloodcast-marks.txt | tee out/stacks-$n-$mode.txt
 done
 start ""

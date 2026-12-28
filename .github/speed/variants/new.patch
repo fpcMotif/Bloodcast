@@ -7983,7 +7983,7 @@ index 7c7aadd..24e11e1 100644
      update(mut s, .Pick(3u64))
      assert s.only == "image" && s.results.len() == 1u64
 diff --git a/main.blood b/main.blood
-index 6888692..dd53c2e 100644
+index 6888692..2d95c74 100644
 --- a/main.blood
 +++ b/main.blood
 @@ -5,7 +5,9 @@
@@ -8039,7 +8039,7 @@ index 6888692..dd53c2e 100644
      s.status = ""
      if s.notice.len() > 0u64 {
          let text = s.notice.clone()
-@@ -158,37 +171,58 @@ fn PaletteWindow.show(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
+@@ -158,37 +171,53 @@ fn PaletteWindow.show(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
      }
      // Asked before the first frame, which would say that there are no files.
      poll_files(mut s, true)
@@ -8049,19 +8049,23 @@ index 6888692..dd53c2e 100644
      s.shows += 1
      p.w.prefer(if s.headless { ui.MotionPref.Instant } else { motion_pref() })
      s.more_contrast = Native.more_contrast() == 1u64
-     if !s.headless {
-         Native.rest(0u64)
-+        Native.mark("layers")
-         s.native_glass = sync_glass(s, p.w)
-     }
+-    if !s.headless {
+-        Native.rest(0u64)
+-        s.native_glass = sync_glass(s, p.w)
+-    }
 -    let _ = s.art.prepare(mut p.sh, wanted_art(s), if s.headless { 2.0 } else { Native.scale(0u64) }, ART_TO_OPEN)
-+    Native.mark("glass")
++    if !s.headless { Native.rest(0u64) }
 +    let seen = seen_art(s)
 +    let _ = s.art.prepare(mut p.sh, seen, seen, if s.headless { 2.0 } else { Native.scale(0u64) }, ART_TO_OPEN)
 +    Native.mark("art")
-+    // The search field can only take the keyboard once it was laid out, and one picture has to be enough.
-+    if s.shows == 1 { let _ = p.w.step_host_with(s, mut p.sh, draw) }
++    // Everything has its place after the first round, so that the keyboard, the scroll and the glass find theirs, and
++    // the second makes a picture that is complete.
++    p.w.invalidate()
++    let _ = p.w.step_host_with(s, mut p.sh, draw)
++    Native.mark("laid out")
 +    p.w.input_with(mut s, ui.Input.Focus { id: search_id() }, draw, on_msg)
++    if s.scroll_push { push_scroll(mut s, mut p.w) }
++    if !s.headless { s.native_glass = sync_glass(s, p.w) }
      p.w.invalidate()
 +    Native.mark("focused")
      let k = p.w.step_host_with(s, mut p.sh, draw)
@@ -8072,11 +8076,6 @@ index 6888692..dd53c2e 100644
 -        let _ = sync_glass(s, p.w)
 +        let _ = p.sh.present(mut p.w, k, p.w.wants_frame())
 +        Native.mark("present")
-+        let native = sync_glass(s, p.w)
-+        if native != s.native_glass {
-+            s.native_glass = native
-+            s.dirty = true
-+        }
          Native.settings_aside()
 +        Native.mark("glass2")
          Native.arrive()
@@ -8105,7 +8104,7 @@ index 6888692..dd53c2e 100644
      if dirty || fresh { p.w.invalidate() }
      if !(dirty || fresh || s.scroll_push || p.w.wants_frame() || p.sh.has_pending_submit()) { return }
      if s.scroll_push { push_scroll(mut s, mut p.w) }
-@@ -198,7 +232,9 @@ fn PaletteWindow.frame(mut p: PaletteWindow, mut s: State, dirty: bool) needs {
+@@ -198,7 +227,9 @@ fn PaletteWindow.frame(mut p: PaletteWindow, mut s: State, dirty: bool) needs {
          present_check(mut s, mut p.sh, mut p.w, kind)
          return
      }
@@ -8115,7 +8114,7 @@ index 6888692..dd53c2e 100644
      let native = sync_glass(s, p.w)
      if native != s.native_glass {
          s.native_glass = native
-@@ -211,6 +247,7 @@ fn PaletteWindow.listen(mut p: PaletteWindow, mut s: State, wait_ms: u64) -> boo
+@@ -211,6 +242,7 @@ fn PaletteWindow.listen(mut p: PaletteWindow, mut s: State, wait_ms: u64) -> boo
      std.buf.fill(mut p.ev, no_event())
      let ev: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut p.ev, 0u64, 32u64)
      if !p.sh.poll_inputs_with(wait_ms, mut ev, mut p.w, mut s, ui.OutlineText {}, draw, on_msg) { return false }
@@ -8123,7 +8122,7 @@ index 6888692..dd53c2e 100644
      let scrolling = false
      let moved: Option<(f32, f32)> = .None
      let pressed: Vec<u32> = []
-@@ -219,6 +256,7 @@ fn PaletteWindow.listen(mut p: PaletteWindow, mut s: State, wait_ms: u64) -> boo
+@@ -219,6 +251,7 @@ fn PaletteWindow.listen(mut p: PaletteWindow, mut s: State, wait_ms: u64) -> boo
          if k == ui.engine.EV_HOTKEY {
              // Not a key of the view: that has none until the palette was drawn once.
              let id = p.ev.get(i).a.to_u32()
@@ -8131,7 +8130,7 @@ index 6888692..dd53c2e 100644
              if id == HOTKEY_ID { s.toggle = true } else if id > HOTKEY_ID { pressed.push(id) }
          }
          if k == ui.engine.EV_SCROLL {
-@@ -285,8 +323,8 @@ fn save_changes(mut s: State) needs { std.sys.Fs, std.sys.Env } {
+@@ -285,8 +318,8 @@ fn save_changes(mut s: State) needs { std.sys.Fs, std.sys.Env } {
      let ok = true
      for c in s.changed { if !s.sandbox && !save_setting(c.0, c.1) { ok = false } }
      s.changed.clear()
@@ -8142,7 +8141,7 @@ index 6888692..dd53c2e 100644
      s.binding_edits.clear()
  }
  
-@@ -320,7 +358,7 @@ fn PaletteWindow.after_loss(mut p: PaletteWindow, mut s: State) needs { ui.Windo
+@@ -320,7 +353,7 @@ fn PaletteWindow.after_loss(mut p: PaletteWindow, mut s: State) needs { ui.Windo
      p.left = true
  }
  
@@ -8151,7 +8150,7 @@ index 6888692..dd53c2e 100644
      // The second Bloodcast that reads the text in screenshots, and nothing else.
      if Native.reader() == 1u64 { return 0u8 }
      let check = SelfCheck { dir: std.sys.Env.var("BLOODCAST_VERIFY_DIR") ?? "" }
-@@ -329,7 +367,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -329,7 +362,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
          std.sys.Stdio.eprintln("bloodcast: BLOODCAST_HEADLESS requires BLOODCAST_VERIFY_DIR")
          return 2u8
      }
@@ -8160,7 +8159,7 @@ index 6888692..dd53c2e 100644
      // One Bloodcast is enough: a second one only shows the first.
      let start = if state.sandbox { 0u64 } else { Native.renewed() }
      if start == 2u64 { return 0u8 }
-@@ -338,6 +376,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -338,6 +371,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
      if state.sandbox { load_fixture(mut state) } else { load_all(mut state) }
      show_names(mut state.apps, [], state.home)
      state.news.own = app_version()
@@ -8168,7 +8167,7 @@ index 6888692..dd53c2e 100644
      rebuild(mut state)
      state.scanned_at = state.now
      if renewed {
-@@ -348,31 +387,45 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -348,31 +382,45 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
          state.notice = ""
      }
      Native.start()
@@ -8214,7 +8213,7 @@ index 6888692..dd53c2e 100644
      while p.sh.is_open() {
          Native.turn()
          if headless { Native.offscreen_turn() }
-@@ -392,6 +445,16 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -392,6 +440,16 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
              sync_menus(state)
              state.dirty = true
          }
@@ -8231,7 +8230,7 @@ index 6888692..dd53c2e 100644
          let act = state.action.clone()
          state.action = .None
          let tell = state.tell.clone()
-@@ -426,7 +489,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -426,7 +484,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
          if state.pane.want_login is .Some(on) {
              state.pane.want_login = .None
              if !state.sandbox { state.pane.login = Native.set_login_item(if on { 1u64 } else { 0u64 }) }
@@ -8240,7 +8239,7 @@ index 6888692..dd53c2e 100644
              state.dirty = true
          }
          if state.pane.recording && !unregistered {
-@@ -448,7 +511,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -448,7 +506,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
          reads = state.prefs.read_screenshots
          if state.habits_dirty {
              state.habits_dirty = false
@@ -8249,7 +8248,7 @@ index 6888692..dd53c2e 100644
          }
          if state.summon {
              state.summon = false
-@@ -485,12 +548,24 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -485,12 +543,24 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
          if state.want_hide {
              state.want_hide = false
              if p.visible { p.hide(mut state) }
@@ -8275,7 +8274,7 @@ index 6888692..dd53c2e 100644
          let now_said = if p.visible { spoken(state) } else { "" }
          if now_said != said {
              said = now_said.clone()
-@@ -502,12 +577,13 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -502,12 +572,13 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
          state.dirty = false
          if p.visible { p.frame(mut state, dirty) }
          if state.pane.open && dirty { Native.form_show(form(state)) }
@@ -8292,7 +8291,7 @@ index 6888692..dd53c2e 100644
          }
          let soon = !state.sandbox && poll_clipboard(mut state)
          let rest = turn_ms(state, p.visible)
-@@ -527,9 +603,12 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -527,9 +598,12 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
                  }
              }
          }
@@ -8305,7 +8304,7 @@ index 6888692..dd53c2e 100644
          poll_rights(mut state)
          if state.prefs.clip_hours > 0 && wall_seconds() - expired_at >= 60 {
              expired_at = wall_seconds()
-@@ -552,7 +631,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+@@ -552,7 +626,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
      if check.failed > 0u64 || (headless && !check.finished) { 1u8 } else { 0u8 }
  }
  
@@ -10306,10 +10305,10 @@ index 0000000..51f1df6
 +
 +const struct desktop bloodcast_on_x11 = {1 | 2 | 8 | 16 | 32, look, move, act};
 diff --git a/native/bloodcast_mac.m b/native/mac/bloodcast_mac.m
-similarity index 74%
+similarity index 71%
 rename from native/bloodcast_mac.m
 rename to native/mac/bloodcast_mac.m
-index fdedd9d..4b82911 100644
+index fdedd9d..f0534f7 100644
 --- a/native/bloodcast_mac.m
 +++ b/native/mac/bloodcast_mac.m
 @@ -6,14 +6,17 @@
@@ -10330,11 +10329,13 @@ index fdedd9d..4b82911 100644
  #include <signal.h>
  #include <spawn.h>
  #include <stdatomic.h>
-@@ -37,6 +40,53 @@ API_AVAILABLE(macos(26.0))
+@@ -37,6 +40,128 @@ API_AVAILABLE(macos(26.0))
  @end
  #endif
  
 +// Measuring only.
++// Reads which experiments are on.
++static bool flag(char c) { char b[32] = {0}; int fd = open("/tmp/bloodcast-flags", O_RDONLY); if (fd >= 0) { (void)!read(fd, b, 31); close(fd); } return strchr(b, c) != NULL; }
 +#include <objc/runtime.h>
 +#include <time.h>
 +static struct { uint64_t at; char name[28]; } g_marks[4096];
@@ -10350,7 +10351,9 @@ index fdedd9d..4b82911 100644
 +    }
 +    pthread_mutex_unlock(&g_mark_lock);
 +}
-+void bloodcast_mark(const uint8_t *name, size_t len) { mark_at(clock_gettime_nsec_np(CLOCK_UPTIME_RAW), (const char *)name, len); }
++static void sample_main(void);
++static void stacks_out(void);
++void bloodcast_mark(const uint8_t *name, size_t len) { if (len == 6 && !memcmp(name, "hotkey", 6)) sample_main(); mark_at(clock_gettime_nsec_np(CLOCK_UPTIME_RAW), (const char *)name, len); }
 +static void mark(const char *name) { bloodcast_mark((const uint8_t *)name, strlen(name)); }
 +void bloodcast_marks_out(void) {
 +    pthread_mutex_lock(&g_mark_lock);
@@ -10358,7 +10361,74 @@ index fdedd9d..4b82911 100644
 +    for (int i = 0; f && i < g_mark_count; i++) fprintf(f, "%d %llu %s\n", getpid(), g_marks[i].at, g_marks[i].name);
 +    if (f) fclose(f);
 +    g_mark_count = 0;
++    stacks_out();
 +    pthread_mutex_unlock(&g_mark_lock);
++}
++// When the window server says that the palette is on screen, asked from another thread.
++#include <mach/mach.h>
++static void watch_window(NSWindow *w) {
++    if (!flag('p')) return;
++    CGWindowID number = (CGWindowID)w.windowNumber;
++    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
++        const void *ids[1] = { (const void *)(uintptr_t)number };
++        CFArrayRef list = CFArrayCreate(NULL, ids, 1, NULL);
++        for (int i = 0; i < 300; i++) @autoreleasepool {
++            NSArray *all = CFBridgingRelease(CGWindowListCreateDescriptionFromArray(list));
++            if ([[all.firstObject objectForKey:(id)kCGWindowIsOnscreen] boolValue]) { mark("SEEN"); break; }
++            usleep(500);
++        }
++        CFRelease(list);
++    });
++}
++// What the main thread does, every millisecond after the key, for `stacks.py`.
++struct stack { uint64_t at; int n; uintptr_t pc[60]; };
++static struct stack *g_stacks;
++static int g_stack_count;
++static thread_t g_main_thread;
++static uintptr_t g_stack_top;
++static void sample_main(void) {
++#if __arm64__
++    if (!flag('s')) return;
++    static _Atomic bool on;
++    if (atomic_exchange(&on, true)) return;
++    if (!g_stacks) g_stacks = calloc(500, sizeof *g_stacks);
++    g_stack_count = 0;
++    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
++        for (int i = 0; i < 300; i++) {
++            struct stack *s = &g_stacks[i];
++            arm_thread_state64_t st;
++            mach_msg_type_number_t c = ARM_THREAD_STATE64_COUNT;
++            if (thread_suspend(g_main_thread)) break;
++            s->n = 0;
++            if (!thread_get_state(g_main_thread, ARM_THREAD_STATE64, (thread_state_t)&st, &c)) {
++                uintptr_t fp = arm_thread_state64_get_fp(st), sp = arm_thread_state64_get_sp(st);
++                s->pc[s->n++] = arm_thread_state64_get_pc(st);
++                while (s->n < 60 && fp > sp && fp + 16 <= g_stack_top && !(fp & 7)) {
++                    uintptr_t *f = (uintptr_t *)fp;
++                    s->pc[s->n++] = f[1] & 0x00007FFFFFFFFFFF;
++                    if (f[0] <= fp) break;
++                    fp = f[0];
++                }
++            }
++            thread_resume(g_main_thread);
++            s->at = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++            g_stack_count = i + 1;
++            usleep(900);
++        }
++        on = false;
++    });
++#endif
++}
++static void stacks_out(void) {
++    if (!g_stack_count) return;
++    FILE *f = fopen("/tmp/bloodcast-stacks.txt", "a");
++    for (int i = 0; f && i < g_stack_count; i++) {
++        fprintf(f, "%llu", g_stacks[i].at);
++        for (int k = 0; k < g_stacks[i].n; k++) { Dl_info d; fprintf(f, "\t%s", dladdr((void *)g_stacks[i].pc[k], &d) && d.dli_sname ? d.dli_sname : "?"); }
++        fputc('\n', f);
++    }
++    if (f) fclose(f);
++    g_stack_count = 0;
 +}
 +static IMP g_front, g_active, g_next, g_icon_for;
 +static void t_front(id me, SEL s, id x) { mark("[front"); ((void (*)(id, SEL, id))g_front)(me, s, x); mark("front]"); }
@@ -10373,18 +10443,22 @@ index fdedd9d..4b82911 100644
 +}
 +static IMP swap(Class c, SEL s, void *with) { return method_setImplementation(class_getInstanceMethod(c, s), (IMP)with); }
 +__attribute__((constructor)) static void measure(void) {
++    g_main_thread = mach_thread_self();
++    g_stack_top = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
++    if (flag('d')) [NSUserDefaults.standardUserDefaults registerDefaults:@{@"NSAutoFillHeuristicControllerEnabled": @NO}];
++    NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
++    for (NSString *n in @[NSApplicationDidBecomeActiveNotification, NSApplicationDidUnhideNotification, NSWindowDidBecomeKeyNotification, NSWindowDidChangeOcclusionStateNotification])
++        [c addObserverForName:n object:nil queue:nil usingBlock:^(NSNotification *x) { mark([x.name stringByReplacingOccurrencesOfString:@"Notification" withString:@""].UTF8String); }];
 +    g_front = swap(NSWindow.class, @selector(makeKeyAndOrderFront:), t_front);
 +    g_active = swap(NSApplication.class, @selector(activateIgnoringOtherApps:), t_active);
 +    g_next = swap(CAMetalLayer.class, @selector(nextDrawable), t_next);
 +    g_icon_for = swap(NSWorkspace.class, @selector(iconForFile:), t_icon);
 +}
 +
-+// Reads which experiments are on.
-+static bool flag(char c) { char b[32] = {0}; int fd = open("/tmp/bloodcast-flags", O_RDONLY); if (fd >= 0) { (void)!read(fd, b, 31); close(fd); } return strchr(b, c) != NULL; }
  static __weak NSView *g_root;
  static NSView *g_scrim;
  static CAGradientLayer *g_fade;
-@@ -115,7 +165,7 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
+@@ -115,7 +240,7 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
      }
  }
  
@@ -10393,37 +10467,51 @@ index fdedd9d..4b82911 100644
  uint64_t bloodcast_more_contrast(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast; }
  
  // Fades in the menu on a palette that was there already. Its words fade with it, in `draw`. The words of the
-@@ -131,16 +181,23 @@ static void appear(NSView *control) {
+@@ -131,20 +256,31 @@ static void appear(NSView *control) {
      [control.layer addAnimation:fade forKey:@"appear"];
  }
  
 -// The palette is about to be shown: it fades in while it rises the last few points. Keys reach it from the
 -// start, and hiding never waits for anything.
-+// Shows the palette, which has its first picture already. It appears faint at once and fades in while it rises the
-+// last few points. Keys reach it from the start, and hiding never waits for anything. macOS puts a window on screen
-+// only when it is told what changed, which would be after Bloodcast became the active app: that takes longer than
-+// everything else here.
++// Shows the palette, which has its first picture already. Its glass is there at once, and the words fade in while they
++// rise the last few points. macOS moves them by itself, so nothing that keeps Bloodcast busy can hold them up. Keys
++// reach it from the start, and hiding never waits for anything.
  void bloodcast_arrive(void) {
      NSWindow *w = bloodcast_palette_window();
 -    if (!w || w.visible || bloodcast_less_motion()) { w.alphaValue = 1.0; return; }
-+    if (!w || w.visible) { w.alphaValue = 1.0; return; }
-+    bool still = bloodcast_less_motion();
-     NSRect rest = w.frame;
+-    NSRect rest = w.frame;
 -    w.alphaValue = 0.0;
 -    [w setFrameOrigin:NSMakePoint(rest.origin.x, rest.origin.y - 6.0)];
-+    w.alphaValue = still ? 1.0 : 0.4;
-+    if (!still) [w setFrameOrigin:NSMakePoint(rest.origin.x, rest.origin.y - 5.0)];
-+    if (!flag('a')) { [w orderFrontRegardless]; mark("ordered"); }
-+    if (!flag('f')) [CATransaction flush];
-+    mark("flushed");
-+    if (still) return;
-     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *how) {
+-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *how) {
 -        how.duration = 0.12;
-+        how.duration = 0.1;
-         how.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.3 :1.0];
-         w.animator.alphaValue = 1.0;
-         [w.animator setFrame:rest display:NO];
-@@ -235,21 +292,38 @@ void bloodcast_rest(uint64_t rest) {
+-        how.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.3 :1.0];
+-        w.animator.alphaValue = 1.0;
+-        [w.animator setFrame:rest display:NO];
+-    }];
++    if (!w || w.visible) return;
++    bool rises = true;
++    if (!bloodcast_less_motion()) for (NSView *v in w.contentView.subviews) {
++        if (![v.layer isKindOfClass:CAMetalLayer.class]) continue;
++        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"], *rise = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
++        fade.fromValue = @0.25;
++        rise.fromValue = @-6.0;
++        CAAnimationGroup *both = [CAAnimationGroup animation];
++        both.animations = rises ? @[fade, rise] : @[fade];
++        both.duration = 0.14;
++        both.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.3 :1.0];
++        [v.layer addAnimation:both forKey:@"arrive"];
++        // The one above has the words on the glass, which stays where it is.
++        rises = false;
++    }
++    // On screen now, and not only after Bloodcast became the active app, which takes longer than all of this.
++    if (!flag('a')) { [w orderFrontRegardless]; mark("ordered"); }
++    [CATransaction flush];
++    mark("flushed");
++    watch_window(w);
+ }
+ 
+ // Lays the scrim (black at `scrim_alpha`), the bottom fade, and one glass control for each
+@@ -235,21 +371,38 @@ void bloodcast_rest(uint64_t rest) {
          [CATransaction commit];
      }
      if (rest) malloc_zone_pressure_relief(NULL, 0);
@@ -10472,7 +10560,7 @@ index fdedd9d..4b82911 100644
  // Asks the running app at `path` to quit; it can still show its save sheet. macOS may report another
  // path for an app than the one it was found under, so its identifier counts too, but never its name
  // alone: another app can share that. Returns how many instances were asked.
-@@ -324,13 +398,58 @@ uint64_t bloodcast_open(uint64_t as_text, const uint8_t *what, size_t len) {
+@@ -324,13 +477,58 @@ uint64_t bloodcast_open(uint64_t as_text, const uint8_t *what, size_t len) {
      return run;
  }
  
@@ -10534,7 +10622,7 @@ index fdedd9d..4b82911 100644
      NSString *text = bloodcast_text_of(command, len);
      if (!text.length || memchr(command, 0, len)) return 0;
      int (*disclaim)(posix_spawnattr_t *, int) = NULL;
-@@ -342,6 +461,7 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -342,6 +540,7 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      posix_spawn_file_actions_t files;
      if (posix_spawnattr_init(&attr) != 0) return 0;
      if (posix_spawn_file_actions_init(&files) != 0) { posix_spawnattr_destroy(&attr); return 0; }
@@ -10542,7 +10630,7 @@ index fdedd9d..4b82911 100644
      sigset_t none, usual;
      sigemptyset(&none);
      sigfillset(&usual);
-@@ -350,13 +470,15 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -350,13 +549,15 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      short flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
      char *argv[] = {"zsh", "-lc", (char *)text.UTF8String, NULL};
      pid_t pid = 0;
@@ -10561,7 +10649,7 @@ index fdedd9d..4b82911 100644
      // Start in the home folder, as a terminal does: the app itself runs in "/". The newer name of this
      // call needs macOS 26.
  #pragma clang diagnostic push
-@@ -366,7 +488,10 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -366,7 +567,10 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      if (!bad) bad = posix_spawn(&pid, "/bin/zsh", &files, &attr, argv, *_NSGetEnviron());
      posix_spawn_file_actions_destroy(&files);
      posix_spawnattr_destroy(&attr);
@@ -10573,7 +10661,7 @@ index fdedd9d..4b82911 100644
      uint64_t run = ++g_runs;
      // Collect it when it ends: that prevents zombies and tells whether it worked.
      dispatch_source_t ended = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
-@@ -376,7 +501,8 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -376,7 +580,8 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
          dispatch_source_cancel(ended);
          g_under_way--;
          int code = WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
@@ -10583,7 +10671,7 @@ index fdedd9d..4b82911 100644
      });
      dispatch_resume(ended);
      g_under_way++;
-@@ -520,13 +646,85 @@ uint64_t bloodcast_paste_rights(void) {
+@@ -520,13 +725,85 @@ uint64_t bloodcast_paste_rights(void) {
      return trusted(nil, false) ? 2 : AXIsProcessTrusted() ? 1 : 0;
  }
  
@@ -10674,7 +10762,7 @@ index fdedd9d..4b82911 100644
  }
  
  // Whether our settings window still has to make room for System Settings.
-@@ -638,32 +836,60 @@ static void press_cmd_v(void) {
+@@ -638,32 +915,60 @@ static void press_cmd_v(void) {
      if (source) CFRelease(source);
  }
  
@@ -10741,7 +10829,7 @@ index fdedd9d..4b82911 100644
      return 1;
  }
  
-@@ -738,12 +964,14 @@ static const struct { const char *name, *svg; } k_icons[] = {
+@@ -738,12 +1043,14 @@ static const struct { const char *name, *svg; } k_icons[] = {
      {"folder", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.25 11.25 V4.75 a1.5 1.5 0 0 1 1.5 -1.5 H6.1 L7.75 5.25 H12.25 a1.5 1.5 0 0 1 1.5 1.5 V11.25 a1.5 1.5 0 0 1 -1.5 1.5 H3.75 a1.5 1.5 0 0 1 -1.5 -1.5 Z\"/></svg>"},
      {"image", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.75 2.75 H12.25 a1.5 1.5 0 0 1 1.5 1.5 V11.75 a1.5 1.5 0 0 1 -1.5 1.5 H3.75 a1.5 1.5 0 0 1 -1.5 -1.5 V4.25 a1.5 1.5 0 0 1 1.5 -1.5 Z M4.5 13 L9.5 8 L13.5 11.5 M5.75 6.25 h0.01\"/></svg>"},
      {"book", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.75 10.75 H4.75 a1.5 1.5 0 0 0 0 3 H12.75 V2.25 H4.75 a1.5 1.5 0 0 0 -1.5 1.5 V12.25\"/></svg>"},
@@ -10757,7 +10845,7 @@ index fdedd9d..4b82911 100644
  };
  
  NSImage *bloodcast_icon_named(NSString *name) {
-@@ -808,11 +1036,9 @@ static void choose(uint64_t row) {
+@@ -808,11 +1115,9 @@ static void choose(uint64_t row) {
      bloodcast_wake_loop();
  }
  
@@ -10772,7 +10860,7 @@ index fdedd9d..4b82911 100644
      static NSURLSession *session;
      if (!session) {
          NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-@@ -820,23 +1046,34 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
+@@ -820,23 +1125,34 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
          how.timeoutIntervalForResource = 30;
          how.HTTPShouldSetCookies = NO;
          how.URLCache = nil;
@@ -10816,7 +10904,7 @@ index fdedd9d..4b82911 100644
  // Writes the version GitHub told, once. Returns its length, 0 when there was no usable answer, or -1 while
  // there is none yet.
  int64_t bloodcast_latest(uint8_t *out, size_t cap) {
-@@ -846,6 +1083,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
+@@ -846,6 +1162,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
      return (int64_t)bloodcast_put_text(tag, out, cap);
  }
  
@@ -10841,7 +10929,7 @@ index fdedd9d..4b82911 100644
  static int64_t g_right = -1;
  
  // Where the palette was right-clicked since the last call, as x * 65536 + y in whole points from its top left,
-@@ -1043,10 +1298,35 @@ static bool g_gave_up;
+@@ -1043,10 +1377,35 @@ static bool g_gave_up;
  // Whether a new start would lose something under way, or a shortcut pressed just then: it waits until the
  // user pauses.
  uint64_t bloodcast_busy(void) {
@@ -10878,7 +10966,7 @@ index fdedd9d..4b82911 100644
  #define FRESH @"--fresh"
  
  // What a new Bloodcast gets from the one it replaces: memory that both have, with the copies after this.
-@@ -1055,6 +1335,7 @@ struct handover {
+@@ -1055,6 +1414,7 @@ struct handover {
      pid_t old;
      uint64_t length;
      uint64_t pictures; // How many bytes of copied pictures follow the text.
@@ -10886,7 +10974,7 @@ index fdedd9d..4b82911 100644
      uint32_t reopened; // The user opened the app while the old one was already leaving.
  };
  
-@@ -1120,16 +1401,18 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
+@@ -1120,16 +1480,18 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
      int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
      if (fd < 0) return 0;
      NSData *pictures = bloodcast_pictures_packed();
@@ -10906,7 +10994,7 @@ index fdedd9d..4b82911 100644
      @autoreleasepool {
          NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
          how.createsNewApplicationInstance = YES;
-@@ -1186,7 +1469,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
+@@ -1186,7 +1548,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
      if (len > g_handover_size - sizeof *g_handover) return 0;
      if (len > cap) return len;
      memcpy(out, g_handover + 1, len);
@@ -10920,16 +11008,17 @@ index fdedd9d..4b82911 100644
      munmap(g_handover, g_handover_size);
      g_handover = NULL;
      return len;
-@@ -1204,6 +1492,8 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
+@@ -1204,6 +1571,9 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
      EventHotKeyID which;
      if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof which, NULL, &which) != noErr
          || which.signature != 'BLcr') return eventNotHandledErr;
 +    mark_at((uint64_t)(GetEventTime(event) * 1e9), "key-event", 9);
 +    mark("key-heard");
++    sample_main();
      if (!g_pressed) g_pressed = which.id;
      bloodcast_wake_loop();
      return noErr;
-@@ -1221,8 +1511,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
+@@ -1221,8 +1591,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
      return 1;
  }
  
@@ -10944,7 +11033,7 @@ index fdedd9d..4b82911 100644
  
  // Gives the shortcuts back.
  void bloodcast_drop_keys(void) {
-@@ -1302,9 +1596,9 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
+@@ -1302,9 +1676,9 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
  }
  
  // The pixels of a file's icon for the palette, or nil while they are being made: the loop is woken when they
@@ -10957,7 +11046,7 @@ index fdedd9d..4b82911 100644
      static NSMutableDictionary *made;
      static NSMutableSet *making;
      static bool slow;
-@@ -1322,30 +1616,66 @@ static NSData *file_icon(NSString *path, size_t side) {
+@@ -1322,30 +1696,66 @@ static NSData *file_icon(NSString *path, size_t side) {
          dispatch_async(dispatch_get_main_queue(), ^{
              if (![making containsObject:key]) return;
              [making removeObject:key];
@@ -11028,7 +11117,7 @@ index fdedd9d..4b82911 100644
          if (kind == 1) {
              NSData *mask = icon_coverage(n, pt, scale, side);
              if (!mask) return 0;
-@@ -1362,20 +1692,60 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
+@@ -1362,20 +1772,60 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
              }
              return side;
          }

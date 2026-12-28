@@ -340,8 +340,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let clear = ui.Color.clear()
     let menu = s.menu.open
     // How far what was opened last has come in, from 0 to 1. It counts up, as a spring can only start at rest.
-    let view_in = arrived(v.spring("views_${s.shows}", s.views.to_f32(), ui.motion.SWIFT), s.views)
-    let menu_in = arrived(v.spring("menus_${s.shows}", s.menus.to_f32(), ui.motion.SWIFT), s.menus)
+    let view_in = arrived(v.spring("views_${s.shows}", s.views.to_f32(), motion.SWIFT), s.views)
+    let menu_in = arrived(v.spring("menus_${s.shows}", s.menus.to_f32(), motion.SWIFT), s.menus)
 
     // The panel scrim over the native glass: dark, translucent, rounded by the window layer.
     // With native controls the scrim is a native layer too, below their glass.
@@ -384,8 +384,6 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let printed_st = v.style(ui.Style { font: printed_font, color: .Some(ink_title) })
     let answer_font = ui.Font.sized(28.0, ui.FACE_SEMIBOLD)
     let answer_st = v.style(ui.Style { font: answer_font, color: .Some(ink) })
-    let empty_title_st = v.style(ui.Style { font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, ui.TextAlign.Center), color: .Some(ink) })
-    let empty_sub_st = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, ui.TextAlign.Center), color: .Some(ink_quiet) })
     let sheet_st = v.style(ui.Style { bg: .Some(wash(0.018)), radius: FLOAT_RADIUS, corners: .Squircle })
     let body_st = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink_title) })
     let body_rtl_st = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, ui.TextAlign.Right), color: .Some(ink_title) })
@@ -514,8 +512,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             } else if s.results.len() == 0u64 {
                 v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets { left: 24.0, right: 24.0, bottom: FOOTER_H }, style: view_st }) { mut v =>
                     icon(mut v, s, "empty_ic", empty_art(s), plain)
-                    v.text("empty_title", fit(mut v, empty_title(s), ui.Font.sized(17.0, ui.FACE_SEMIBOLD), WIN_W - 80.0), empty_title_st)
-                    v.text("empty_sub", empty_subtitle(s), empty_sub_st)
+                    let title = fit(mut v, empty_title(s), ui.Font.sized(s.theme.font_sm, ui.FACE_MEDIUM), WIN_W - 80.0)
+                    hero.empty_state(mut v, "hero", s.theme, hero.EmptyState { title, description: empty_subtitle(s) }) { mut v =>
+                        if s.query.len() > 0u64 { hero.button(mut v, "clear", "Clear Search", s.theme, hero.Button {}, .SetQuery("")) }
+                    }
                 }
             } else if previewing(s) {
                 draw_peek(s, s.results[s.sel], mut v, ink, ink_title, ink_soft)
@@ -532,12 +532,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         // One highlight under the rows, with the keys on it. It takes no room and no clicks.
                         let sel_word = if split || menu { "" } else if s.results.get_view(s.sel) is .Some(it) { row_word(mut v, s, it, true, word_font) } else { "" }
                         let sel_h = cell_height(s, s.sel) - ROW_GAP
-                        let sel_y = v.spring("glide_${s.shows}_${s.rows}", item_top(s, s.sel) + section_height(s, s.sel), ui.motion.LEAD)
+                        let sel_y = v.spring("glide_${s.shows}_${s.rows}", item_top(s, s.sel) + section_height(s, s.sel), motion.LEAD)
                         v.col("glide", ui.Box { w: .Fill, h: .Fixed { pt: 0.0 } }) { mut v =>
                             v.spacer("drop", .Fill, .Fixed { pt: sel_y })
                             if grid {
                                 let g = s.mode.grid()
-                                let sel_x = v.spring("slide_${s.shows}_${s.rows}", tile_x(g, s.results[s.sel].col) - EDGE, ui.motion.LEAD)
+                                let sel_x = v.spring("slide_${s.shows}_${s.rows}", tile_x(g, s.results[s.sel].col) - EDGE, motion.LEAD)
                                 v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: sel_h } }) { mut v =>
                                     v.spacer("left", .Fixed { pt: sel_x }, .Fixed { pt: 1.0 })
                                     v.col("light", ui.Box { w: .Fixed { pt: g.w }, h: .Fill, justify: .End, style: tile_glide_st }) { mut v =>
@@ -748,7 +748,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     v.stack("place", ui.Box { w: .Fixed { pt: MENU_W }, h: .Fixed { pt: menu_height(s.menu) } }) { mut v =>
                         miss(mut v)
                         v.col("menu", ui.Box { w: .Fixed { pt: MENU_W }, h: .Hug, style: menu_st }) { mut v =>
-                            let lit = v.spring("light_${s.menus}", menu_row_top(s.menu, s.menu.sel) - MENU_PAD, ui.motion.LEAD)
+                            let lit = v.spring("light_${s.menus}", menu_row_top(s.menu, s.menu.sel) - MENU_PAD, motion.LEAD)
                             v.col("glide", ui.Box { w: .Fill, h: .Fixed { pt: 0.0 } }) { mut v =>
                                 v.spacer("drop", .Fill, .Fixed { pt: lit })
                                 v.row("light", ui.Box { w: .Fill, h: .Fixed { pt: MENU_ROW_H }, align: .Center, pad: ui.Insets { right: 4.0 }, style: menu_glide_st }) { mut v =>

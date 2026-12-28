@@ -793,6 +793,18 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         102 => {
             expect(mut c, "a timer starts from the search", s.results.len() > 0u64 && s.results[0].title == "Start 25 Minute Timer")
             save_palette(mut c, s, p, "53-timer")
+            update(mut s, .SetMode(.Snippets))
+            update(mut s, .SetQuery("zzzz"))
+            s.dirty = true
+        }
+        103 => {
+            expect(mut c, "a search without results offers to clear it", s.results.len() == 0u64 && s.query == "zzzz")
+            save_palette(mut c, s, p, "54-no-results")
+            let clear = p.w.rect_of(main_id().child("empty").child("hero").child("actions").child("clear")) ?? ui.Rect.zero()
+            post_click(p.sh, clear.x + clear.w / 2.0, clear.y + clear.h / 2.0)
+        }
+        104 => {
+            expect(mut c, "and the button clears it", s.query == "" && s.results.len() > 0u64)
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

@@ -284,8 +284,8 @@ fn switch_control(mut v: ui.View<Msg>, s: State, t: Tones, key: str, label: str,
     let goal = if held && s.pane.touch.held.moved { s.pane.touch.held.at } else { rest }
     v.stack(key, ui.Box { w: .Fixed { pt: SWITCH_W }, h: .Fixed { pt: SWITCH_H } }) { mut v =>
         let owner = v.scope_id().child("action")
-        let at = v.spring("at", goal, ui.motion.MORPH)
-        let lens = v.spring("lens", if held { 1.0 } else { 0.0 }, ui.motion.SNAP)
+        let at = v.spring("at", goal, motion.MORPH)
+        let lens = v.spring("lens", if held { 1.0 } else { 0.0 }, motion.SNAP)
         let track = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.mix_srgb(t.track, t.accent, clamped(at))), focus_for: owner })
         v.rect("track", ui.Box { w: .Fill, h: .Fill, style: track })
         knob(mut v, t, 2.0 + clamped(at) * (SWITCH_W - 4.0 - KNOB_W), 2.0, KNOB_W, lens)
@@ -311,8 +311,8 @@ fn slider_control(mut v: ui.View<Msg>, s: State, t: Tones, key: str, label: str,
     let goal = slid(s, key, value).to_f32() / 100.0
     v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: SLIDER_H } }) { mut v =>
         let owner = v.scope_id().child("action")
-        let at = clamped(v.spring("at", goal, ui.motion.LEAD))
-        let lens = v.spring("lens", if held { 1.0 } else { 0.0 }, ui.motion.SNAP)
+        let at = clamped(v.spring("at", goal, motion.LEAD))
+        let lens = v.spring("lens", if held { 1.0 } else { 0.0 }, motion.SNAP)
         let run = w - SLIDER_KNOB
         v.row("rail_row", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
             v.decorative()
@@ -587,8 +587,8 @@ fn parts_control(mut v: ui.View<Msg>, s: State, t: Tones, key: str, value: str, 
     let goal = if held { s.pane.touch.held.at } else { now.to_f32() }
     let back = v.style(ui.Style { radius: 7.0, corners: .Squircle, bg: .Some(t.parts) })
     v.stack(key, ui.Box { w: .Fixed { pt: each * n.to_f32() }, h: .Fixed { pt: BUTTON_H }, style: back }) { mut v =>
-        let at = v.spring("at", goal, ui.motion.SETTLE)
-        let lens = v.spring("lens", if held { 1.0 } else { 0.0 }, ui.motion.SNAP)
+        let at = v.spring("at", goal, motion.SETTLE)
+        let lens = v.spring("lens", if held { 1.0 } else { 0.0 }, motion.SNAP)
         v.row("light", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: at * each } }) }) { mut v =>
             v.decorative()
             v.stack("part", ui.Box { w: .Fixed { pt: each }, h: .Fill }) { mut v =>

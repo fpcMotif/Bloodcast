@@ -318,6 +318,7 @@ pub fn builtin_commands() -> Vec<CommandEntry> {
         CommandEntry { name: "Screenshots", kind: "screenshots", value: "image" }
         CommandEntry { name: "Snippets", kind: "snippets", value: "file-text" }
         CommandEntry { name: "Emoji & Symbols", kind: "emoji", value: "smile" }
+        CommandEntry { name: "Menu Items", kind: "menus", value: "command" }
         CommandEntry { name: "New Snippet", kind: "new-snippet", value: "file-text" }
         CommandEntry { name: "New Link", kind: "new-link", value: "link" }
         CommandEntry { name: "Bloodcast Settings", kind: "settings", value: "sliders" }

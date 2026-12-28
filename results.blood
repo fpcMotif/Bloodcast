@@ -15,6 +15,7 @@ pub enum Kind {
     /// A line that a command printed.
     Printed
     Emoji
+    MenuItem
 }
 
 /// The section of what `settings_panes` lists.
@@ -58,6 +59,8 @@ pub enum Action {
     LockScreen
     Reload
     OpenSettings
+    /// Choose a menu item of the app in front, by its number.
+    ChooseMenu(u64)
     /// Open a view of the palette.
     Go(Mode)
     /// Ask what to put into a text, and then use it.
@@ -245,6 +248,7 @@ priv fn view_named(kind: str) -> Option<Mode> {
         "screenshots" => .Some(.Screenshots)
         "snippets" => .Some(.Snippets)
         "emoji" => .Some(.Emoji)
+        "menus" => .Some(.Menus)
         _ => .None
     }
 }
@@ -253,6 +257,8 @@ priv fn add_builtin(mut out: Vec<ResultItem>, s: State, f: Search) {
     for c in builtin_commands() {
         // What is made would not be found.
         if (c.kind == "new-snippet" && !s.prefs.snippets) || (c.kind == "new-link" && !s.prefs.commands) { continue }
+        // Few apps on Linux let others see their menus.
+        if c.kind == "menus" && s.os is .Linux { continue }
         // Only the views are worth remembering: the rest is housekeeping.
         let view = view_named(c.kind) is .Some(_)
         let key = if view { "view:${c.kind}" } else { "" }
@@ -477,6 +483,7 @@ pub fn rebuild(mut s: State) {
                 add_emoji(mut out, s, f, typed)
             }
         }
+        .Menus => add_app_menus(mut out, s, f),
     }
     sort_results(mut out)
     if s.mode is .All && !empty && !is_busy(s) {

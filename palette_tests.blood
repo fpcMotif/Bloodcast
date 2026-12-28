@@ -54,6 +54,7 @@ priv fn action_tag(a: Action) -> str {
         .Answer(_) => "answer"
         .Fill(_) => "fill"
         .SaveSnippet { .. } | .SaveLink { .. } => "save"
+        .ChooseMenu(_) => "choose-menu"
     }
 }
 
@@ -86,7 +87,7 @@ test "empty query lists every source in its own section, apps first" {
     assert in_section(s, "Commands") == "GitHub|Open config folder|New Snippet|New Link|Bloodcast Settings|Reload Commands and Snippets"
     assert in_section(s, "Snippets") == "Welcome"
     // The views come first, so that a new user finds them.
-    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Emoji & Symbols"
+    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Emoji & Symbols|Menu Items"
     assert s.results[0u64].section == "Suggestions" && s.results[5u64].kind is .App
     assert s.sel == 0u64 && s.scroll == 0.0
 }
@@ -933,7 +934,7 @@ test "sources can be left out of All and still have their mode" {
     assert in_section(s, "Snippets") == "" && in_section(s, "System actions") == ""
     // The way back to the settings stays.
     assert in_section(s, "Commands") == "Bloodcast Settings|Reload Commands and Snippets"
-    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Emoji & Symbols"
+    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Emoji & Symbols|Menu Items"
     assert s.changed.len() == 3u64 && s.changed[0].0 == "commands" && s.changed[0].1 == "off"
     update(mut s, .SetMode(.Snippets))
     assert titles(s) == "Welcome"

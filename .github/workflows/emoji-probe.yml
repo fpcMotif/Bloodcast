@@ -1,0 +1,29 @@
+name: Emoji probe
+on:
+  push:
+    branches: [emoji-probe]
+permissions:
+  contents: read
+concurrency:
+  group: emoji-probe
+  cancel-in-progress: true
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Draw every emoji
+        run: |
+          mkdir -p out
+          clang -Wall -Wextra -fobjc-arc -framework AppKit -framework QuartzCore native/mac/emoji.m probe/probe.m -o probe/p
+          probe/p | tee out/probe.txt
+          show() { sips -s format jpeg -s formatOptions 80 "$1" --out p.jpg >/dev/null; echo "@@ $(basename "$1")"; base64 -b 4000 -i p.jpg; echo "@@ end"; }
+          show out/strip.png
+          swift -e 'import AppKit; let i = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: "out/sheet.png")))!; let c = i.cgImage!.cropping(to: CGRect(x: 0, y: 0, width: 3648, height: 760))!; try! NSBitmapImageRep(cgImage: c).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "faces.png"))' && show faces.png

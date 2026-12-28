@@ -89,7 +89,7 @@ priv fn in_section(s: State, section: str) -> str {
 test "empty query lists every source in its own section, apps first" {
     let s = fixture()
     assert in_section(s, "Applications") == "Notes|Safari|Visual Studio Code"
-    assert in_section(s, "Commands") == "GitHub|Open config folder|Open Windows|Menu Items|Bookmarks|New Snippet|New Link|Bloodcast Settings|Reload Commands and Snippets"
+    assert in_section(s, "Commands") == "GitHub|Open config folder|Open Windows|Menu Items|Bookmarks|Running Processes|New Snippet|New Link|Bloodcast Settings|Reload Commands and Snippets"
     assert in_section(s, "Snippets") == "Welcome"
     // The views come first, so that a new user finds them.
     assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Emoji & Symbols"
@@ -938,7 +938,7 @@ test "sources can be left out of All and still have their mode" {
     for w in [Switch.Commands, Switch.Snippets, Switch.System] { update(mut s, .Pane(.Flip(w))) }
     assert in_section(s, "Snippets") == "" && in_section(s, "System actions") == ""
     // The way back to the settings stays.
-    assert in_section(s, "Commands") == "Open Windows|Menu Items|Bookmarks|Bloodcast Settings|Reload Commands and Snippets"
+    assert in_section(s, "Commands") == "Open Windows|Menu Items|Bookmarks|Running Processes|Bloodcast Settings|Reload Commands and Snippets"
     assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Emoji & Symbols"
     assert s.changed.len() == 3u64 && s.changed[0].0 == "commands" && s.changed[0].1 == "off"
     update(mut s, .SetMode(.Snippets))

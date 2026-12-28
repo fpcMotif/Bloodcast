@@ -10,6 +10,8 @@ const MAX_ART: u64 = 200
 /// before it opens, so that it appears complete.
 const ART_PER_TURN: u64 = 5
 const ART_TO_OPEN: u64 = 28
+/// Emoji are drawn quickly, and a fast scroll needs whole lines of them.
+const EMOJI_PER_TURN: u64 = 48
 /// Pictures are large, so only a few more than fit on screen are kept.
 const MAX_THUMBS: u64 = 30
 /// What stands above the facts in the pane beside the list.
@@ -40,6 +42,8 @@ pub enum ArtKind {
     Glyph
     /// A picture of what is in a file, or of a copied picture when the name is `#` and its number.
     Thumb
+    /// An emoji, named by its text.
+    Emoji
 }
 
 @derive(Eq)
@@ -110,6 +114,10 @@ pub fn wanted_art(s: State) -> Vec<ArtSpec> {
     for m in MODES { out.push(view_art(m, m == s.mode)) }
     if filters(s.mode).len() > 0u64 { out.push(filter_art()) }
     for i in span.0..span.1 {
+        if s.mode is .Emoji {
+            if emoji_art(s, s.results[i]) is .Some(picture) { out.push(move picture) }
+            continue
+        }
         let art = if s.mode.is_grid() { tile_art(s.results[i]) } else { row_art(s.results[i]) }
         if s.mode.is_grid() && s.art.lacks(art) { out.push(large_art(s.results[i])) }
         out.push(art)
@@ -167,6 +175,7 @@ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f
     if thumbs > MAX_THUMBS { h.drop_thumbs_but(mut sh, wanted) }
     h.more = false
     let made: u64 = 0
+    let emoji: u64 = 0
     let bytes: Vec<u8> = []
     for spec in wanted {
         if h.has(spec) { continue }
@@ -182,19 +191,20 @@ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f
             h.art.push(Art { spec: spec.clone(), image: if state == 1u64 { sh.upload_image(bytes.view_of()[0u64..need], w, tall) } else { ui.ImageId.none() } })
             continue
         }
-        if made >= limit {
+        if spec.kind is .Emoji { emoji += 1u64 }
+        if made >= limit || emoji > EMOJI_PER_TURN {
             h.more = true
             break
         }
         if bytes.len() == 0u64 { bytes = Vec.filled<u8>(262144u64, 0u8) }
-        let kind = if spec.kind is .File { 0u64 } else { 1u64 }
+        let kind = if spec.kind is .File { 0u64 } else if spec.kind is .Emoji { 2u64 } else { 1u64 }
         let side = Native.draw_icon(kind, spec.size, spec.pt, scale, spec.ink, spec.name, mut bytes)
         // macOS is slow with this one, which wakes the loop when it is there.
         if side == ICON_LATER { continue }
-        made += 1u64
+        if !(spec.kind is .Emoji) { made += 1u64 }
         // A name without an icon is remembered too, or every turn would try it again.
         let image = if side == 0u64 { ui.ImageId.none() } else { sh.upload_image(bytes.view_of()[0u64..side * side * 4u64], side, side) }
         h.art.push(Art { spec: spec.clone(), image })
     }
-    made > 0u64
+    made + emoji > 0u64
 }

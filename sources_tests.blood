@@ -58,7 +58,7 @@ test "built-in sources are complete" {
         assert sys[i].symbol.len() > 0u64
     }
     let cmds = builtin_commands()
-    assert cmds.len() == 6u64 && cmds[0u64].kind == "clipboard" && cmds[3u64].kind == "snippets" && cmds[4u64].kind == "settings" && cmds[5u64].kind == "reload"
+    assert cmds.len() == 7u64 && cmds[0u64].kind == "clipboard" && cmds[3u64].kind == "snippets" && cmds[4u64].kind == "emoji" && cmds[5u64].kind == "settings" && cmds[6u64].kind == "reload"
     for en in sys {
         let ends = en.name == "Restart" || en.name == "Shut Down" || en.name == "Log Out" || en.name == "Empty Trash"
         assert en.confirm == ends

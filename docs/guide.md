@@ -10,8 +10,8 @@
 | Cmd+1 to Cmd+9 | Run that result |
 | Cmd+K | What else you can do with the item. Type to pick a line of the menu |
 | Cmd+F | Add to or remove from favorites, or pin a copy |
-| Tab, Shift+Tab | Search, Clipboard History, Files, Screenshots, Snippets, or the rows of an open menu |
-| Cmd+P | Narrow the clipboard history or the files to one kind |
+| Tab, Shift+Tab | Search, Clipboard History, Files, Screenshots, Snippets, Emoji & Symbols, or the rows of an open menu |
+| Cmd+P | Narrow the clipboard history, the files or the emoji to one kind |
 | Cmd+Y | Quick Look at a file or a screenshot |
 | Esc | One step back: the menu, the text, the question, the view, then hide |
 | Cmd+, | Settings |
@@ -57,6 +57,10 @@ Cmd+F pins a copy, up to 40. Pinned ones stay on top and don't expire, until Blo
 Files finds what Spotlight knows, by name. Choose where to look in Settings, Files. Screenshots shows those taken with macOS, and finds them by name, by day such as `yesterday`, or by the text in them. The first time, macOS needs about a minute to get ready for that.
 
 Return opens a file, and pastes or copies a screenshot. Cmd+K has the rest, such as Open With and Move to Trash.
+
+## Emoji and symbols
+
+Type a name, a meaning or a face such as `:)`: `tada` finds 🎉, `lol` finds 😂 and `not equal` finds ≠. Return pastes. What you used last stands first, and Cmd+F keeps one at the very top. Cmd+K sets the skin tone and copies the name or the Unicode number.
 
 ## Pasting into other apps
 

@@ -2,7 +2,7 @@
 /// single lines of it, so comments and order survive.
 namespace bloodcast
 
-priv const SETTINGS: str = "# Bloodcast settings. Change them in the settings window (Cmd+,), or here and then press Cmd+R.\n#\n# The shortcut that shows and hides Bloodcast: one or more of cmd, option, ctrl and shift, then a\n# letter, a digit, space, or f1 to f12, joined by +\nhotkey = option+space\n#\n# Clipboard history, and how many hours to keep a copy. 0 keeps it until Bloodcast quits.\nclipboard = on\nclipboard_hours = 0\n#\n# Keep copied images too, and the apps whose copies are never kept, separated by commas.\nclipboard_images = on\nclipboard_skip = Passwords, Keychain Access\n#\n# What the search looks through, besides apps.\ncommands = on\nsnippets = on\nsystem_settings = on\nsystem_actions = on\nfiles = on\n#\n# Where files are looked for: home, documents (Desktop, Documents and Downloads) or mac.\nfiles_in = home\n#\n# Read the text in screenshots on this Mac, so that they can be found by what they say.\nscreenshot_text = on\n#\n# Where Search the web goes: google, duckduckgo, bing, ecosia or kagi.\nweb = google\n#\n# Paste a chosen copy or snippet into the app you came from, instead of only copying it.\npaste = on\n#\n# The icon in the menu bar.\nmenu_bar = on\n#\n# Ask GitHub every four hours whether a newer version is out.\nupdates = on\n"
+priv const SETTINGS: str = "# Bloodcast settings. Change them in the settings window (Cmd+,), or here and then press Cmd+R.\n#\n# The shortcut that shows and hides Bloodcast: one or more of cmd, option, ctrl and shift, then a\n# letter, a digit, space, or f1 to f12, joined by +\nhotkey = option+space\n#\n# Clipboard history, and how many hours to keep a copy. 0 keeps it until Bloodcast quits.\nclipboard = on\nclipboard_hours = 0\n#\n# Keep copied images too, and the apps whose copies are never kept, separated by commas.\nclipboard_images = on\nclipboard_skip = Passwords, Keychain Access\n#\n# What the search looks through, besides apps.\ncommands = on\nsnippets = on\nsystem_settings = on\nsystem_actions = on\nfiles = on\n#\n# Where files are looked for: home, documents (Desktop, Documents and Downloads) or mac.\nfiles_in = home\n#\n# Read the text in screenshots on this Mac, so that they can be found by what they say.\nscreenshot_text = on\n#\n# Where Search the web goes: google, duckduckgo, bing, ecosia or kagi.\nweb = google\n#\n# Paste a chosen copy or snippet into the app you came from, instead of only copying it.\npaste = on\n#\n# The icon in the menu bar.\nmenu_bar = on\n#\n# The skin tone of emoji, from 1 for light to 5 for dark. 0 leaves them yellow.\nskin_tone = 0\n#\n# Ask GitHub every four hours whether a newer version is out.\nupdates = on\n"
 
 pub const DEFAULT_HOTKEY: str = "option+space"
 
@@ -39,6 +39,8 @@ pub struct Prefs {
     pub skip: Vec<str> = names_of(default_skip(this_os()))
     pub files_in: str = "home"
     pub web: str = "google"
+    /// The number of a tone in `TONES`.
+    pub skin_tone: u64 = 0
 }
 
 /// Names separated by commas.
@@ -343,6 +345,11 @@ pub fn parse_prefs(text: str, mut problems: Vec<str>) -> Prefs {
     let place = std.text.ascii_lower_str(setting(text, "files_in"))
     if place.len() > 0u64 {
         if places(.Mac).find_index(|x| x.0 == place) is .Some(_) { p.files_in = place } else { problems.push("settings.txt: files_in should be home, documents or mac") }
+    }
+    let tone = setting(text, "skin_tone")
+    if tone.len() > 0u64 {
+        let n = std.num.parse_i64(tone) ?? -1
+        if n >= 0 && n < TONES.len().to_i64() { p.skin_tone = n.to_u64() } else { problems.push("settings.txt: skin_tone should be a number from 0 to 5") }
     }
     let web = std.text.ascii_lower_str(setting(text, "web"))
     if web.len() > 0u64 {

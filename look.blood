@@ -132,9 +132,9 @@ pub fn add_files(mut out: Vec<ResultItem>, s: State, q: str) {
 }
 
 /// Give every tile its place in its line. A day starts a new line.
-pub fn place_tiles(mut out: Vec<ResultItem>) {
+pub fn place_tiles(mut out: Vec<ResultItem>, across: u64) {
     for i in 0..out.len() {
-        out[i].col = if i == 0u64 || out[i].section != out[i - 1u64].section || out[i - 1u64].col + 1u64 == TILES { 0u64 } else { out[i - 1u64].col + 1u64 }
+        out[i].col = if i == 0u64 || out[i].section != out[i - 1u64].section || out[i - 1u64].col + 1u64 == across { 0u64 } else { out[i - 1u64].col + 1u64 }
     }
 }
 
@@ -168,6 +168,7 @@ pub fn filters(m: Mode) -> Vec<(str, str)> {
     match m {
         .Clipboard => [("", "Everything"), ("text", "Text"), ("link", "Links"), ("image", "Images"), ("color", "Colors")]
         .Files => [("", "Everything"), ("t", "Documents"), ("i", "Images"), ("d", "Folders"), ("v", "Videos"), ("a", "Audio"), ("z", "Archives")]
+        .Emoji => emoji_filters()
         _ => []
     }
 }
@@ -195,6 +196,7 @@ fn poll_files(mut s: State, visible: bool) needs { Native } {
     let n = Native.found(mut nothing)
     if n > 0u64 { take_found(mut s, text_from(n) { mut out => Native.found(mut out) }) }
     if !visible { return }
+    check_emoji(mut s)
     let slow = Native.texts_slow() == 1u64
     if slow != s.look.slow {
         s.look.slow = slow

@@ -39,11 +39,13 @@ fn empty_title(s: State) -> str {
         .Files => "No recent files"
         .Screenshots => "No screenshots yet"
         .Snippets => "No snippets yet"
+        .Emoji => "No font for emoji"
         .All => if is_asking(s) { s.asking.what.name.clone() } else if is_showing(s) { s.showing.shell.name.clone() } else { "Nothing to show" }
     }
 }
 
 pub fn empty_subtitle(s: State) -> str {
+    if s.emoji.no_font && s.query.trim().len() == 0u64 { return "Install one, such as Noto Color Emoji" }
     if s.only.len() > 0u64 { return "Showing ${filter_name(s)} only. Press ${s.os.press("⌘P")} to change that" }
     let q = s.query.trim()
     if still_reading(s) && s.look.slow { return "${s.os.pick("macOS", "Tesseract")} is getting ready to read them. The first time takes about a minute" }
@@ -53,6 +55,7 @@ pub fn empty_subtitle(s: State) -> str {
         .Clipboard => if !s.prefs.clipboard { "Press ${s.os.press("⌘,")} to turn it on in Settings" } else if s.paused { s.os.pick("Resume it from the icon in the menu bar", "Resume it from the icon in the system tray") } else { "What you copy appears here. It is never saved to disk" }
         .Files => "Type a name to look for older ones"
         .Screenshots => s.os.pick("Press ⇧⌘4 to take one", "Take one with Print Screen")
+        .Emoji => "Install one, such as Noto Color Emoji"
         .Snippets => "Add .md or .txt files to ${own_folder(s)}/snippets"
         .All => if is_asking(s) { asking_help(s) } else if is_showing(s) { printed_help(s) } else { "Try an app name, 20% of 150, or 500 km to mi" }
     }
@@ -151,6 +154,7 @@ pub fn shown_command(item: ResultItem) -> str {
 /// What goes on in a view, beside the search field.
 pub fn view_hint(s: State) -> str {
     if s.mode is .Clipboard && s.paused { return "Paused" }
+    if s.mode is .Emoji && s.emoji.no_font { return "No font for emoji" }
     if s.mode is .Screenshots && s.look.unread > 0u64 { return if s.look.slow { "Getting ready to read text" } else { "Reading text, ${s.look.unread} left" } }
     ""
 }
@@ -179,6 +183,8 @@ priv fn spoken_selection(s: State) -> str {
 pub fn key_hints(s: State) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     if s.results.get_view(s.sel) is .Some(item) {
+        // A tile has no room for a name.
+        if item.kind is .Emoji { out.push(("", item.title.clone())) }
         if !(s.mode is .All) {
             out.push(("↩", primary_label(s, item)))
             let second = second_label(s, item)
@@ -364,6 +370,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     // Icons on native glass go on the overlay layer with the labels.
     let over_st = v.style(ui.Style { overlay: true, blocks_input: false })
     let hint_st = v.style(ui.Style { font: quiet_font, color: .Some(ink_soft) })
+    let name_st = v.style(ui.Style { font: quiet_font, color: .Some(ink) })
     let view_on_st = v.style(ui.Style { bg: .Some(wash(0.060)), radius: 7.0, corners: .Squircle })
     // The words of a button that shows an icon: for VoiceOver, not for the eye.
     let unseen = ui.Style { bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear), color: .Some(clear), pad: ui.Insets.zero() }
@@ -475,15 +482,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         v.col("glide", ui.Box { w: .Fill, h: .Fixed { pt: 0.0 } }) { mut v =>
                             v.spacer("drop", .Fill, .Fixed { pt: sel_y })
                             if grid {
-                                let sel_x = v.spring("slide_${s.shows}_${s.rows}", tile_x(s.results[s.sel].col) - EDGE, ui.motion.LEAD)
+                                let g = s.mode.grid()
+                                let sel_x = v.spring("slide_${s.shows}_${s.rows}", tile_x(g, s.results[s.sel].col) - EDGE, ui.motion.LEAD)
                                 v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: sel_h } }) { mut v =>
                                     v.spacer("left", .Fixed { pt: sel_x }, .Fixed { pt: 1.0 })
-                                    v.col("light", ui.Box { w: .Fixed { pt: TILE_W }, h: .Fill, justify: .End, style: tile_glide_st }) { mut v =>
-                                        v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: TILE_FOOT_H }, align: .Center }) { mut v =>
-                                            v.space()
-                                            if !menu { return_key(mut v, s, plain) }
-                                            v.row("more", ui.Box { w: .Fixed { pt: 8.0 + MORE_W }, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 8.0 } }) { mut v =>
-                                                v.row("face", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: more_face_st }) { mut v => icon(mut v, s, "ic", more_art(), plain) }
+                                    v.col("light", ui.Box { w: .Fixed { pt: g.w }, h: .Fill, justify: .End, style: tile_glide_st }) { mut v =>
+                                        if s.mode is .Screenshots {
+                                            v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: TILE_FOOT_H }, align: .Center }) { mut v =>
+                                                v.space()
+                                                if !menu { return_key(mut v, s, plain) }
+                                                v.row("more", ui.Box { w: .Fixed { pt: 8.0 + MORE_W }, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 8.0 } }) { mut v =>
+                                                    v.row("face", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: more_face_st }) { mut v => icon(mut v, s, "ic", more_art(), plain) }
+                                                }
                                             }
                                         }
                                     }
@@ -533,6 +543,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             }
                             if grid {
                                 if item.col > 0u64 { continue }
+                                if s.mode is .Emoji {
+                                    draw_emoji_line(s, mut v, i, faded)
+                                    v.spacer("gap_$i", .Fill, .Fixed { pt: ROW_GAP })
+                                    continue
+                                }
                                 v.row_ix(200000u64 + i, ui.Box { w: .Fill, h: .Fixed { pt: TILE_H - ROW_GAP }, gap: TILE_GAP }) { mut v =>
                                     for k in i..i + TILES {
                                         if k >= s.results.len() || (k > i && s.results[k].col == 0u64) { break }
@@ -735,8 +750,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                 v.row("hints", ui.Box { w: .Hug, h: .Fixed { pt: PILL_H }, align: .Center, gap: 14.0, style: pill_st }) { mut v =>
                                     for i in 0..shown {
                                         v.row_ix(i, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
-                                            keycaps(mut v, "keys", s.os.keys(hints[i].0), cap_st, cap_ink)
-                                            words(mut v, "words", hints[i].1, quiet_font, hint_st)
+                                            // The Return key itself, where no row has it.
+                                            if s.mode is .Emoji && hints[i].0 == "↩" { return_key(mut v, s, over_st) } else if hints[i].0.len() > 0u64 { keycaps(mut v, "keys", s.os.keys(hints[i].0), cap_st, cap_ink) }
+                                            words(mut v, "words", hints[i].1, quiet_font, if hints[i].0.len() > 0u64 { hint_st } else { name_st })
                                         }
                                     }
                                 }

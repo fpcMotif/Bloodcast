@@ -18,6 +18,7 @@ pub enum MenuChoice {
     Removed
     /// Stop keeping copies for now, or go on.
     Pause
+    Emoji
 }
 
 /// The choice behind a row's number. The numbers are the ones in the rows below.
@@ -34,6 +35,7 @@ pub fn menu_choice_at(n: u64) -> Option<MenuChoice> {
         9 => .Some(.Pause)
         10 => .Some(.Files)
         11 => .Some(.Screenshots)
+        12 => .Some(.Emoji)
         _ => .None
     }
 }
@@ -45,7 +47,7 @@ pub const HELP_ROWS: str = "7\t0\t0\tBloodcast Guide\n"
 pub fn icon_rows(s: State) -> str {
     let (key, mods) = menu_key(s.prefs.hotkey)
     let pause = if !s.prefs.clipboard { "" } else if s.paused { "9\t0\t0\tResume Clipboard History\n\n" } else { "9\t0\t0\tPause Clipboard History\n\n" }
-    "1\t$key\t$mods\tOpen Bloodcast\n2\t0\t0\tClipboard History\n10\t0\t0\tFiles\n11\t0\t0\tScreenshots\n3\t0\t0\tSnippets\n\n${pause}4\t44\t1\tSettings…\n\n6\t113\t1\tQuit Bloodcast\n"
+    "1\t$key\t$mods\tOpen Bloodcast\n2\t0\t0\tClipboard History\n10\t0\t0\tFiles\n11\t0\t0\tScreenshots\n3\t0\t0\tSnippets\n12\t0\t0\tEmoji & Symbols\n\n${pause}4\t44\t1\tSettings…\n\n6\t113\t1\tQuit Bloodcast\n"
 }
 
 /// Apply a choice. Pure, like `update`.
@@ -66,6 +68,10 @@ pub fn menu_chosen(mut s: State, choice: MenuChoice) {
         }
         .Snippets => {
             update(mut s, .SetMode(.Snippets))
+            s.summon = true
+        }
+        .Emoji => {
+            update(mut s, .SetMode(.Emoji))
             s.summon = true
         }
         .Settings => update(mut s, .OpenSettings),

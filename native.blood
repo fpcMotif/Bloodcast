@@ -98,6 +98,7 @@ extern service Native {
     fn scale(settings: u64) -> f32 = "bloodcast_scale"
     fn name_key(name: [u8], mut out: [u8]) -> u64 = "bloodcast_name_key"
     fn draw_icon(kind: u64, box: f32, pt: f32, scale: f32, ink: u32, name: [u8], mut out: [u8]) -> u64 = "bloodcast_draw_icon"
+    fn emoji_known(lines: [u8], mut out: [u8]) -> u64 = "bloodcast_emoji_known"
     fn photograph(settings: u64, path: [u8]) -> u64 = "bloodcast_photograph"
 }
 

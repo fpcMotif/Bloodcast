@@ -14,6 +14,7 @@ pub enum Kind {
     File
     /// A line that a command printed.
     Printed
+    Emoji
 }
 
 /// The section of what `settings_panes` lists.
@@ -109,6 +110,7 @@ pub fn action_of(s: State, item: ResultItem) -> Action {
     let text: Option<str> = match item.kind {
         .Clipboard => if s.clipboard.get_view(item.source) is .Some(c) { .Some(c.text.clone()) } else { .None }
         .Snippet => if s.snippets.get_view(item.source) is .Some(n) { .Some(n.body.clone()) } else { .None }
+        .Emoji => .Some(item.payload.clone())
         _ => return item.action.clone()
     }
     let .Some(t) = move text else { return .None }
@@ -240,6 +242,7 @@ priv fn view_named(kind: str) -> Option<Mode> {
         "files" => .Some(.Files)
         "screenshots" => .Some(.Screenshots)
         "snippets" => .Some(.Snippets)
+        "emoji" => .Some(.Emoji)
         _ => .None
     }
 }
@@ -455,6 +458,14 @@ pub fn rebuild(mut s: State) {
             add_snippets(mut out, s, f)
             if !empty { for r in mut out { r.section = "Results" } }
         }
+        .Emoji => {
+            if s.emoji.list.len() == 0u64 { s.emoji.list = read_emoji(EMOJI_DATA) }
+            add_emoji(mut out, s, f, typed)
+            if out.len() == 0u64 && !empty {
+                f.guess = true
+                add_emoji(mut out, s, f, typed)
+            }
+        }
     }
     sort_results(mut out)
     if s.mode is .All && !empty && !is_busy(s) {
@@ -462,7 +473,7 @@ pub fn rebuild(mut s: State) {
         // Last, because they come a moment later: nothing above them moves.
         add_files(mut out, s, f.q)
     }
-    if s.mode.is_grid() { place_tiles(mut out) }
+    if s.mode.is_grid() { place_tiles(mut out, s.mode.grid().across) }
     s.results = out
     normalize(mut s)
 }

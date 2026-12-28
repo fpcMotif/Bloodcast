@@ -19,6 +19,7 @@
 | `asking.blood` | The questions that a snippet, link or command asks before it is used |
 | `printed.blood` | What a command prints, line by line |
 | `look.blood` | Files and screenshots: what is asked for, what came back, the grid |
+| `emoji.blood`, `emoji_data.blood` | Emoji and symbols: the grid, the search, skin tones, and the list that `scripts/fetch-emoji.py` writes |
 | `updates.blood` | Asking GitHub for the latest version, and telling of a newer one |
 | `bindings.blood` | Aliases, and global shortcuts for what the search finds |
 | `raycast.blood` | Importing Raycast's snippets and quicklinks: reading, what becomes of each, the preview |
@@ -31,6 +32,7 @@
 | `calc.blood`, `units.blood` | Arithmetic; percentages and units |
 | `native.blood`, `native/mac/bloodcast_mac.m` | Glass, menus, right clicks, opening, running commands, pasting, clipboard marks, login item, screen lock, the request to GitHub |
 | `native/mac/files_mac.m` | Spotlight, the text in screenshots, copied images, thumbnails, Quick Look |
+| `native/mac/emoji.m` | Drawing emoji, and which ones this macOS has |
 | `native/mac/settings_mac.m` | The settings window, in AppKit |
 | `art.blood` | Which icons a frame needs, and keeping them ready |
 | `selfcheck.blood` | The live self-check |
@@ -64,7 +66,7 @@ Actions are pinned to commits, and Blood to a checksum in `scripts/get-blood.sh`
 ## Icons
 
 Interface icons come from [iconmcp.com](https://iconmcp.com) and are bundled in `native/icons.inc`. To
-use another one, add its name to `scripts/fetch-icons.py` and run it. `folder`, `image` and `book` are our own.
+use another one, add its name to `scripts/fetch-icons.py` and run it. `folder`, `image`, `book` and `smile` are our own.
 
 `native/mac/bloodcast_mac.m` draws every icon at its exact pixel size, and `art.blood` uploads it as an
 image. Keep icons on whole points: on a 1x display anything else blurs. Don't use Blood's `v.icon`; it

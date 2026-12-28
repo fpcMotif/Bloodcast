@@ -7,7 +7,7 @@ pub const WIN_H: f32 = 500.0
 pub const HEADER_H: f32 = 56.0
 /// The buttons of the views at the end of the search field.
 pub const VIEW_W: f32 = 28.0
-pub const VIEWS_W: f32 = VIEW_W * 5.0
+pub const VIEWS_W: f32 = VIEW_W * 6.0
 /// The one margin: rows, the sheet, the menu and the controls all end on the same line.
 pub const EDGE: f32 = 10.0
 /// The button at the end of the selected row, as tall as the row and out to its edge.
@@ -41,6 +41,21 @@ pub const TILE_PAD: f32 = 6.0
 pub const TILE_PIC_H: f32 = 136.0
 pub const TILE_FOOT_H: f32 = 32.0
 pub const TILE_H: f32 = TILE_PAD + TILE_PIC_H + TILE_FOOT_H + ROW_GAP
+
+/// How a view stands its results in lines: how many to a line, and how wide, apart and tall they are, with the
+/// `ROW_GAP` below.
+@derive(Copy)
+pub struct Grid {
+    pub across: u64
+    pub w: f32
+    pub gap: f32
+    pub h: f32
+}
+
+pub fn Mode.grid(m: Mode) -> Grid {
+    if m is .Emoji { Grid { across: 12u64, w: 58.0, gap: 4.0, h: 54.0 + ROW_GAP } } else { Grid { across: TILES, w: TILE_W, gap: TILE_GAP, h: TILE_H } }
+}
+
 /// Rows kept laid out beyond each edge of the list, so a fast scroll never shows a gap.
 pub const OVERSCAN: f32 = 380.0
 pub const HOTKEY_ID: u32 = 1u32
@@ -55,16 +70,17 @@ pub enum Mode {
     Files
     Screenshots
     Snippets
+    Emoji
 }
 
 /// The views in the order of Tab.
-pub const MODES: [Mode; 5] = [Mode.All, Mode.Clipboard, Mode.Files, Mode.Screenshots, Mode.Snippets]
+pub const MODES: [Mode; 6] = [Mode.All, Mode.Clipboard, Mode.Files, Mode.Screenshots, Mode.Snippets, Mode.Emoji]
 
 /// Whether the mode shows the selected item beside the list.
 pub fn Mode.has_preview(m: Mode) -> bool { m is .Clipboard | .Files | .Snippets }
 
-/// Whether the mode shows pictures in lines of three instead of rows.
-pub fn Mode.is_grid(m: Mode) -> bool { m is .Screenshots }
+/// Whether the mode shows pictures in lines instead of rows.
+pub fn Mode.is_grid(m: Mode) -> bool { m is .Screenshots | .Emoji }
 
 pub fn Mode.title(m: Mode) -> str {
     match m {
@@ -73,6 +89,7 @@ pub fn Mode.title(m: Mode) -> str {
         .Files => "Files"
         .Screenshots => "Screenshots"
         .Snippets => "Snippets"
+        .Emoji => "Emoji & Symbols"
     }
 }
 
@@ -83,6 +100,7 @@ pub fn Mode.symbol(m: Mode) -> str {
         .Files => "folder"
         .Screenshots => "image"
         .Snippets => "file-text"
+        .Emoji => "smile"
     }
 }
 
@@ -94,6 +112,7 @@ pub fn Mode.hint(m: Mode) -> str {
         .Files => "Find files by name…"
         .Screenshots => "Find screenshots by their text or day…"
         .Snippets => "Filter snippets…"
+        .Emoji => "Find an emoji or symbol…"
     }
 }
 
@@ -103,17 +122,19 @@ pub fn Mode.next(m: Mode) -> Mode {
         .Clipboard => .Files
         .Files => .Screenshots
         .Screenshots => .Snippets
-        .Snippets => .All
+        .Snippets => .Emoji
+        .Emoji => .All
     }
 }
 
 pub fn Mode.prev(m: Mode) -> Mode {
     match m {
-        .All => .Snippets
+        .All => .Emoji
         .Clipboard => .All
         .Files => .Clipboard
         .Screenshots => .Files
         .Snippets => .Screenshots
+        .Emoji => .Snippets
     }
 }
 
@@ -133,6 +154,9 @@ pub enum MenuAct {
     /// Ask which app to open a file with.
     OpenWith(str)
     Peek
+    /// Ask for the skin tone of emoji, and use the one with this number.
+    AskTone
+    Tone(u64)
 }
 
 pub struct MenuItem {
@@ -185,6 +209,8 @@ pub struct State {
     /// The one kind of thing that the view shows, or empty for everything.
     pub only: str = ""
     pub look: Look = Look {}
+    /// Empty until its view opens.
+    pub emoji: EmojiBook = EmojiBook {}
     pub sel: u64 = 0
     /// How far the list is scrolled, in points.
     pub scroll: f32 = 0.0
@@ -418,13 +444,13 @@ pub fn section_height(s: State, i: u64) -> f32 {
 /// How far the list goes on after result `i`. The tiles of a line stand beside each other, so only its last one
 /// adds something.
 pub fn item_height(s: State, i: u64) -> f32 {
-    if s.mode.is_grid() { return if i + 1u64 < s.results.len() && s.results[i + 1u64].col > 0u64 { 0.0 } else { TILE_H } }
+    if s.mode.is_grid() { return if i + 1u64 < s.results.len() && s.results[i + 1u64].col > 0u64 { 0.0 } else { s.mode.grid().h } }
     cell_height(s, i)
 }
 
 /// How tall result `i` itself is.
 pub fn cell_height(s: State, i: u64) -> f32 {
-    if s.mode.is_grid() { return TILE_H }
+    if s.mode.is_grid() { return s.mode.grid().h }
     match s.results[i].kind { .Calculator => ANSWER_H, .Printed => LINE_H, _ => ROW_H }
 }
 
@@ -470,11 +496,12 @@ pub fn drawn_rows(s: State) -> (u64, u64) {
     let first = s.results.len()
     let end = first
     let y: f32 = 0.0
+    let beyond = if s.mode is .Emoji { EMOJI_LINES_BEYOND * s.mode.grid().h } else { OVERSCAN }
     for i in 0..s.results.len() {
         let top = y
         y += section_height(s, i) + item_height(s, i)
-        if y >= s.scroll - OVERSCAN && first == s.results.len() { first = i }
-        if top > s.scroll + LIST_H + OVERSCAN {
+        if y >= s.scroll - beyond && first == s.results.len() { first = i }
+        if top > s.scroll + LIST_H + beyond {
             end = i
             break
         }
@@ -614,8 +641,9 @@ priv fn place_menu(mut s: State, from: Option<(f32, f32)>) {
             y = top
         } else if s.mode.is_grid() {
             // Beside the tile, so that its picture stays in sight.
-            let left = tile_x(s.results[s.sel].col)
-            x = if s.results[s.sel].col + 1u64 < TILES { left + TILE_W + 1.0 } else { left - 1.0 - MENU_W }
+            let g = s.mode.grid()
+            let left = tile_x(g, s.results[s.sel].col)
+            x = if left + g.w + 1.0 + MENU_W <= WIN_W - EDGE { left + g.w + 1.0 } else { left - 1.0 - MENU_W }
             y = top
         } else if y > lowest && above >= EDGE {
             y = above
@@ -684,6 +712,7 @@ pub fn point_at(mut s: State, x: f32, y: f32, row: Option<u64>) {
 /// missing a button would open what shows through beside it.
 pub fn row_at(s: State, x: f32, y: f32) -> Option<u64> {
     let grid = s.mode.is_grid()
+    let g = s.mode.grid()
     let width = if s.mode.has_preview() { NARROW_W } else { WIN_W }
     if x < EDGE || x >= width - EDGE || y < HEADER_H || y >= WIN_H - FOOTER_H { return .None }
     let at = y - HEADER_H + s.scroll
@@ -692,8 +721,8 @@ pub fn row_at(s: State, x: f32, y: f32) -> Option<u64> {
         top += section_height(s, i)
         if at < top { return .None }
         if grid {
-            let left = tile_x(s.results[i].col)
-            if at < top + TILE_H - ROW_GAP && x >= left && x < left + TILE_W { return .Some(i) }
+            let left = tile_x(g, s.results[i].col)
+            if at < top + g.h - ROW_GAP && x >= left && x < left + g.w { return .Some(i) }
             top += item_height(s, i)
             continue
         }
@@ -705,7 +734,7 @@ pub fn row_at(s: State, x: f32, y: f32) -> Option<u64> {
 }
 
 /// Where the tiles of column `col` start.
-pub fn tile_x(col: u64) -> f32 { EDGE + col.to_f32() * (TILE_W + TILE_GAP) }
+pub fn tile_x(g: Grid, col: u64) -> f32 { EDGE + col.to_f32() * (g.w + g.gap) }
 
 /// What Cmd+Enter does with `item`: the action people want next.
 priv fn second_action(s: State, item: ResultItem) -> Action {
@@ -750,6 +779,7 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
         first.push(MenuItem { label: "Copy All", act: .Run(.Copy(all_printed(s))), hint: "⌘↩" })
         first.push(MenuItem { label: "Run Again", act: .Run(.RunShell(s.showing.shell.clone())) })
     }
+    if item.kind is .Emoji { for m in emoji_actions(s, item) { first.push(m.clone()) } }
     if item.kind is .App {
         first.push(MenuItem { label: s.os.show_label(), act: .Run(.Reveal(item.payload.clone())), hint: "⌘↩" })
         first.push(MenuItem { label: "Copy Path", act: .Run(.Copy(item.payload.clone())) })
@@ -764,7 +794,7 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
     }
     if clip && s.clipboard[item.source].image.id == 0u64 { first.push(MenuItem { label: "Save as Snippet…", act: .Run(ask_name(s.clipboard[item.source].text)) }) }
     if clip && is_link(s.clipboard[item.source].text) { first.push(MenuItem { label: "Open Link", act: .Run(.Open(s.clipboard[item.source].text.trim())) }) }
-    if (clip || item.kind is .Snippet) && s.prefs.paste && !s.can_paste && s.front_app.len() > 0u64 { first.push(MenuItem { label: "Turn On Pasting…", act: .Run(.AllowPaste) }) }
+    if (clip || item.kind is .Snippet | .Emoji) && s.prefs.paste && !s.can_paste && s.front_app.len() > 0u64 { first.push(MenuItem { label: "Turn On Pasting…", act: .Run(.AllowPaste) }) }
 
     let own: Vec<MenuItem> = []
     if item.key.len() > 0u64 {
@@ -805,7 +835,7 @@ pub fn primary_label(s: State, item: ResultItem) -> str {
         .App | .Setting => "Open"
         .File => if s.mode is .Screenshots { paste_label(s) } else { "Open" }
         .Calculator | .Printed => "Copy"
-        .Clipboard => paste_label(s)
+        .Clipboard | .Emoji => paste_label(s)
         .Snippet => if s.snippets.get_view(item.source) is .Some(n) { if n.asks { "Fill In…" } else { paste_label(s) } } else { "" }
         .System => "Run"
         .Fallback => "Search"
@@ -873,6 +903,8 @@ priv fn toggle_favorite(mut s: State, item: ResultItem) {
 /// Whether two results, from before and after the list was rebuilt, are the same thing.
 priv fn same_item(a: ResultItem, b: ResultItem) -> bool {
     if a.kind != b.kind { return false }
+    // A favorite stands among the favorites and in its own section.
+    if a.kind is .Emoji && a.section != b.section { return false }
     if a.key.len() > 0u64 { return a.key == b.key }
     match a.kind {
         // Titles are cut short, so two copies can have the same one.
@@ -1001,6 +1033,14 @@ priv fn pick(mut s: State, index: u64) {
             settle_pins(mut s.clipboard)
             rebuild(mut s)
             say(mut s, "Deleted")
+        }
+        .AskTone => if item is .Some(it) {
+            s.menu = tone_menu(s, it)
+            place_menu(mut s, from)
+        }
+        .Tone(n) => {
+            set_tone(mut s, n)
+            if item is .Some(it) { let _ = follow(mut s, it) }
         }
         .AskClear => {
             s.menu = Menu {
@@ -1141,7 +1181,7 @@ pub fn update(mut s: State, move msg: Msg) {
             }
             if s.results.get_cloned(s.sel) is .Some(item) {
                 let act = second_action(s, item)
-                let used = item.kind is .Snippet | .Calculator
+                let used = item.kind is .Snippet | .Calculator | .Emoji
                 if !(act is .None) { run_item(mut s, if used { item.key.clone() } else { "" }, act) }
             }
         }
@@ -1309,6 +1349,7 @@ pub fn reset_after_hide(mut s: State) {
     s.asking = Asking {}
     s.showing = Showing {}
     s.only = ""
+    s.emoji = EmojiBook {}
     s.look = Look { unread: s.look.unread, slow: s.look.slow, peeked: s.look.peeked.clone() }
     s.action = .None
     s.toggle = false

@@ -1,0 +1,312 @@
+/// Emoji and symbols in the palette: what there is, what fits the typed words, skin tones, and drawing the grid.
+/// The list itself is in `emoji_data.blood`. It is read when the view opens and let go when the palette hides.
+namespace bloodcast
+
+/// The room of an emoji, how large it is drawn, and a symbol, which is text.
+pub const EMOJI_BOX: f32 = 38.0
+pub const EMOJI_PT: f32 = 32.0
+priv const SYMBOL_PT: f32 = 23.0
+/// How many lines are kept drawn beyond each edge of the list. Every emoji is an image, and Blood holds only so many.
+pub const EMOJI_LINES_BEYOND: f32 = 2.0
+/// The most emoji under Recently Used: two lines.
+pub const MAX_RECENT: u64 = 24
+/// What habits and favorites call an emoji, before its text without a skin tone.
+pub const EMOJI_KEY: str = "emoji:"
+
+/// The first skin tone. In the data it stands wherever one goes.
+priv const FIRST_TONE: u32 = 0x1F3FBu32
+/// The tones by the number that the settings file has for them.
+pub const TONES: [str; 6] = ["Default", "Light", "Medium-Light", "Medium", "Medium-Dark", "Dark"]
+/// The sections of symbols. The filter shows them as one.
+priv const SYMBOL_GROUPS: [str; 8] = ["Arrows", "Math", "Numbers", "Currency", "Punctuation", "Shapes", "Letters", "Keyboard"]
+priv const ALL_SYMBOLS: str = "Symbols"
+/// Every system with a font for emoji has this one.
+priv const COMMON: str = "😀"
+
+pub struct Emoji {
+    /// Without a skin tone.
+    pub text: str
+    /// The same with the first tone wherever one goes, or `""` when it has none.
+    pub tones: str = ""
+    pub name: str
+    /// More words that find it, ready to match.
+    pub words: str
+    pub group: str
+    /// From 0 for hardly ever used to 9.
+    pub weight: i64 = 0
+    /// A system may be too old to have it.
+    pub doubt: bool = false
+    /// The same for its skin tones alone, which can be newer.
+    pub tone_doubt: bool = false
+    /// Drawn as text and not as a picture.
+    pub symbol: bool = false
+}
+
+pub struct EmojiBook {
+    pub list: Vec<Emoji> = []
+    /// What this system cannot draw is out of the list.
+    pub checked: bool = false
+    /// There is no font for emoji, so only symbols are in it.
+    pub no_font: bool = false
+}
+
+/// Read the list from `data`, see `EMOJI_DATA`.
+pub fn read_emoji(data: str) -> Vec<Emoji> {
+    let out: Vec<Emoji> = []
+    let tone = std.text.from_scalar(FIRST_TONE)
+    let group = ""
+    let symbol = false
+    for line in data.lines() {
+        let part = line.split("\t")
+        if part.len() < 3u64 {
+            if line.len() == 0u64 { continue }
+            group = part[0].clone()
+            symbol = is_symbol_group(group)
+            continue
+        }
+        let has_tone = part[0].contains(tone)
+        let e = Emoji { text: if has_tone { part[0].replace(tone, "") } else { part[0].clone() }, tones: if has_tone { part[0].clone() } else { "" }, name: part[1].clone(), words: plain(part[2]), group: group.clone(), symbol }
+        if part.len() > 3u64 {
+            for c in part[3].chars() { if c == 63u32 { e.doubt = true } else if c == 33u32 { e.tone_doubt = true } else if c >= 48u32 && c <= 57u32 { e.weight = (c - 48u32).to_i64() } }
+        }
+        out.push(e)
+    }
+    out
+}
+
+priv fn is_symbol_group(group: str) -> bool {
+    for g in SYMBOL_GROUPS { if g == group { return true } }
+    false
+}
+
+/// The text of `e` with skin tone number `tone`, for everyone in it.
+pub fn Emoji.with_tone(e: Emoji, tone: u64) -> str {
+    if e.tones.len() == 0u64 || tone == 0u64 || tone >= TONES.len() { return e.text.clone() }
+    let place = std.text.from_scalar(FIRST_TONE)
+    let own = std.text.from_scalar(FIRST_TONE + (tone - 1u64).to_u32())
+    // A tone says by itself that the character is a picture, so the mark that says so goes.
+    e.tones.replace("\u{FE0F}$place", own).replace(place, own)
+}
+
+/// How a word of the query is in `text`: 2 as a whole word, 1 as the start of one, 0 not at all.
+priv fn word_fit(word: str, text: str, by_space: bool) -> u64 {
+    let best: u64 = 0
+    for at in 0..text.len() {
+        if ascii_lower(text.byte(at)) != ascii_lower(word.byte(0u64)) || !continues(word, 0u64, text, at) { continue }
+        // The words are apart by spaces, and may be signs such as <3, whose 3 is no word.
+        if by_space { if at > 0u64 && text.byte(at - 1u64) != 32u8 && text.byte(at - 1u64) != 45u8 { continue } } else if !is_boundary(text, at) { continue }
+        let end = at + word.len()
+        if end == text.len() || !is_letter_or_digit(text.byte(end)) { return 2u64 }
+        best = 1u64
+    }
+    best
+}
+
+/// How well `e` fits `q`, or -1. Every word of it must be in the name or the other words. What people use more comes
+/// first among those that fit as well, but an exact name comes before everything.
+pub fn emoji_score(q: str, e: Emoji) -> i64 {
+    let name = plain(e.name)
+    if eq_ci(q, name) { return 1000 }
+    let worst: i64 = 1000
+    for word in q.split(" ") {
+        if word.len() == 0u64 { continue }
+        let named = word_fit(word, name, false)
+        let about = if named == 2u64 { 0u64 } else { word_fit(word, e.words, true) }
+        let sc: i64 = if named == 2u64 { 800 } else if about == 2u64 { 780 } else if named == 1u64 { 700 } else if about == 1u64 { 640 } else if word.len() > 2u64 && find_ci(word, name, 0u64) is .Some(_) { 500 } else { -1 }
+        if sc < 0 { return -1 }
+        if sc < worst { worst = sc }
+    }
+    let long = if name.len() > 40u64 { 10 } else { (name.len() / 4u64).to_i64() }
+    worst + e.weight * 15 - long
+}
+
+/// Typed text as it is looked for. People know many emoji as :names_like_this: from chats.
+pub fn emoji_query(typed: str) -> str {
+    let q = typed.trim()
+    let name = q.replace(":", "")
+    // Faces such as :D and -_- are looked for as they are.
+    if name.len() < 2u64 || !(is_letter_or_digit(name.byte(0u64)) || name == "+1" || name == "-1") { return q }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b < 128u8 && !is_letter_or_digit(b) && b != 95u8 && b != 45u8 && b != 43u8 && b != 32u8 { return q }
+    }
+    name.replace("_", " ").trim()
+}
+
+/// An emoji that was pasted into the search, without its skin tone, or `""`.
+priv fn pasted(typed: str) -> str {
+    let out = ""
+    let signs = false
+    for c in typed.trim().chars() {
+        if c >= FIRST_TONE && c < FIRST_TONE + 5u32 { continue }
+        if c >= 128u32 { signs = true }
+        std.text.push_scalar(mut out, c)
+    }
+    if signs { out } else { "" }
+}
+
+priv fn emoji_row(s: State, i: u64, section: str) -> ResultItem {
+    let e = s.emoji.list[i]
+    ResultItem { kind: .Emoji, title: e.name.clone(), payload: e.with_tone(s.prefs.skin_tone), key: "$EMOJI_KEY${e.text}", source: i, section: section.clone() }
+}
+
+/// What the view shows for the typed text: with none, favorites, what was used last, and then everything in the order
+/// of its sections. An emoji also stays in its own section, so that everything there keeps its place.
+pub fn add_emoji(mut out: Vec<ResultItem>, s: State, f: Search, typed: str) {
+    if typed.trim().len() == 0u64 {
+        if s.only.len() == 0u64 {
+            let at: Map<str, u64> = Map.new<str, u64>()
+            for i in 0..s.emoji.list.len() { at.insert("$EMOJI_KEY${s.emoji.list[i].text}", i) }
+            for key in s.favorites { if at.get_view_str(key) is .Some(i) { add(mut out, emoji_row(s, i, "Favorites")) } }
+            let used: Vec<(str, i64)> = [(h.key.clone(), h.at) for h in s.habits if h.key.starts_with(EMOJI_KEY)]
+            used.sort_by { a, b => b.1.cmp(a.1) }
+            let n: u64 = 0
+            for u in used {
+                if n == MAX_RECENT { break }
+                if at.get_view_str(u.0) is .Some(i) {
+                    if s.favorites.contains(u.0) { continue }
+                    add(mut out, emoji_row(s, i, "Recently Used"))
+                    n += 1u64
+                }
+            }
+        }
+        for i in 0..s.emoji.list.len() { if in_filter(s, i) { add(mut out, emoji_row(s, i, s.emoji.list[i].group)) } }
+        return
+    }
+    let q = ready(emoji_query(typed))
+    let same = pasted(typed)
+    for i in 0..s.emoji.list.len() {
+        if !in_filter(s, i) { continue }
+        let e = s.emoji.list[i]
+        let sc = if same.len() > 0u64 && plain(same) == plain(e.text) { 1000 } else if q.len() == 0u64 { -1 } else if f.guess { guess_score(q, plain(e.name)) } else { emoji_score(q, e) }
+        if sc <= 0 { continue }
+        let item = emoji_row(s, i, if f.guess { "Did you mean" } else { "Results" })
+        item.score = sc + habit_points(f.heats.lookup_str(item.key) ?? 0.0)
+        add(mut out, move item)
+    }
+}
+
+/// Whether the filter lets the emoji at `i` through.
+priv fn in_filter(s: State, i: u64) -> bool {
+    let e = s.emoji.list[i]
+    s.only.len() == 0u64 || e.group == s.only || (s.only == ALL_SYMBOLS && e.symbol)
+}
+
+pub fn emoji_filters() -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("", "Everything")]
+    for g in ["Smileys", "People", "Animals & Nature", "Food & Drink", "Travel & Places", "Activities", "Objects", "Signs", "Flags", ALL_SYMBOLS.clone()] { out.push((g.clone(), g.clone())) }
+    out
+}
+
+/// The code points of `text`, as people write them: U+1F44D U+1F3FD.
+pub fn code_points(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if out.len() > 0u64 { out.push(" ") }
+        out.push("U+")
+        let digits: u32 = 4
+        while digits < 6u32 && (c >> (digits * 4u32)) > 0u32 { digits += 1u32 }
+        for k in 0..digits { std.text.push_scalar(mut out, "0123456789ABCDEF".byte(((c >> ((digits - 1u32 - k) * 4u32)) & 15u32).to_u64()).to_u32()) }
+    }
+    out
+}
+
+/// The rows of the actions menu that only an emoji has.
+pub fn emoji_actions(s: State, item: ResultItem) -> Vec<MenuItem> {
+    let out: Vec<MenuItem> = [
+        MenuItem { label: "Copy Name", act: .Run(.Copy(item.title.clone())), apart: true }
+        MenuItem { label: "Copy Unicode", act: .Run(.Copy(code_points(item.payload))) }
+    ]
+    if s.emoji.list.get_view(item.source) is .Some(e) { if e.tones.len() > 0u64 { out.push(MenuItem { label: "Skin Tone…", act: .AskTone }) } }
+    out
+}
+
+/// The menu that asks for the skin tone, with the present one selected.
+pub fn tone_menu(s: State, item: ResultItem) -> Menu {
+    let items: Vec<MenuItem> = []
+    for i in 0..TONES.len() { items.push(MenuItem { label: TONES[i].clone(), act: .Tone(i) }) }
+    Menu { open: true, title: "Skin Tone", items, sel: s.prefs.skin_tone, keys: "", about: .Some(item.clone()) }
+}
+
+/// Use a skin tone from now on, for every emoji that has one.
+pub fn set_tone(mut s: State, tone: u64) {
+    if tone == s.prefs.skin_tone { return }
+    s.prefs.skin_tone = tone
+    s.changed.push(("skin_tone", "$tone"))
+    rebuild(mut s)
+}
+
+/// Whether the system has to say that it can draw `e`. A Mac has every symbol, and Linux those of its fonts.
+priv fn is_doubtful(e: Emoji, os: Os) -> bool { e.doubt || (e.symbol && os is .Linux) }
+
+/// What a system may be unable to draw, a line for each, after an emoji that every system with a font for them has.
+pub fn doubtful(list: Vec<Emoji>, os: Os) -> str {
+    let out = COMMON.clone()
+    for e in list {
+        if is_doubtful(e, os) { out.push("\n${e.text}") }
+        if e.tone_doubt { out.push("\n${e.with_tone(1u64)}") }
+    }
+    out
+}
+
+/// Take what the system said about the lines of `doubtful`: 1 for each that it can draw.
+pub fn take_known(mut s: State, known: [u8]) {
+    let font = known.len() > 0u64 && known[0] == 1u8
+    s.emoji.checked = true
+    s.emoji.no_font = !font
+    let n: u64 = 0
+    let left: Vec<Emoji> = []
+    let had = std.mem.take(mut s.emoji.list)
+    for e in move had {
+        let keep = e.symbol || font
+        if is_doubtful(e, s.os) {
+            n += 1u64
+            if n >= known.len() || known[n] != 1u8 { keep = false }
+        }
+        if e.tone_doubt {
+            n += 1u64
+            // Drawn as it always was, rather than as nothing.
+            if n >= known.len() || known[n] != 1u8 { e.tones = "" }
+        }
+        if keep { left.push(move e) }
+    }
+    s.emoji.list = move left
+    rebuild(mut s)
+    s.dirty = true
+}
+
+/// Ask the system once, before the first frame of the view, what it can draw.
+fn check_emoji(mut s: State) needs { Native } {
+    if !(s.mode is .Emoji) || s.emoji.checked { return }
+    let asked = doubtful(s.emoji.list, s.os)
+    let known = Vec.filled<u8>(asked.lines().len(), 0u8)
+    let _ = Native.emoji_known(asked, mut known)
+    take_known(mut s, known.view_of())
+}
+
+/// The picture in a tile, or `None` for a symbol.
+pub fn emoji_art(s: State, item: ResultItem) -> Option<ArtSpec> {
+    if s.emoji.list[item.source].symbol { .None } else { .Some(ArtSpec { kind: .Emoji, name: item.payload.clone(), size: EMOJI_BOX, pt: EMOJI_PT }) }
+}
+
+/// One line of the grid, which starts at result `i`.
+fn draw_emoji_line(s: State, mut v: ui.View<Msg>, i: u64, quiet: f32) {
+    let g = s.mode.grid()
+    let tile_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), opacity: quiet })
+    let on_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()) })
+    let font = ui.Font.aligned(SYMBOL_PT, ui.FACE_REGULAR, ui.TextAlign.Center)
+    let sign_st = v.style(ui.Style { font, color: .Some(white(0.72)) })
+    let sign_on_st = v.style(ui.Style { font, color: .Some(white(1.0)) })
+    v.row_ix(200000u64 + i, ui.Box { w: .Fill, h: .Fixed { pt: g.h - ROW_GAP }, gap: g.gap }) { mut v =>
+        for k in i..i + g.across {
+            if k >= s.results.len() || (k > i && s.results[k].col == 0u64) { break }
+            let item = s.results[k]
+            let on = k == s.sel
+            v.row_ix(k, ui.Box { w: .Fixed { pt: g.w }, h: .Fill, align: .Center, justify: .Center, style: if on { on_st } else { tile_st } }) { mut v =>
+                v.on_click(.Activate(k))
+                v.describe(if on { ui.SELECTED } else { 0u8 }, item.title)
+                if emoji_art(s, item) is .Some(art) { icon(mut v, s, "ic", art, ui.StyleId.none()) } else { v.text("sign", item.payload, if on { sign_on_st } else { sign_st }) }
+            }
+        }
+    }
+}

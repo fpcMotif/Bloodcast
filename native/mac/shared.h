@@ -22,5 +22,7 @@ void bloodcast_pictures_unpack(const uint8_t *bytes, size_t len);
 uint64_t bloodcast_texts_unread(void);
 // Works around a fault of Metal on Intel Macs. To be called before the first window.
 void bloodcast_whole_letters(void);
+// The emoji `text` in the middle of a square, see native/mac/emoji.m.
+uint64_t bloodcast_emoji_draw(NSString *text, float box, float pt, float scale, uint8_t *out, size_t cap);
 // The path of the running program.
 const char *bloodcast_self_path(void);

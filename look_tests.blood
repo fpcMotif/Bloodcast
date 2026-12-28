@@ -130,7 +130,7 @@ test "the pointer finds the tile that is drawn under it, and gaps belong to none
         assert row_at(s, r.x + r.w + 3.0, r.y + 5.0) is .None && row_at(s, r.x + 5.0, r.y + r.h + 2.0) is .None
     }
     // The empty places of a short line.
-    assert row_at(s, tile_x(1u64) + 20.0, HEADER_H + item_top(s, 3u64) + 40.0) is .None
+    assert row_at(s, tile_x(s.mode.grid(), 1u64) + 20.0, HEADER_H + item_top(s, 3u64) + 40.0) is .None
 }
 
 test "a screenshot is pasted, and its menu stands beside it" {
@@ -141,7 +141,7 @@ test "a screenshot is pasted, and its menu stands beside it" {
     for i in 0..3u64 {
         s.sel = i
         update(mut s, .OpenActions)
-        let left = tile_x(i)
+        let left = tile_x(s.mode.grid(), i)
         assert (s.menu.x >= left + TILE_W || s.menu.x + MENU_W <= left) && s.menu.x >= EDGE && s.menu.x + MENU_W <= WIN_W - EDGE
         update(mut s, .CloseMenu)
     }

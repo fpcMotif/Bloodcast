@@ -86,6 +86,19 @@ fn icons_complete() -> bool needs { Native } {
 /// The button of the view at place `i` of `MODES`.
 fn view_id(i: u64) -> ui.Id { main_id().child("header").child("search_row").child("views").index(i) }
 
+/// How many emoji the list has, and how many of them come out as nothing.
+fn undrawn_emoji(s: State) -> (u64, u64) needs { Native } {
+    let bytes = Vec.filled<u8>(16384u64, 0u8)
+    let all: u64 = 0
+    let missing: u64 = 0
+    for e in s.emoji.list {
+        if e.symbol { continue }
+        all += 1u64
+        if Native.draw_icon(2u64, EMOJI_BOX, EMOJI_PT, 1.0, 0u32, e.text, mut bytes) == 0u64 { missing += 1u64 }
+    }
+    (all, missing)
+}
+
 fn save_frame(mut c: SelfCheck, sh: ui.Window, name: str) needs { ui.WindowHost, Native, std.sys.Stdio } {
     let saved = sh.screenshot(std.path.join(c.dir, name))
     expect(mut c, name, saved)
@@ -574,6 +587,49 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             let mine = words_of("")
             let french = words_of("fr-FR") ?? DateWords {}
             expect(mut c, "macOS says how dates are written", mine is .Some(_) && french.days[0] == "lundi" && french.months[11] == "décembre" && words_of("xx-XX") is .None && words_of("tlh") is .None)
+            update(mut s, .SetMode(.Emoji))
+            // A view keeps what was typed in the one before.
+            update(mut s, .SetQuery(""))
+            s.dirty = true
+        }
+        75 => {
+            let (all, missing) = undrawn_emoji(s)
+            expect(mut c, "every emoji in the list can be drawn ($missing of $all can not)", all > 1500u64 && missing == 0u64)
+            save_palette(mut c, s, p, "33-emoji")
+            post_key(p.sh, 63235)
+            post_key(p.sh, 63233)
+        }
+        76 => {
+            expect(mut c, "the arrows go through the emoji", s.sel == s.mode.grid().across + 1u64)
+            post_text(p.sh, "thumbs")
+        }
+        77 => {
+            expect(mut c, "a name finds its emoji", s.results.len() > 1u64 && s.results[0].payload == "👍")
+            save_palette(mut c, s, p, "34-emoji-search")
+            update(mut s, .OpenActions)
+            s.dirty = true
+        }
+        78 => {
+            save_palette(mut c, s, p, "35-emoji-actions")
+            if s.menu.items.find_index(|m| m.act is .AskTone) is .Some(at) { update(mut s, .Pick(at)) }
+            update(mut s, .Pick(4u64))
+            s.dirty = true
+        }
+        79 => {
+            expect(mut c, "a skin tone shows at once", !s.menu.open && s.results[0].payload == "👍🏾")
+            save_palette(mut c, s, p, "36-emoji-tone")
+            post_key(p.sh, 13)
+        }
+        80 => {
+            expect(mut c, "Return on an emoji acts once", c.dropped == 5u64)
+            update(mut s, .SetQuery(""))
+            s.only = ALL_SYMBOLS.clone()
+            rebuild(mut s)
+            s.dirty = true
+        }
+        81 => {
+            expect(mut c, "the symbols stand alone", s.results.len() > 500u64 && s.results[0].payload == "→")
+            save_palette(mut c, s, p, "37-symbols")
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

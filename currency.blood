@@ -1,0 +1,457 @@
+/// Converting currencies, for whoever turned that on in Settings. The European Central Bank publishes what one euro
+/// is worth on each working day, for everyone and for free. Bloodcast fetches that one file, the same for each
+/// query, and does the rest on this computer: what is typed goes nowhere. Turning it off deletes the rates.
+namespace bloodcast
+
+const RATES_URL: str = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
+const RATES_FILE: str = "rates.tsv"
+/// The bank's file has about 2 kB.
+const MAX_RATES: u64 = 65536
+/// No two days with new rates are further apart, so a longer wait means that the clock was set back.
+const LONGEST_WAIT_S: i64 = 691200
+
+pub struct Rates {
+    /// Currencies by their codes, and how much of each one euro is.
+    pub each: Vec<(str, f64)> = []
+    /// The day they are from.
+    pub day: i64 = 0
+    /// When to ask next, in seconds since 1970.
+    pub next: i64 = 0
+    /// How many times in a row no usable answer came.
+    pub failed: i64 = 0
+    pub asking: bool = false
+    /// Whether the file was read, or deleted, since the switch was last moved.
+    pub settled: bool = false
+}
+
+/// What was asked for: so much of one currency in another.
+pub struct Exchange {
+    pub amount: f64
+    pub from: str
+    pub to: str
+}
+
+/// The code of a currency, then what people write for it, in the words that `read` makes. After a `*` come names
+/// that mean something else as well: they count only with an amount.
+priv const MONEY_NAMES: str = """
+EUR|eur|€|euros|euro
+USD|usd|us $|$|us dollars|us dollar|american dollars|dollars|dollar|bucks
+GBP|gbp|£|british pounds|british pound|pounds sterling|pound sterling|pounds|pound|sterling|quid
+JPY|jpy|¥|japanese yen|yen
+CHF|chf|swiss francs|swiss franc|francs|franc
+CAD|cad|ca $|c $|canadian dollars|canadian dollar
+AUD|aud|au $|a $|australian dollars|australian dollar|aussie dollars
+NZD|nzd|nz $|new zealand dollars|new zealand dollar
+CNY|cny|rmb|cn ¥|chinese yuan|yuan|renminbi
+INR|inr|₹|indian rupees|indian rupee|rupees|rupee
+KRW|krw|₩|korean won|*won
+HKD|hkd|hk $|hong kong dollars|hong kong dollar
+SGD|sgd|s $|singapore dollars|singapore dollar
+SEK|sek|swedish kronor|swedish krona|kronor|krona
+NOK|nok|norwegian kroner|norwegian krone
+DKK|dkk|danish kroner|danish krone
+ISK|isk|icelandic kronur|icelandic krona
+CZK|czk|czech koruna|czech crowns|koruna|kc
+PLN|pln|polish zloty|zlotys|zloty|złoty|zł|zl
+HUF|huf|hungarian forint|forints|forint
+RON|ron|romanian lei|romanian leu|*lei|*leu
+TRY|*try|turkish lira|₺|lira
+MXN|mxn|mexican pesos|mexican peso|pesos|peso
+BRL|brl|r $|brazilian reais|brazilian real|reais|*real
+ZAR|zar|south african rand|*rand
+ILS|ils|₪|israeli shekels|shekels|shekel|nis
+IDR|idr|indonesian rupiah|rupiah
+MYR|myr|malaysian ringgit|ringgit
+PHP|*php|philippine pesos|philippine peso
+THB|thb|฿|thai baht|baht
+"""
+/// Signs that everyone knows. Other amounts end in their code.
+priv const MONEY_SIGNS: str = "EUR € USD $ GBP £ JPY ¥ INR ₹ KRW ₩ TRY ₺ ILS ₪ THB ฿"
+/// Amounts of these have no cents.
+priv const WHOLE_MONEY: str = "JPY KRW ISK IDR HUF"
+
+/// Read a currency. The second is whether its name means nothing else.
+priv fn Reader.money_code(mut r: Reader) -> Option<(str, bool)> {
+    if r.done() { return .None }
+    let start = r.at
+    let best: Option<(str, bool)> = .None
+    let end = start
+    for line in MONEY_NAMES.lines() {
+        let names = line.split("|")
+        for i in 1..names.len() {
+            let sure = !names[i].starts_with("*")
+            r.at = start
+            // The longest one counts: "canadian dollars" are no dollars.
+            if r.phrase(if sure { names[i].clone() } else { names[i][1u64..].clone() }) && r.at > end {
+                end = r.at
+                best = .Some((names[0].clone(), sure))
+            }
+        }
+    }
+    r.at = end
+    best
+}
+
+/// Read `$100`, `100 usd` or `usd 100`.
+priv fn Reader.money(mut r: Reader) -> Option<(f64, str)> {
+    let start = r.at
+    if r.money_code() is .Some(c) { if r.count() is .Some(n) { return .Some((n, c.0.clone())) } }
+    r.at = start
+    if r.count() is .Some(n) { if r.money_code() is .Some(c) { return .Some((n, c.0.clone())) } }
+    r.at = start
+    .None
+}
+
+/// Read a question such as `100 usd to eur`, `$5k in yen` or `how many euros are 20 pounds`.
+pub fn asked_money(query: str) -> Option<Exchange> {
+    let r = read(unasked(query))
+    if r.tokens.len() < 2u64 { return .None }
+    if r.any("how many|how much") {
+        let .Some(to) = r.money_code() else { return .None }
+        if !r.any("is|are|in|for") { return .None }
+        let .Some(have) = r.money() else { return .None }
+        return if r.done() { exchange(have.0, have.1, to.0) } else { .None }
+    }
+    if r.money() is .Some(have) {
+        let _ = r.any("to|in|into|as|=")
+        if r.money_code() is .Some(to) { if r.done() { return exchange(have.0, have.1, to.0) } }
+    }
+    // usd to eur
+    r.at = 0
+    if r.money_code() is .Some(from) {
+        if from.1 && r.any("to|in|into") { if r.money_code() is .Some(to) { if to.1 && r.done() { return exchange(1.0, from.0, to.0) } } }
+    }
+    counted_money(unasked(query))
+}
+
+/// The same for an amount that is a sum, such as `$20 + 15% in eur` or `3 * 40 usd to eur`.
+priv fn counted_money(q: str) -> Option<Exchange> {
+    if q.len() > MAX_ASKED { return .None }
+    for sep in [" to ", " in ", " into ", " as "] {
+        let at = q.len()
+        let from: u64 = 0
+        while find_ci(sep, q, from) is .Some(i) {
+            at = i
+            from = i + 1u64
+        }
+        if at == q.len() { continue }
+        let r = read(q[at + sep.len()..].clone())
+        let .Some(to) = r.money_code() else { continue }
+        if !r.done() { continue }
+        let left = q[0u64..at].trim()
+        // One sign, as often as it stands there
+        for line in MONEY_NAMES.lines() {
+            for name in line.split("|") {
+                if name.len() == 0u64 || !CURRENCIES.split(" ").contains(name) || !left.contains(name) { continue }
+                let .Some(n) = sum_of("=${left.replace(name, "")}") else { return .None }
+                return exchange(n, line.split("|")[0], to.0)
+            }
+        }
+        // A name of one to three words at the end
+        let cut = left.len()
+        for _ in 0..3 {
+            let gap = cut
+            while gap > 0u64 && left.byte(gap - 1u64) != 32u8 { gap -= 1 }
+            if gap == 0u64 { break }
+            cut = gap - 1u64
+            let name = read(left[gap..].clone())
+            if name.money_code() is .Some(c) { if name.done() { if sum_of("=${left[0u64..cut]}") is .Some(n) { return exchange(n, c.0, to.0) } } }
+        }
+        return .None
+    }
+    .None
+}
+
+priv fn exchange(amount: f64, from: str, to: str) -> Option<Exchange> {
+    if from == to || !std.f64.is_finite(amount) { .None } else { .Some(Exchange { amount, from: from.clone(), to: to.clone() }) }
+}
+
+priv fn Rates.of(k: Rates, code: str) -> Option<f64> {
+    if code == "EUR" { return .Some(1.0) }
+    for e in k.each { if e.0 == code { return .Some(e.1) } }
+    .None
+}
+
+/// `v` with `usual` places, or with as many as it takes to show `most` digits when it is small.
+priv fn places_text(v: f64, usual: u8, small: f64, most: u8) -> str {
+    let size = std.f64.abs(v)
+    let places = usual
+    if size > 0.0 && size < small {
+        places = most
+        while size < 0.1 && places < 15u8 {
+            size *= 10.0
+            places += 1
+        }
+    }
+    let out = ""
+    std.text.push_f64(mut out, std.f64.abs(v), places)
+    // 0.05 and not 0.0500
+    let end = out.len()
+    while places > usual && out.byte(end - 1u64) == 48u8 {
+        end -= 1
+        places -= 1
+    }
+    out[0u64..end].clone()
+}
+
+priv fn exchanged_text(v: f64, code: str) -> str {
+    let digits = grouped(places_text(v, if WHOLE_MONEY.split(" ").contains(code) { 0u8 } else { 2u8 }, 0.1, 3u8))
+    let minus = if v < 0.0 { "-" } else { "" }
+    let signs = MONEY_SIGNS.split(" ")
+    if signs.find_index(|x| x == code) is .Some(i) { "$minus${signs[i + 1u64]}$digits" } else { "$minus$digits $code" }
+}
+
+/// What the exchange comes to, or `None` when there is no rate for one of the two.
+pub fn exchanged(x: Exchange, k: Rates, m: Moment) -> Option<Answer> {
+    let .Some(a) = k.of(x.from) else { return .None }
+    let .Some(b) = k.of(x.to) else { return .None }
+    let v = x.amount / a * b
+    if !std.f64.is_finite(v) || std.f64.abs(v) >= 1.0e15 { return .None }
+    let text = exchanged_text(v, x.to)
+    let rate = grouped(places_text(b / a, if b / a >= 100.0 { 2u8 } else { 4u8 }, 1.0, 4u8))
+    let day = if civil(k.day).year == civil(local_day(m)).year { short_day(k.day, m) } else { "${short_day(k.day, m)}, ${civil(k.day).year}" }
+    .Some(Answer { text: text.clone(), note: "1 ${x.from} = $rate ${x.to} · European Central Bank, $day", copy: text.replace(",", "") })
+}
+
+// What the bank sends
+
+/// The value of the next `name="value"` in `text` from `from` on, and where it ends.
+priv fn next_value(text: str, name: str, from: u64) -> Option<(str, u64)> {
+    let at = from
+    while find_ci("$name=", text, at) is .Some(i) {
+        let start = i + name.len() + 1u64
+        at = start
+        if start >= text.len() || i == 0u64 || !is_space(text.byte(i - 1u64)) { continue }
+        let quote = text.byte(start)
+        if quote != 34u8 && quote != 39u8 { continue }
+        for end in start + 1u64..std.num.min(text.len(), start + 33u64) {
+            if text.byte(end) == quote { return .Some((text[start + 1u64..end].clone(), end)) }
+        }
+    }
+    .None
+}
+
+/// `2026-12-24` as a day.
+priv fn day_written(text: str) -> Option<i64> {
+    let parts = text.split("-")
+    if text.len() != 10u64 || parts.len() != 3u64 { return .None }
+    for p in parts { if !all_digits(p) { return .None } }
+    day_of(std.num.parse_i64(parts[0]) ?? 0, std.num.parse_i64(parts[1]) ?? 0, std.num.parse_i64(parts[2]) ?? 0)
+}
+
+priv fn rate_written(text: str) -> Option<f64> {
+    if text.len() == 0u64 || text.len() > 20u64 || !is_digit(text.byte(0u64)) { return .None }
+    for i in 0..text.len() { if !is_digit(text.byte(i)) && text.byte(i) != 46u8 { return .None } }
+    let .Some(v) = (try std.num.parse_f64(text)).ok() else { return .None }
+    if std.f64.is_finite(v) && v > 0.0 { .Some(v) } else { .None }
+}
+
+priv fn is_code(text: str) -> bool {
+    if text.len() != 3u64 { return false }
+    for i in 0..3u64 { if text.byte(i) < 65u8 || text.byte(i) > 90u8 { return false } }
+    true
+}
+
+/// The rates in the bank's file, and their day. `None` for anything else, and for a file that was cut off. A
+/// currency whose rate is no number is left out.
+pub fn parse_rates(text: str) -> Option<(i64, Vec<(str, f64)>)> {
+    if text.len() > MAX_RATES || !text.trim().ends_with("Envelope>") { return .None }
+    let .Some(time) = next_value(text, "time", 0u64) else { return .None }
+    let .Some(day) = day_written(time.0) else { return .None }
+    // A file with several days starts with the latest.
+    let end = if next_value(text, "time", time.1) is .Some(next) { next.1 } else { text.len() }
+    let out: Vec<(str, f64)> = []
+    let at = time.1
+    while next_value(text, "currency", at) is .Some(code) {
+        at = code.1
+        if at > end { break }
+        let close = find_ci(">", text, at) ?? text.len()
+        let .Some(rate) = next_value(text, "rate", at) else { break }
+        if rate.1 > close || !is_code(code.0) || out.find_index(|o| o.0 == code.0) is .Some(_) { continue }
+        if rate_written(rate.0) is .Some(v) { out.push((code.0.clone(), v)) }
+    }
+    // Every day has this one.
+    if out.find_index(|o| o.0 == "USD") is .Some(_) { .Some((day, out)) } else { .None }
+}
+
+// When to ask
+
+/// Whether the bank publishes on that day.
+priv fn is_bank_day(day: i64) -> bool {
+    let c = civil(day)
+    let spring = day - (easter(c.year) ?? 0)
+    !(weekday(day) > 4 || spring == -2 || spring == 1 || (c.month == 1 && c.day == 1) || (c.month == 5 && c.day == 1) || (c.month == 12 && (c.day == 25 || c.day == 26)))
+}
+
+/// When to ask after an answer with the rates of `day`: once newer ones should be out, and never twice on one day.
+/// They come at about 16:00 in Frankfurt, and an hour later they are there for sure.
+pub fn next_rates(day: i64, now: i64) -> i64 {
+    let there = zone_named("Europe/Berlin") ?? Zone { rule: [60] }
+    let out = day + 1
+    while !is_bank_day(out) { out += 1 }
+    std.num.max(there.utc(out, 61200), there.utc(floor_div(now + there.ahead(now), 86400) + 1, 0))
+}
+
+pub fn time_for_rates(s: State, now: i64) -> bool {
+    s.prefs.currency && !s.rates.asking && (now >= s.rates.next || s.rates.next - now > LONGEST_WAIT_S)
+}
+
+/// Take the bank's answer, `""` when none came. The rates from before stay until there are others.
+pub fn heard_rates(mut s: State, answer: str, now: i64) {
+    s.rates.asking = false
+    s.dirty = true
+    if parse_rates(answer) is .Some(got) {
+        s.rates.day = got.0
+        s.rates.each = got.1.clone()
+        s.rates.failed = 0
+        s.rates.next = next_rates(got.0, now)
+        rebuild(mut s)
+    } else {
+        s.rates.failed += 1
+        // An hour, then two, then four
+        s.rates.next = now + 3600 * match s.rates.failed {
+            1 => 1
+            2 => 2
+            _ => 4
+        }
+    }
+}
+
+// The file
+
+/// The rates as they are kept. When to ask next is kept too, or each start would ask again.
+pub fn write_rates(k: Rates) -> str {
+    let out = "# Exchange rates of the European Central Bank. Turning off Convert currencies in Settings deletes this file.\nnext\t${k.next}\nfailed\t${k.failed}\n"
+    if k.each.len() > 0u64 {
+        let c = civil(k.day)
+        out.push("day\t${c.year}-${two(c.month)}-${two(c.day)}\n")
+        for e in k.each {
+            out.push("${e.0}\t")
+            std.text.push_f64(mut out, e.1, 8u8)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+/// What `write_rates` wrote. A damaged file is as good as none.
+pub fn read_rates(text: str) -> Option<Rates> {
+    if text.len() > MAX_RATES { return .None }
+    let out = Rates {}
+    let dated = false
+    for line in text.lines() {
+        if line.len() == 0u64 || line.starts_with("#") { continue }
+        let parts = line.split("\t")
+        if parts.len() != 2u64 { return .None }
+        match parts[0] {
+            "next" | "failed" => {
+                let .Some(n) = (try std.num.parse_i64(parts[1])).ok() else { return .None }
+                if n < 0 || n > 100000000000 { return .None }
+                if parts[0] == "next" { out.next = n } else { out.failed = n }
+            }
+            "day" => {
+                let .Some(day) = day_written(parts[1]) else { return .None }
+                out.day = day
+                dated = true
+            }
+            _ => {
+                let .Some(v) = rate_written(parts[1]) else { return .None }
+                if !is_code(parts[0]) || !dated { return .None }
+                out.each.push((parts[0].clone(), v))
+            }
+        }
+    }
+    .Some(out)
+}
+
+/// Write the file for the user alone to read, whole or not at all.
+fn save_rates(k: Rates) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let path = own_path(RATES_FILE)
+    if path.len() == 0u64 || (try std.sys.Fs.make_dir_all(config_dir())) is .Err { return false }
+    let half = "$path.half"
+    // One that was left behind may be readable for others.
+    if (std.sys.Fs.exists(half) ?? false) && (try std.sys.Fs.remove(half)) is .Err { return false }
+    let opened = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(half), .Truncate, 384u32)
+    let whole = match move opened {
+        .Err(_) => false
+        .Ok(fd) => {
+            let wrote = try std.sys.Fs.write_all(fd, write_rates(k))
+            let closed = try std.sys.Fs.close(move fd)
+            wrote is .Ok && closed is .Ok
+        }
+    }
+    if whole && (try std.sys.Fs.rename(half, path)) is .Ok { return true }
+    if (try std.sys.Fs.remove(half)) is .Err { return false }
+    false
+}
+
+/// Read the file once the switch is on, or delete it once it is off.
+fn settle_rates(mut s: State) needs { std.sys.Fs, std.sys.Env } {
+    s.rates.settled = true
+    if !s.prefs.currency {
+        let path = own_path(RATES_FILE)
+        // Until it is gone, the next turn tries again.
+        if path.len() > 0u64 && (std.sys.Fs.exists(path) ?? false) { s.rates.settled = (try std.sys.Fs.remove(path)) is .Ok }
+        return
+    }
+    if load_own(RATES_FILE) is .Ready(text) {
+        if read_rates(text) is .Some(k) {
+            s.rates.each = k.each.clone()
+            s.rates.day = k.day
+            s.rates.next = k.next
+            s.rates.failed = k.failed
+            rebuild(mut s)
+            s.dirty = true
+        }
+    }
+}
+
+/// Forget the rates when the switch moved, in Settings or in the file.
+pub fn switch_rates(mut s: State) { s.rates = Rates { asking: s.rates.asking } }
+
+/// Ask when it is time, and take the answer when it is there.
+fn poll_rates(mut s: State, now: i64) needs { Native, std.sys.Fs, std.sys.Env } {
+    // The self-check never goes online, and never touches the user's files.
+    if s.sandbox { return }
+    if !s.rates.settled { settle_rates(mut s) }
+    if s.rates.asking {
+        let bytes = Vec.filled<u8>(MAX_RATES, 0u8)
+        let n = Native.rates(mut bytes)
+        if n < 0 { return }
+        if !s.prefs.currency {
+            // It was turned off meanwhile.
+            s.rates.asking = false
+            return
+        }
+        heard_rates(mut s, std.text.from_utf8_slice(bytes.view_of()[0u64..n.to_u64()]) ?? "", now)
+        let _ = save_rates(s.rates)
+    } else if time_for_rates(s, now) {
+        s.rates.asking = true
+        s.dirty = true
+        Native.ask_rates(RATES_URL)
+    }
+}
+
+// What is shown
+
+/// What Settings says about it.
+pub fn rates_line(s: State) -> str {
+    let mac = s.os.pick("Mac", "computer")
+    if !s.prefs.currency { return "Gets the European Central Bank's rates once a day. What you type stays on this $mac" }
+    let m = Moment { now: s.now, offset: s.utc_offset, zone: s.zone.clone(), style: s.style }
+    let from = if s.rates.each.len() > 0u64 { "Rates of the European Central Bank from ${date_text(s.rates.day, m)}" } else { "" }
+    if s.rates.asking && from.len() == 0u64 { return "Getting the rates…" }
+    if s.rates.failed > 0 { return if from.len() > 0u64 { "$from. No newer ones came yet" } else { "Could not reach the European Central Bank. Trying again later" } }
+    if from.len() > 0u64 { from } else { "Getting the rates…" }
+}
+
+/// The row for a question about currencies: its answer, or how to get one.
+pub fn money_row(s: State, typed: str, score: i64) -> Option<ResultItem> {
+    let .Some(x) = asked_money(typed) else { return .None }
+    if s.prefs.currency && s.rates.each.len() > 0u64 {
+        let .Some(a) = exchanged(x, s.rates, Moment { now: s.now, offset: s.utc_offset, zone: s.zone.clone(), style: s.style }) else { return .None }
+        return .Some(ResultItem { kind: .Calculator, title: a.text.clone(), note: a.note.clone(), payload: "equals", action: .Copy(a.copy.clone()), score, section: "Answer" })
+    }
+    let (title, note) = if !s.prefs.currency { ("Turn On Currency Conversion…", "Gets rates from the European Central Bank once a day") } else if s.rates.failed > 0 { ("No Exchange Rates Yet", "Could not get them. Trying again later") } else { ("No Exchange Rates Yet", "Getting them now") }
+    .Some(ResultItem { kind: .Command, title, note, payload: "sliders", action: .OpenPage(.Search), score, section: "Answer" })
+}

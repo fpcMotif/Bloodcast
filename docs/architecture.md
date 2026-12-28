@@ -32,6 +32,7 @@
 | `units.blood` | Units, and which part of the calculator answers a query |
 | `calc.blood`, `tips.blood`, `bases.blood` | Arithmetic; percentages, tips and bills; hex, binary and the like |
 | `dates.blood`, `zones.blood`, `zone_rules.blood` | Days and times; time zones; their rules, which `scripts/make-zones.py` writes |
+| `currency.blood` | Currencies: reading a question, getting the rates once a day, keeping them |
 | `words.blood` | Reading a question word by word, for these |
 | `native.blood`, `native/mac/bloodcast_mac.m` | Glass, menus, right clicks, opening, running commands, pasting, clipboard marks, login item, screen lock, the request to GitHub |
 | `native/mac/files_mac.m` | Spotlight, the text in screenshots, copied images, thumbnails, Quick Look |

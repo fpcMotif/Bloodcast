@@ -212,6 +212,10 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
         .LockScreen => finish(mut s, Native.lock_screen() == 1u64, s.os.pick("macOS did not lock the screen", "The screen did not lock. Your desktop may need a screen locker")),
         .Reload => s.need_reload = true,
         .OpenSettings => s.pane.show = true,
+        .OpenPage(p) => {
+            update(mut s, .Pane(.Go(p)))
+            s.pane.show = true
+        }
     }
 }
 

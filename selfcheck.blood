@@ -636,12 +636,32 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         }
         82 => {
             expect(mut c, "Return on an emoji acts once", c.dropped == 5u64)
+            update(mut s, .SetMode(.All))
+            update(mut s, .SetQuery("100 usd to eur"))
+            // Nothing answers there, and it is this computer.
+            Native.ask_rates("https://127.0.0.1:9/")
+            s.dirty = true
+        }
+        83 => {
+            expect(mut c, "currencies are off until they are turned on", !s.prefs.currency && s.results.len() > 0u64 && s.results[0].action is .OpenPage(_))
+            save_palette(mut c, s, p, "40-currency-off")
+            update(mut s, .Pane(.Flip(.Currency)))
+            heard_rates(mut s, "<Cube time='2026-12-24'><Cube currency='USD' rate='1.0695'/></Cube></Envelope>", s.now)
+            s.dirty = true
+        }
+        84 => {
+            expect(mut c, "and are converted with rates that are here", s.results.len() > 0u64 && s.results[0].title == "€93.50" && !s.rates.asking)
+            save_palette(mut c, s, p, "41-currency")
+            let bytes = Vec.filled<u8>(64u64, 0u8)
+            expect(mut c, "no rates come from where there are none", Native.rates(mut bytes) == 0)
+            update(mut s, .Pane(.Flip(.Currency)))
+            update(mut s, .SetMode(.Emoji))
             update(mut s, .SetQuery(""))
             s.only = ALL_SYMBOLS.clone()
             rebuild(mut s)
             s.dirty = true
         }
-        83 => {
+        85 => {
             expect(mut c, "the symbols stand alone", s.results.len() > 500u64 && s.results[0].payload == "→")
             save_palette(mut c, s, p, "39-symbols")
             c.failed -= 1u64

@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <libproc.h>
+#include <mach/mach_time.h>
 #include <sys/resource.h>
 #include <time.h>
 static uint64_t now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }

@@ -1,7 +1,6 @@
 /// What is made up when the search asks for it.
 namespace bloodcast
 
-priv fn wished(q: str) -> str { if wish_of(q) is .Some((w, clear)) { "$w${if clear { "" } else { "?" }}" } else { "-" } }
 priv fn mixed(seed: u64) -> Vec<u8> {
     let x = (seed * 2654435761u64 + 1u64) % 2147483648u64
     let out: Vec<u8> = []

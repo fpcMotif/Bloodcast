@@ -171,6 +171,13 @@ fn words(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, st: ui.StyleId
     v.row(key, ui.Box { w: .Fixed { pt: std.f32.ceil(v.measure_text(text, font)) }, h: .Hug }) { mut v => v.text("text", text, st) }
 }
 
+fn pill_button(mut v: ui.View<Msg>, key: str, label: str, t: hero.theme.Theme, icon: Option<hero.theme.IconName>, st: ui.StyleId, move press: Msg) {
+    let room = std.f32.ceil(v.measure_text(label, ui.Font.sized(t.font_xs, ui.FACE_MEDIUM))) + if icon.is_some() { 48.0 } else { 24.0 }
+    v.row(key, ui.Box { w: .Fixed { pt: room }, h: .Fixed { pt: PILL_H }, style: st }) { mut v =>
+        hero.button(mut v, "button", label, t, hero.Button { variant: .Ghost, size: .Sm, icon, trailing: true, full_width: true }, move press)
+    }
+}
+
 /// Whether the first letter of `text` belongs to a script that is written from right to left.
 pub fn is_rtl(text: str) -> bool {
     for c in text.chars() {
@@ -437,7 +444,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let tile_sel_st = v.style(ui.Style { bg: .Some(clear), hover_bg: .Some(clear), radius: 12.0, corners: .Squircle })
     let tile_glide_st = v.style(ui.Style { bg: .Some(wash(0.050)), radius: 12.0, corners: .Squircle })
     let pill_st = v.style(ui.Style { radius: FLOAT_RADIUS, pad: ui.Insets.xy(12.0, 0.0), ..glass_base })
-    let button_pill_st = v.style(ui.Style { radius: FLOAT_RADIUS, pad: ui.Insets.xy(12.0, 0.0), hover_bg: .Some(white(0.020)), ..glass_base })
+    let button_pill_st = v.style(ui.Style { radius: FLOAT_RADIUS, ..glass_base })
     let say_st = v.style(ui.Style { font: word_font, color: .Some(if s.status_bad { red } else { ink_title }) })
 
     let menu_st = v.style(ui.Style { radius: FLOAT_RADIUS, pad: ui.Insets.xy(MENU_PAD, MENU_PAD), opacity: menu_in, ..glass_base })
@@ -802,12 +809,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.row("news", ui.Box { w: .Hug, h: .Fixed { pt: PILL_H }, align: .Center }) { mut v =>
                                 let newer = newer_version(s)
                                 if newer.len() > 0u64 {
-                                    v.row("update", ui.Box { w: .Hug, h: .Fixed { pt: PILL_H }, align: .Center, gap: 8.0, style: button_pill_st }) { mut v =>
-                                        v.on_click(.GetUpdate)
-                                        words(mut v, "words", "Update available", word_font, word_st)
-                                        words(mut v, "number", newer, quiet_font, quiet_st)
-                                        icon(mut v, s, "ic", update_art(), over_st)
-                                    }
+                                    pill_button(mut v, "update", "Update available $newer", s.theme, .Some(.ArrowUpRight), button_pill_st, .GetUpdate)
                                     v.spacer("after", .Fixed { pt: 12.0 }, .Fixed { pt: 1.0 })
                                 }
                             }
@@ -836,11 +838,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             }
                         }
                         v.space()
-                        v.row("settings", ui.Box { w: .Hug, h: .Fixed { pt: PILL_H }, align: .Center, gap: 8.0, style: button_pill_st }) { mut v =>
-                            v.on_click(.OpenSettings)
-                            words(mut v, "label", "Settings", word_font, word_st)
-                            words(mut v, "keys", s.os.press("⌘,"), quiet_font, quiet_st)
-                        }
+                        pill_button(mut v, "settings", "Settings ${s.os.press("⌘,")}", s.theme, .None, button_pill_st, .OpenSettings)
                     }
                 }
             }

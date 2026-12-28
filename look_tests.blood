@@ -332,7 +332,8 @@ test "VoiceOver finds the selected row, headings, and no button that does nothin
     let w = shown(s)
     assert w.a11y.speak(list_id().index(0u64)).ends_with("button, selected") && !w.a11y.speak(list_id().index(1u64)).contains("selected")
     assert w.a11y.speak(list_id().index(100000u64).child("label")).contains("heading")
-    assert w.a11y.speak(footer_id()) == "group" && w.a11y.speak(footer_id().child("settings")).starts_with("Settings")
+    let settings = w.a11y.speak(footer_id().child("settings").child("button").child("action"))
+    assert w.a11y.speak(footer_id()) == "group" && settings.starts_with("Settings ") && settings.ends_with(", button")
     update(mut s, .OpenActions)
     let m = shown(s)
     assert m.a11y.speak(ui.key("root").child("close")) == "Close Menu, button" && m.a11y.speak(ui.key("root").child("chrome")) == "group"

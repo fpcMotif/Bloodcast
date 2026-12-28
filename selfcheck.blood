@@ -81,7 +81,7 @@ fn expect(mut c: SelfCheck, name: str, ok: bool) needs { Native, std.sys.Stdio }
 
 /// Whether every icon that rows and menus can ask for exists.
 fn icons_complete() -> bool needs { Native } {
-    let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "bookmark", "choice", "choice-default", "choose", "clipboard", "command", "dice", "equals", "external-link", "file-text", "globe", "info", "link", "lock", "more", "out", "return", "search", "sliders", "terminal", "timer"]
+    let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "bookmark", "choice", "choice-default", "choose", "clipboard", "command", "dice", "equals", "external-link", "file-text", "globe", "info", "link", "lock", "more", "return", "search", "sliders", "terminal", "timer"]
     for c in builtin_commands() { names.push(c.value.clone()) }
     for e in builtin_system(this_os(), Desk { tools: TOOLS.clone() }) { names.push(e.symbol.clone()) }
     for c in window_commands() { names.push(c.2.clone()) }

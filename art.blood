@@ -88,8 +88,6 @@ pub fn row_art(item: ResultItem) -> ArtSpec {
 pub fn key_art() -> ArtSpec { glyph("return", 14.0, 0xFFFFFFu32) }
 /// The button after it, for everything else the row can do.
 pub fn more_art() -> ArtSpec { glyph("more", 16.0, INK_GLYPH) }
-/// On the pill that tells of a newer version: it leads out of the app.
-pub fn update_art() -> ArtSpec { ArtSpec { size: 12.0, ..glyph("out", 16.0, INK_GLYPH) } }
 /// At the start of the search field: a lens, or the way back out of a view.
 pub fn lead_art(inside: bool) -> ArtSpec { ArtSpec { size: 24.0, ..glyph(if !inside { "search" } else { "back" }, 20.0, INK_SOFT) } }
 pub fn empty_icon(s: State) -> hero.theme.IconName { hero.theme.IconName.parse(what_symbol(s)) ?? .Copy }
@@ -121,7 +119,6 @@ pub fn seen_art(s: State) -> Vec<ArtSpec> { art_of(s, rows_within(s, 0.0)) }
 
 priv fn art_of(s: State, span: (u64, u64)) -> Vec<ArtSpec> {
     let out: Vec<ArtSpec> = [lead_art(is_inside(s)), key_art(), more_art()]
-    if newer_version(s).len() > 0u64 { out.push(update_art()) }
     for m in MODES { out.push(view_art(m, m == s.mode)) }
     if filters(s.mode).len() > 0u64 { out.push(filter_art()) }
     for i in span.0..span.1 {

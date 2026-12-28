@@ -76,8 +76,8 @@ test "the pill shows only for a newer version, and opens the releases page and n
         let settings = w.rect_of(footer_id().child("settings")) ?? ui.Rect.zero()
         assert r.w > 100.0 && r.x == EDGE && r.h == settings.h && r.y == settings.y && r.x + r.w < settings.x
         if w.rect_of(footer_id().child("facts")) is .Some(f) { assert m != .All && f.x == NARROW_W + 18.0 && r.x + r.w < f.x }
-        let arrow = w.rect_of(id.child("ic")) ?? ui.Rect.zero()
-        assert arrow.w == 12.0 && arrow.x == std.f32.round(arrow.x) && arrow.y == std.f32.round(arrow.y)
+        let arrow = w.rect_of(id.child("button").child("mark").child("icon")) ?? ui.Rect.zero()
+        assert arrow.w == 16.0 && arrow.x == std.f32.round(arrow.x) && arrow.y == std.f32.round(arrow.y)
         s.action = .None
         click(mut s, r.x + 30.0, r.y + 16.0)
         assert action_tag(s.action) == "open" && action_text(s.action) == "https://github.com/ChloeVPin/Bloodcast/releases" && s.mode == m

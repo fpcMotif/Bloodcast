@@ -20,16 +20,6 @@ jobs:
           clang -fobjc-arc -O1 -Wno-deprecated-declarations -framework AppKit -framework QuartzCore -framework CoreGraphics ref/glassref.m -o glassref
           perl -e 'alarm 600; exec @ARGV' ./glassref out || echo "stopped with $?"
           ls out | wc -l; du -sh out
-      - name: Bloodcast itself
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=app&per_page=1" --jq '.artifacts[0].id')
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > app.zip
-          unzip -q app.zip && unzip -q Bloodcast-*.zip
-          mkdir -p home out/app
-          HOME=$PWD/home CFFIXED_USER_HOME=$PWD/home BLOODCAST_VERIFY_DIR=$PWD/out/app perl -e 'alarm 200; exec @ARGV' Bloodcast.app/Contents/MacOS/bloodcast | tail -5 || true
       - name: Hand over
         if: always()
         run: |

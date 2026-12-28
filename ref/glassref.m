@@ -159,7 +159,7 @@ static NSImage *words(CGFloat w, CGFloat h, BOOL dark) {
     NSArray *inks = @[NSColor.systemRedColor, NSColor.systemOrangeColor, NSColor.systemYellowColor, NSColor.systemGreenColor, NSColor.systemBlueColor, NSColor.systemPurpleColor, NSColor.systemPinkColor];
     int k = 0;
     for (CGFloat y = 4; y < h; y += 22) for (CGFloat x = 6; x < w; x += 170, k++) {
-        [inks[(NSUInteger)k % inks.count] set];
+        [(NSColor *)inks[(NSUInteger)k % inks.count] set];
         [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x, y, 16, 16) xRadius:4 yRadius:4] fill];
         [some[(NSUInteger)k % some.count] drawAtPoint:NSMakePoint(x + 24, y) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightMedium], NSForegroundColorAttributeName: ink}];
     }

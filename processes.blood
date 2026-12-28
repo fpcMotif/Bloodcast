@@ -1,0 +1,179 @@
+/// What runs: the user's own processes with what they take, those of one app in one row.
+namespace bloodcast
+
+pub struct Process {
+    /// Of the one that the others belong to.
+    pub pid: i64
+    pub parent: i64 = 0
+    pub path: str
+    /// What it is a part of: an app with an icon of its own, or `""`.
+    pub app: str = ""
+    pub name: str = ""
+    /// The time on a processor so far, in nanoseconds, and lately in percent of one processor.
+    pub used: u64 = 0
+    pub share: u64 = 0
+    pub bytes: u64 = 0
+    pub count: u64 = 1
+}
+
+pub struct Processes {
+    pub all: Vec<Process> = []
+    /// What each had used when it was looked at last, by its number, and when that was in nanoseconds.
+    pub before: Vec<(i64, u64)> = []
+    pub read_at: u64 = 0
+    pub looks: u64 = 0
+}
+
+/// How often to look again, in nanoseconds. The second look comes soon, because what a processor does takes two.
+priv const LOOK_AGAIN_NS: u64 = 2000000000
+priv const LOOK_SOON_NS: u64 = 600000000
+priv const MAX_TOLD: u64 = 524288
+
+/// Without these the session ends, with everything in it.
+priv const MAC_SESSION: [str; 4] = ["launchd", "loginwindow", "WindowServer", "WindowManager"]
+priv const LINUX_SESSION: [str; 39] = ["systemd", "gnome-shell", "gnome-session-binary", "gnome-session-service", "gnome-session-init-worker", "gnome-session-ctl", "kwin_wayland", "kwin_wayland_wrapper", "kwin_x11", "ksmserver", "startplasma-wayland", "startplasma-x11", "Xorg", "Xwayland", "xinit", "sway", "Hyprland", "start-hyprland", "niri", "labwc", "wayfire", "river", "cosmic-session", "cosmic-comp", "xfce4-session", "cinnamon", "cinnamon-session-binary", "mate-session", "lxqt-session", "marco", "muffin", "i3", "openbox", "bspwm", "dbus-daemon", "dbus-broker", "dbus-broker-launch", "gdm-wayland-session", "gdm-x-session"]
+
+/// Lines of number, parent, nanoseconds, bytes and path.
+pub fn read_processes(told: str) -> Vec<Process> {
+    let out: Vec<Process> = []
+    for line in told.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 5u64 || parts[4u64].len() == 0u64 { continue }
+        let pid = whole_number(parts[0u64]) ?? 0
+        if pid < 2 { continue }
+        out.push(Process { pid, parent: whole_number(parts[1u64]) ?? 0, used: std.text.parse_u64(parts[2u64]) ?? 0u64, bytes: std.text.parse_u64(parts[3u64]) ?? 0u64, path: parts[4u64].clone() })
+    }
+    out
+}
+
+/// The outermost app that the file at `path` is in, or `""`.
+pub fn app_around(path: str) -> str { if find_ci(".app/", path, 0u64) is .Some(at) { path[0u64..at + 4u64].clone() } else { "" } }
+
+/// Put the parts of an app into one row: on a Mac what is in it, and elsewhere what a program started of itself.
+pub fn by_app(all: Vec<Process>) -> Vec<Process> {
+    let out: Vec<Process> = []
+    for i in 0..all.len() {
+        let p = all[i]
+        let app = app_around(p.path)
+        let head = p.pid
+        let inside = false
+        if app.len() > 0u64 {
+            // The app itself, and not a helper that lies in it with a bundle of its own.
+            let main = "$app/Contents/MacOS/"
+            for q in all { if q.path.starts_with(main) && app_around(q.path[app.len()..]).len() == 0u64 { head = q.pid; break } }
+            inside = head != p.pid || !p.path.starts_with(main)
+            if head == p.pid && inside { for q in all { if app_around(q.path) == app { head = q.pid; break } } }
+        } else {
+            // However deep it goes, it ends.
+            for _ in 0..32 {
+                let mine = head
+                let .Some(at) = all.find_index(|q| q.pid == mine) else { break }
+                let from = all[at].parent
+                if !all.any(|q| q.pid == from && q.path == p.path) { break }
+                head = from
+            }
+        }
+        if out.find_index(|o| o.pid == head) is .Some(at) {
+            out[at].used += p.used
+            out[at].share += p.share
+            out[at].bytes += p.bytes
+            out[at].count += 1u64
+            if head == p.pid { out[at].path = p.path.clone() }
+        } else { out.push(Process { pid: head, parent: p.parent, path: p.path.clone(), app: app.clone(), name: if app.len() > 0u64 { std.text.strip_suffix(file_name(app), ".app") ?? file_name(app) } else { file_name(p.path) }, used: p.used, share: p.share, bytes: p.bytes }) }
+    }
+    out
+}
+
+/// Take what the system told at `now`, in nanoseconds.
+pub fn take_processes(mut s: State, told: str, now: u64) {
+    let all = read_processes(told)
+    let passed = if s.processes.read_at > 0u64 && now > s.processes.read_at { now - s.processes.read_at } else { 0u64 }
+    let before: Vec<(i64, u64)> = []
+    for p in mut all {
+        let pid = p.pid
+        if passed > 0u64 { if s.processes.before.find_index(|b| b.0 == pid) is .Some(at) {
+            let was = s.processes.before[at].1
+            if p.used > was { p.share = (((p.used - was).to_f64() / passed.to_f64()) * 100.0 + 0.5).to_u64() }
+        } }
+        before.push((p.pid, p.used))
+    }
+    let session = if s.os is .Mac { [n.clone() for n in MAC_SESSION] } else { [n.clone() for n in LINUX_SESSION] }
+    let shown: Vec<Process> = []
+    for p in by_app(all) {
+        if session.contains(file_name(p.path)) { continue }
+        let q = p.clone()
+        if s.os is .Linux { if app_called(s.apps, q.name) is .Some(i) {
+            q.app = s.apps[i].path.clone()
+            q.name = s.apps[i].name.clone()
+        } }
+        shown.push(move q)
+    }
+    s.processes.all = move shown
+    s.processes.before = move before
+    s.processes.read_at = now
+    s.processes.looks += 1u64
+    s.dirty = true
+    if s.mode is .Processes { rebuild_around(mut s) }
+}
+
+/// Look again now and then while the view is open. Nothing is kept once it is left.
+fn poll_processes(mut s: State, visible: bool) needs { Native, std.sys.Clock } {
+    if !visible || !(s.mode is .Processes) {
+        if s.processes.read_at > 0u64 { s.processes = Processes {} }
+        return
+    }
+    let now = std.sys.Clock.now()
+    if s.processes.read_at > 0u64 && now - s.processes.read_at < (if s.processes.looks < 2u64 { LOOK_SOON_NS } else { LOOK_AGAIN_NS }) { return }
+    if s.sandbox { if s.processes.looks == 0u64 { take_processes(mut s, MADE_UP_PROCESSES, now) } } else { take_processes(mut s, text_from(MAX_TOLD) { mut out => Native.processes(mut out) }, now) }
+}
+
+pub fn takes(p: Process) -> str {
+    let much = "${byte_size(p.bytes)}  ·  ${p.share}% CPU"
+    if p.count > 1u64 { "$much  ·  ${p.count} processes" } else { much }
+}
+
+pub fn process_filters() -> Vec<(str, str)> { [("", "By Memory"), ("cpu", "By Processor")] }
+
+pub fn add_processes(mut out: Vec<ResultItem>, s: State, f: Search) {
+    let by_share = s.only == "cpu"
+    let all: Vec<u64> = [i for i in 0..s.processes.all.len()]
+    all.sort_by { a, b =>
+        let share = s.processes.all[b].share.cmp(s.processes.all[a].share)
+        if by_share && !(share is .Equal) { share } else { s.processes.all[b].bytes.cmp(s.processes.all[a].bytes) }
+    }
+    for i in all {
+        let p = s.processes.all[i]
+        let .Some(score) = rank(f, fit_score(f, p.name, "${file_name(p.path)} ${p.pid}"), 0, "") else { continue }
+        // An app that has windows is asked, and can ask back about what is not saved.
+        let asks = p.app.len() > 0u64 && is_running(s.running, p.app, false)
+        add(mut out, ResultItem {
+            kind: .Process, title: p.name.clone(), note: takes(p), payload: if p.app.len() > 0u64 { p.app.clone() } else { "terminal" }
+            action: if asks { .QuitApp(p.app.clone()) } else { .Stop { pid: p.pid, path: p.path.clone(), force: false } }
+            confirm: !asks, score, source: p.pid.to_u64(), section: if f.q.len() > 0u64 { "Results" } else if by_share { "Busiest first" } else { "Largest first" }
+        })
+    }
+}
+
+pub fn process_of(s: State, item: ResultItem) -> Option<Process> {
+    if !(item.kind is .Process) { return .None }
+    let .Some(at) = s.processes.all.find_index(|p| p.pid.to_u64() == item.source) else { return .None }
+    s.processes.all.get_cloned(at)
+}
+
+/// End a process, if it is still the one that was shown.
+fn stop_process(mut s: State, pid: i64, path: str, force: bool) needs { Native } {
+    let name = if s.processes.all.find_index(|p| p.pid == pid) is .Some(at) { s.processes.all[at].name.clone() } else { file_name(path) }
+    match Native.stop_process(pid, if force { 1u64 } else { 0u64 }, path) {
+        1u64 => {
+            s.processes.all.retain(|p| p.pid != pid)
+            rebuild_around(mut s)
+            say(mut s, "Stopped ${head_of(name, 60u64)}")
+        }
+        0u64 => complain(mut s, "${head_of(name, 60u64)} is not running any more")
+        _ => complain(mut s, "${head_of(name, 60u64)} can’t be stopped from here")
+    }
+    s.dirty = true
+}
+
+/// What the self-check shows.
+pub const MADE_UP_PROCESSES: str = "400\t1\t90000000000\t310000000\t/Applications/Browser.app/Contents/MacOS/Browser\n401\t400\t50000000000\t910000000\t/Applications/Browser.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper\n402\t400\t1000000000\t120000000\t/Applications/Browser.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper\n500\t1\t8000000000\t180000000\t/System/Applications/Notes.app/Contents/MacOS/Notes\n610\t600\t3000000\t9000000\t/usr/local/bin/node\n600\t1\t700000000\t64000000\t/usr/local/bin/node\n620\t1\t100000\t2100000\t/bin/zsh\n88\t1\t100\t100\t/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n"

@@ -67,6 +67,8 @@ extern service Native {
     fn look(path: [u8]) = "bloodcast_look"
     fn looking() -> u64 = "bloodcast_looking"
     fn running_apps(mut out: [u8]) -> u64 = "bloodcast_running_apps"
+    fn processes(mut out: [u8]) -> u64 = "bloodcast_processes"
+    fn stop_process(pid: i64, force: u64, path: [u8]) -> u64 = "bloodcast_stop_process"
     fn quit_app(path: [u8]) -> u64 = "bloodcast_quit_app"
     fn open(as_text: u64, what: [u8]) -> u64 = "bloodcast_open"
     fn reveal(path: [u8]) -> u64 = "bloodcast_reveal"

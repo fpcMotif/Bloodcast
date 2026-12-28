@@ -169,6 +169,7 @@ pub fn filters(m: Mode) -> Vec<(str, str)> {
         .Clipboard => [("", "Everything"), ("text", "Text"), ("link", "Links"), ("image", "Images"), ("color", "Colors")]
         .Files => [("", "Everything"), ("t", "Documents"), ("i", "Images"), ("d", "Folders"), ("v", "Videos"), ("a", "Audio"), ("z", "Archives")]
         .Emoji => emoji_filters()
+        .Processes => process_filters()
         _ => []
     }
 }

@@ -74,6 +74,7 @@ pub enum Mode {
     Windows
     Menus
     Bookmarks
+    Processes
 }
 
 /// The views in the order of Tab. The others are found by name: going past them must not make macOS ask for
@@ -97,6 +98,7 @@ pub fn Mode.title(m: Mode) -> str {
         .Windows => "Open Windows"
         .Menus => "Menu Items"
         .Bookmarks => "Bookmarks"
+        .Processes => "Running Processes"
     }
 }
 
@@ -111,6 +113,7 @@ pub fn Mode.symbol(m: Mode) -> str {
         .Windows => "windows"
         .Menus => "command"
         .Bookmarks => "bookmark"
+        .Processes => "activity"
     }
 }
 
@@ -126,6 +129,7 @@ pub fn Mode.hint(m: Mode) -> str {
         .Windows => "Go to a window…"
         .Menus => "Find a menu item…"
         .Bookmarks => "Find a bookmark…"
+        .Processes => "Find what is running…"
     }
 }
 
@@ -136,14 +140,14 @@ pub fn Mode.next(m: Mode) -> Mode {
         .Files => .Screenshots
         .Screenshots => .Snippets
         .Snippets => .Emoji
-        .Emoji | .Windows | .Menus | .Bookmarks => .All
+        .Emoji | .Windows | .Menus | .Bookmarks | .Processes => .All
     }
 }
 
 pub fn Mode.prev(m: Mode) -> Mode {
     match m {
         .All => .Emoji
-        .Clipboard | .Windows | .Menus | .Bookmarks => .All
+        .Clipboard | .Windows | .Menus | .Bookmarks | .Processes => .All
         .Files => .Clipboard
         .Screenshots => .Files
         .Snippets => .Screenshots
@@ -231,6 +235,7 @@ pub struct State {
     pub emoji: EmojiBook = EmojiBook {}
     pub app_menus: AppMenus = AppMenus {}
     pub bookmarks: Bookmarks = Bookmarks {}
+    pub processes: Processes = Processes {}
     pub chance: Chance = Chance {}
     /// Until when the computer is kept awake, in seconds since 1970. -1 is until told otherwise, and 0 is not at all.
     pub awake: i64 = 0
@@ -634,10 +639,10 @@ priv fn open_confirm(mut s: State, item: ResultItem, from: Option<(f32, f32)>) {
         open: true
         asks: true
         about: .Some(item.clone())
-        title: if title == "Empty Trash" { "Empty the Trash for good?" } else if item.kind is .Command { "$title now?" } else if is_asking(s) { "${s.asking.what.name} now?" } else { "${title.replace(" Out", " out").replace(" Down", " down")} now?" }
+        title: if title == "Empty Trash" { "Empty the Trash for good?" } else if item.kind is .Command { "$title now?" } else if item.kind is .Process { "Stop $title now?" } else if is_asking(s) { "${s.asking.what.name} now?" } else { "${title.replace(" Out", " out").replace(" Down", " down")} now?" }
         items: [
             MenuItem { label: "Cancel", act: .Close }
-            MenuItem { label: if item.kind is .Command | .Fallback { if primary_label(s, item).ends_with("…") { "Go On" } else { primary_label(s, item) } } else { title.clone() }, act: .Run(action_of(s, item)), danger: true }
+            MenuItem { label: if item.kind is .Command | .Fallback | .Process { if primary_label(s, item).ends_with("…") { "Go On" } else { primary_label(s, item) } } else { title.clone() }, act: .Run(action_of(s, item)), danger: true }
         ]
     }
     place_menu(mut s, from)
@@ -838,6 +843,12 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
         }
     }
     if item.kind is .Bookmark { if main is .Open(link) { first.push(MenuItem { label: "Save as Link…", act: .Run(ask_link(link)) }) } }
+    if process_of(s, item) is .Some(p) {
+        first.push(MenuItem { label: "Copy Process ID", act: .Run(.Copy("${p.pid}")) })
+        first.push(MenuItem { label: "Copy Path", act: .Run(.Copy(p.path.clone())) })
+        first.push(MenuItem { label: s.os.show_label(), act: .Run(.Reveal(if p.app.starts_with("/") { p.app.clone() } else { p.path.clone() })), hint: "⌘↩" })
+        first.push(MenuItem { label: "Force Quit", act: .Run(.Stop { pid: p.pid, path: p.path.clone(), force: true }), danger: true, apart: true })
+    }
     if item.kind is .MenuItem { first.push(MenuItem { label: "Copy Name", act: .Run(.Copy("${item.note} › ${item.title}")) }) }
     if can_recast(recast_text(s, item)) { first.push(MenuItem { label: if s.can_paste { "Paste As…" } else { "Copy As…" }, act: .AskRecast }) }
     if clip && s.clipboard[item.source].image.id == 0u64 { first.push(MenuItem { label: "Save as Snippet…", act: .Run(ask_name(s.clipboard[item.source].text)) }) }
@@ -902,6 +913,7 @@ pub fn primary_label(s: State, item: ResultItem) -> str {
         .System => "Run"
         .Window => "Go to Window"
         .Bookmark => "Open"
+        .Process => if item.action is .QuitApp(_) { "Quit" } else { "Stop" }
         .Fallback => "Search"
         .MenuItem => "Choose"
         .Command => match item.action {
@@ -939,7 +951,7 @@ priv fn open_filter(mut s: State) {
     if items.len() == 0u64 { return }
     s.pointer = Pointer {}
     s.menus += 1
-    s.menu = Menu { open: true, title: "Show", items, sel: at, keys: "⌘P", x: WIN_W - 20.0 - VIEWS_W - 10.0 - MENU_W, y: HEADER_H - 6.0 }
+    s.menu = Menu { open: true, title: if s.mode is .Processes { "Sort" } else { "Show" }, items, sel: at, keys: "⌘P", x: WIN_W - 20.0 - VIEWS_W - 10.0 - MENU_W, y: HEADER_H - 6.0 }
 }
 
 pub fn pin_label(s: State, item: ResultItem) -> str { if s.clipboard[item.source].pin > 0u64 { "Unpin" } else { "Pin" } }
@@ -977,6 +989,7 @@ priv fn same_item(a: ResultItem, b: ResultItem) -> bool {
         .Clipboard => a.source == b.source
         .File => a.payload == b.payload
         .MenuItem | .Bookmark => a.action == b.action
+        .Process => a.source == b.source
         _ => a.title == b.title && a.payload == b.payload
     }
 }
@@ -997,7 +1010,7 @@ priv fn follow(mut s: State, item: ResultItem) -> bool {
 
 /// Rebuild the list when what it is made of changed. The selection stays on its row, but at the top of the
 /// list it stays at the top, unless a menu is open for that row.
-priv fn rebuild_around(mut s: State) {
+pub fn rebuild_around(mut s: State) {
     let held: Option<ResultItem> = if s.sel == 0u64 && !s.menu.open { .None } else { s.results.get_cloned(s.sel) }
     let seen = selection_in_view(s)
     rebuild(mut s)

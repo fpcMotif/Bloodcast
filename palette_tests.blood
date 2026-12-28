@@ -43,6 +43,7 @@ priv fn action_tag(a: Action) -> str {
         .Reload => "reload"
         .Reveal(_) => "reveal"
         .QuitApp(_) => "quit-app"
+        .Stop { .. } => "stop"
         .LockScreen => "lock"
         .Go(_) => "go"
         .CopyPicture(_) => "copy-picture"

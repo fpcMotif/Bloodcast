@@ -459,9 +459,9 @@ fn poll_windows(mut s: State, visible: bool) needs { Native } {
 
 /// Linux only knows the word by which a program calls itself. Mostly that is the name of the file that starts it, or the
 /// end of that name, as in `org.gnome.Nautilus`.
-priv fn name_app(mut w: OpenWindow, apps: Vec<AppEntry>) {
-    let word = std.text.ascii_lower_str(w.path)
-    if word.len() == 0u64 { return }
+pub fn app_called(apps: Vec<AppEntry>, called: str) -> Option<u64> {
+    let word = std.text.ascii_lower_str(called)
+    if word.len() == 0u64 { return .None }
     let ending = ".$word"
     let known: Option<u64> = .None
     for i in 0..apps.len() {
@@ -470,6 +470,12 @@ priv fn name_app(mut w: OpenWindow, apps: Vec<AppEntry>) {
         if id == word { known = .Some(i); break }
         if known is .None && (id.ends_with(ending) || eq_ci(apps[i].name, word)) { known = .Some(i) }
     }
+    known
+}
+
+priv fn name_app(mut w: OpenWindow, apps: Vec<AppEntry>) {
+    if w.path.len() == 0u64 { return }
+    let known = app_called(apps, w.path)
     let untitled = w.title == w.app
     if known is .Some(i) {
         w.app = apps[i].name.clone()

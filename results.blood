@@ -18,6 +18,7 @@ pub enum Kind {
     Window
     MenuItem
     Bookmark
+    Process
 }
 
 /// The section of what `settings_panes` lists.
@@ -58,6 +59,9 @@ pub enum Action {
     Reveal(str)
     /// Ask a running app, given by its bundle path, to quit.
     QuitApp(str)
+    /// End a process of the user's, and with `force` without letting it tidy up. The path tells it from another one that
+    /// got its number since.
+    Stop { pid: i64, path: str, force: bool }
     LockScreen
     /// Move the window in front.
     Arrange(Spot)
@@ -192,7 +196,7 @@ priv fn fit_score(f: Search, title: str, also: str) -> i64 {
 
 /// The score of a result that belongs in the list, or `None`. Everything belongs to an empty query.
 /// Habits lift a match by a little.
-priv fn rank(f: Search, sc: i64, bias: i64, key: str) -> Option<i64> {
+pub fn rank(f: Search, sc: i64, bias: i64, key: str) -> Option<i64> {
     if f.q.len() == 0u64 { return .Some(0) }
     let short = alias_score(f, key)
     if short == ALIAS_SCORE { return .Some(short) }
@@ -260,6 +264,7 @@ priv fn view_named(kind: str) -> Option<Mode> {
         "windows" => .Some(.Windows)
         "menus" => .Some(.Menus)
         "bookmarks" => .Some(.Bookmarks)
+        "processes" => .Some(.Processes)
         _ => .None
     }
 }
@@ -274,7 +279,7 @@ priv fn add_builtin(mut out: Vec<ResultItem>, s: State, f: Search) {
         // Only the views are worth remembering: the rest is housekeeping.
         let view = view_named(c.kind) is .Some(_)
         let key = if view { "view:${c.kind}" } else { "" }
-        let .Some(score) = rank(f, fit_score(f, c.name, if c.kind.starts_with("new-") { "Create Add Save" } else { "Bloodcast" }), if view { 5 } else { -10 }, key) else { continue }
+        let .Some(score) = rank(f, fit_score(f, c.name, if c.kind.starts_with("new-") { "Create Add Save" } else if c.kind == "processes" { "Kill Force Quit Stop Activity" } else { "Bloodcast" }), if view { 5 } else { -10 }, key) else { continue }
         let action: Action = if view_named(c.kind) is .Some(m) { .Go(m) } else {
             match c.kind {
                 "reload" => .Reload
@@ -512,6 +517,7 @@ pub fn rebuild(mut s: State) {
         .Files | .Screenshots => add_files(mut out, s, f.q),
         .Windows => add_windows(mut out, s, f),
         .Bookmarks => add_bookmark_rows(mut out, s, f),
+        .Processes => add_processes(mut out, s, f),
         .Snippets => {
             add_snippets(mut out, s, f)
             if !empty { for r in mut out { r.section = "Results" } }

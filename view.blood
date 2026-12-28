@@ -43,6 +43,7 @@ fn empty_title(s: State) -> str {
         .Emoji => "No font for emoji"
         .Windows => "No open windows"
         .Bookmarks => "No bookmarks found"
+        .Processes => "Nothing is running"
         .Menus => ""
         .All => if is_asking(s) { s.asking.what.name.clone() } else if is_showing(s) { s.showing.shell.name.clone() } else { "Nothing to show" }
     }
@@ -51,7 +52,7 @@ fn empty_title(s: State) -> str {
 pub fn empty_subtitle(s: State) -> str {
     if s.emoji.no_font && s.query.trim().len() == 0u64 { return "Install one, such as Noto Color Emoji" }
     if s.mode is .Menus && s.app_menus.items.len() == 0u64 { return no_menus(s).1 }
-    if s.only.len() > 0u64 { return "Showing ${filter_name(s)} only. Press ${s.os.press("⌘P")} to change that" }
+    if s.only.len() > 0u64 && !(s.mode is .Processes) { return "Showing ${filter_name(s)} only. Press ${s.os.press("⌘P")} to change that" }
     let q = s.query.trim()
     if still_reading(s) && s.look.slow { return "${s.os.pick("macOS", "Tesseract")} is getting ready to read them. The first time takes about a minute" }
     if still_reading(s) { return "No match for “${head_of(q, 30u64)}” so far, ${s.look.unread} left. New ones appear here" }
@@ -66,6 +67,7 @@ pub fn empty_subtitle(s: State) -> str {
         .Snippets => "Make one with New Snippet, or add .md or .txt files to ${own_folder(s)}/snippets"
         .Windows => "Windows of other apps on this desktop appear here"
         .Bookmarks => "Reads those of Chrome, Edge, Brave, Vivaldi, Opera and Firefox"
+        .Processes => "Programs that you started appear here"
         .Menus => ""
         .All => if is_asking(s) { asking_help(s) } else if is_showing(s) { printed_help(s) } else { "Try an app name, 20% of 150, or 500 km to mi" }
     }

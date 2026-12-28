@@ -126,7 +126,7 @@ pub fn clip_kind(c: Clip) -> str {
 pub fn byte_size(n: u64) -> str {
     if n < 1000u64 { "$n bytes" } else if n < 999500u64 { "${(n + 500u64) / 1000u64} KB" } else {
         let tenths = (n + 50000u64) / 100000u64
-        "${tenths / 10u64}.${tenths % 10u64} MB"
+        if tenths >= 10000u64 { "${tenths / 10000u64}.${tenths / 1000u64 % 10u64} GB" } else { "${tenths / 10u64}.${tenths % 10u64} MB" }
     }
 }
 

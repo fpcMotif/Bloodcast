@@ -209,6 +209,7 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
             } else { finish(mut s, run > 0u64, "Could not run the command") }
         }
         .Reveal(path) => finish(mut s, Native.reveal(path) == 1u64, gone(path)),
+        .Stop { pid, path, force } => stop_process(mut s, pid, path, force),
         .QuitApp(path) => finish(mut s, Native.quit_app(path) > 0u64, "${head_of(name_of(s, path), 60u64)} is not running any more"),
         .LockScreen => finish(mut s, Native.lock_screen() == 1u64, s.os.pick("macOS did not lock the screen", "The screen did not lock. Your desktop may need a screen locker")),
         .Arrange(spot) => arrange(mut s, spot),

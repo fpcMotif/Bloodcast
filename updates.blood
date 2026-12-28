@@ -1,6 +1,6 @@
 /// Telling that a newer version is out. Every few hours Bloodcast asks GitHub for the number of the latest
-/// release, and that is the only time it goes online. It downloads nothing: getting the new version is up
-/// to the user, on the releases page.
+/// release. Besides `currency.blood`, which is off at first, nothing else goes online. It downloads nothing:
+/// getting the new version is up to the user, on the releases page.
 namespace bloodcast
 
 pub const RELEASES_URL: str = "https://github.com/ChloeVPin/Bloodcast/releases"

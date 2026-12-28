@@ -39,6 +39,7 @@ priv fn action_tag(a: Action) -> str {
         .Open(_) => "open"
         .Edit(_) => "edit"
         .OpenSettings => "settings"
+        .OpenPage(_) => "page"
         .Reload => "reload"
         .Reveal(_) => "reveal"
         .QuitApp(_) => "quit-app"

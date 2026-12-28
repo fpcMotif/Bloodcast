@@ -34,6 +34,8 @@ extern service Native {
     fn menu_choice() -> u64 = "bloodcast_menu_choice"
     fn ask_latest(url: [u8]) = "bloodcast_ask_latest"
     fn latest(mut out: [u8]) -> i64 = "bloodcast_latest"
+    fn ask_rates(url: [u8]) = "bloodcast_ask_rates"
+    fn rates(mut out: [u8]) -> i64 = "bloodcast_rates"
     fn right_click() -> i64 = "bloodcast_right_click"
     fn right_press(x: f32, y: f32, control: u64) = "bloodcast_right_press"
     fn menu_press(row: u64) -> u64 = "bloodcast_menu_press"

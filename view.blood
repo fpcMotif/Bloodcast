@@ -153,6 +153,8 @@ pub fn asked_line(query: str, note: str) -> str { if note.len() > 0u64 { "$query
 
 /// The command that a row runs, when it is one of the user's own: a name does not tell what will run.
 pub fn shown_command(item: ResultItem) -> str {
+    // What a switch in Settings would do, for whoever has not turned it on.
+    if item.action is .OpenPage(_) { return item.note.clone() }
     if item.action is .RunShell(sh) { if sh.users { return one_line(sh.command, 400u64) } }
     ""
 }

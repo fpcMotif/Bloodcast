@@ -91,7 +91,7 @@ pub fn unpack(mut s: State, text: str) -> bool {
 
 /// Whether nothing is left that only a running Bloodcast can finish or tell.
 pub fn may_rest(s: State) -> bool {
-    !s.sandbox && !s.pane.open && !s.pane.show && s.action is .None && s.notice.len() == 0u64 && !s.news.asking
+    !s.sandbox && !s.pane.open && !s.pane.show && s.action is .None && s.notice.len() == 0u64 && !s.news.asking && !s.rates.asking
         && !s.toggle && !s.summon && !s.want_hide && !s.want_quit && !s.need_reload && s.changed.len() == 0u64
         && s.binding_edits.len() == 0u64 && !s.habits_dirty
 }
@@ -144,7 +144,7 @@ fn act_resting(mut s: State, pressed: u32) -> bool needs { Native } {
 
 /// Watch the clipboard, the shortcuts and the menu bar icon without a window, until one is needed. Returns
 /// the number of the shortcut that ended the rest, or 0. `apply_hotkeys` gives them the same numbers.
-fn rest(mut s: State) -> u32 needs { ui.WindowHost, Native, std.sys.Clock } {
+fn rest(mut s: State) -> u32 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env } {
     sync_menus(s)
     watch_key(HOTKEY_ID, s.prefs.hotkey)
     let id = HOTKEY_ID
@@ -169,11 +169,12 @@ fn rest(mut s: State) -> u32 needs { ui.WindowHost, Native, std.sys.Clock } {
         if pressed != 0u32 || called(s) { break }
         let soon = poll_clipboard(mut s)
         poll_news(mut s, wall_seconds())
-        if s.news.asking {
+        poll_rates(mut s, wall_seconds())
+        if s.news.asking || s.rates.asking {
             asked = true
         } else if asked {
             // Going online took memory that only a new start gives back.
-            if s.news.failed { asked = false } else { renew(s) }
+            if s.news.failed || s.rates.failed > 0 { asked = false } else { renew(s) }
         }
         // So does what moved windows or changed the sound, but more of that may follow.
         if acted_at > 0 && wall_seconds() - acted_at >= 60 { renew(s) }

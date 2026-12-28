@@ -64,6 +64,8 @@ pub enum Action {
     Carry(Deed)
     Reload
     OpenSettings
+    /// The settings window, on that page.
+    OpenPage(Page)
     /// Open a view of the palette.
     Go(Mode)
     /// Ask what to put into a text, and then use it.
@@ -481,15 +483,18 @@ pub fn rebuild(mut s: State) {
             } else {
                 add_aliased(mut out, s, typed)
                 let sum = answer(typed, Moment { now: s.now, offset: s.utc_offset, zone: s.zone.clone(), style: s.style })
-                if out.len() == 0u64 && sum is .None {
+                let row: Option<ResultItem> = if sum is .Some(a) {
+                    .Some(ResultItem { kind: .Calculator, title: a.text.clone(), note: a.note.clone(), payload: "equals", action: .Copy(if a.copy.len() > 0u64 { a.copy.clone() } else { a.text.clone() }), score: SUM_SCORE, section: "Answer" })
+                } else { money_row(s, typed, SUM_SCORE) }
+                if out.len() == 0u64 && row is .None {
                     f.guess = true
                     add_all(mut out, s, f, false)
                 }
                 for r in mut out { r.section = if f.guess { "Did you mean" } else { "Results" } }
-                if sum is .Some(a) {
+                if row is .Some(r) {
                     // Whoever types 8x8 and has an app of that name means the app.
-                    for r in mut out { if r.kind is .App && find_ci(f.q, plain(r.title), 0u64) == .Some(0u64) { r.score += SUM_SCORE } }
-                    out.push(ResultItem { kind: .Calculator, title: a.text.clone(), note: a.note.clone(), payload: "equals", action: .Copy(if a.copy.len() > 0u64 { a.copy.clone() } else { a.text.clone() }), score: SUM_SCORE, section: "Answer" })
+                    for o in mut out { if o.kind is .App && find_ci(f.q, plain(o.title), 0u64) == .Some(0u64) { o.score += SUM_SCORE } }
+                    out.push(r.clone())
                 }
             }
         }

@@ -916,11 +916,9 @@ static void choose(uint64_t row) {
     bloodcast_wake_loop();
 }
 
-static NSString *g_latest;
-
-// Asks `url`, GitHub's record of the latest release, for its version number. Nothing is kept: no cookies, no
-// cache, no login. The answer comes through `bloodcast_latest`.
-void bloodcast_ask_latest(const uint8_t *url, size_t len) {
+// Gets `url` and gives its body to `done` on the main thread, or nil when that failed or it was longer than
+// `most`. Nothing is kept: no cookies, no cache, no login.
+static void fetch(const uint8_t *url, size_t len, NSString *accept, NSUInteger most, void (^done)(NSData *)) {
     static NSURLSession *session;
     if (!session) {
         NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
@@ -928,21 +926,32 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
         how.timeoutIntervalForResource = 30;
         how.HTTPShouldSetCookies = NO;
         how.URLCache = nil;
-        how.HTTPAdditionalHeaders = @{@"Accept": @"application/vnd.github+json", @"User-Agent": @"Bloodcast"};
+        how.HTTPAdditionalHeaders = @{@"User-Agent": @"Bloodcast"};
         session = [NSURLSession sessionWithConfiguration:how];
     }
-    g_latest = nil;
-    [[session dataTaskWithURL:[NSURL URLWithString:bloodcast_text_of(url, len)] completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        NSString *tag = @"";
-        BOOL ok = !error && [response isKindOfClass:NSHTTPURLResponse.class] && ((NSHTTPURLResponse *)response).statusCode == 200;
-        id told = ok && data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-        id name = [told isKindOfClass:NSDictionary.class] ? told[@"tag_name"] : nil;
-        if ([name isKindOfClass:NSString.class] && [name length] <= 24) tag = name;
+    NSMutableURLRequest *ask = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:bloodcast_text_of(url, len)]];
+    [ask setValue:accept forHTTPHeaderField:@"Accept"];
+    [[session dataTaskWithRequest:ask completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        BOOL ok = !error && [response isKindOfClass:NSHTTPURLResponse.class] && ((NSHTTPURLResponse *)response).statusCode == 200
+                  && [response.URL.scheme isEqualToString:@"https"] && data.length <= most;
         dispatch_async(dispatch_get_main_queue(), ^{
-            g_latest = tag;
+            done(ok ? data : nil);
             bloodcast_wake_loop();
         });
     }] resume];
+}
+
+static NSString *g_latest;
+
+// Asks `url`, GitHub's record of the latest release, for its version number. The answer comes through
+// `bloodcast_latest`.
+void bloodcast_ask_latest(const uint8_t *url, size_t len) {
+    g_latest = nil;
+    fetch(url, len, @"application/vnd.github+json", 4 << 20, ^(NSData *data) {
+        id told = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        id name = [told isKindOfClass:NSDictionary.class] ? told[@"tag_name"] : nil;
+        g_latest = [name isKindOfClass:NSString.class] && [name length] <= 24 ? name : @"";
+    });
 }
 
 // Writes the version GitHub told, once. Returns its length, 0 when there was no usable answer, or -1 while
@@ -952,6 +961,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
     if (!tag) return -1;
     g_latest = nil;
     return (int64_t)bloodcast_put_text(tag, out, cap);
+}
+
+static NSData *g_rates;
+
+// Asks `url` for the exchange rates. The answer comes through `bloodcast_rates`.
+void bloodcast_ask_rates(const uint8_t *url, size_t len) {
+    g_rates = nil;
+    fetch(url, len, @"application/xml, text/xml", 65536, ^(NSData *data) { g_rates = data ?: NSData.data; });
+}
+
+// Writes the file with the rates, once. Returns its length, 0 when none came, or -1 while there is none yet.
+int64_t bloodcast_rates(uint8_t *out, size_t cap) {
+    NSData *data = g_rates;
+    if (!data) return -1;
+    g_rates = nil;
+    if (data.length > cap) return 0;
+    [data getBytes:out length:data.length];
+    return (int64_t)data.length;
 }
 
 static int64_t g_right = -1;

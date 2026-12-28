@@ -241,6 +241,7 @@ pub fn update_pane(mut s: State, move msg: PaneMsg) {
                 settle_pins(mut s.clipboard)
             }
             if w is .Updates { s.news.ask_at = 0 }
+            if w is .Currency { switch_rates(mut s) }
             rebuild(mut s)
         }
         .CheckNow => s.news.ask_at = 0,
@@ -461,6 +462,7 @@ priv fn search_groups(s: State) -> Vec<FormGroup> {
             FormRow { key: "web", title: "Search the web with", also: "google duckduckgo engine", controls: [Control.Choose { key: "web", value: s.prefs.web.clone(), choices: engines }] }
             FormRow { key: "ranking", title: "What you use most comes first", sub: "Favorites stay when you reset it", also: "habits learned order", controls: if s.habits.len() > 0u64 { [danger(s, .ResetRanking, "reset", "Reset")] } else { [] } }
         ] }
+        FormGroup { title: "Calculator", rows: [FormRow { key: "currency", title: "Convert currencies", sub: rates_line(s), also: "money exchange rates online euro dollar", controls: [switch_of(s.prefs, .Currency)] }], foot: if s.prefs.currency { "For information, not for payments: a bank or a card uses its own rates." } else { "" } }
         import_entry(s)
     ]
     if s.problems.len() > 0u64 { out.push(FormGroup { title: "In your files", rows: [FormRow { key: "problem_$i", title: s.problems[i].clone(), bad: true } for i in 0..s.problems.len()] }) }
@@ -472,7 +474,7 @@ priv fn about_groups(s: State) -> Vec<FormGroup> {
         FormGroup { rows: [
             FormRow { key: "updates", title: "Check for updates", sub: "Asks GitHub for the latest version every four hours", controls: if s.prefs.updates { [button("check_now", "Check Now"), switch_of(s.prefs, .Updates)] } else { [switch_of(s.prefs, .Updates)] } }
             FormRow { key: "releases", title: news_line(s), also: "new version", controls: [button("releases", "See Releases…")] }
-        ], foot: "This is the only time Bloodcast goes online. No account, no tracking." }
+        ], foot: if s.prefs.currency { "Bloodcast goes online only for this and for exchange rates. No account, no tracking." } else { "This is the only time Bloodcast goes online. No account, no tracking." } }
         FormGroup { rows: [
             FormRow { key: "folder", title: "Your files", sub: "Settings, commands, shortcuts, snippets and ranking", controls: [button("folder", "Open Folder…")] }
             FormRow { key: "source", title: "Source code", sub: "MIT licensed", also: "github", controls: [button("source", "Open GitHub…")] }
@@ -690,7 +692,7 @@ pub fn pane_event(s: State, key: str, value: str) -> Option<PaneMsg> {
         "alias" => .Some(.SetAlias { target: rest, text: value.clone() })
         "login" => .Some(.Login(value == "1"))
         "switch" => {
-            let all: Vec<Switch> = [.Clipboard, .Commands, .Snippets, .Panes, .System, .Paste, .MenuBar, .Updates, .Images, .Files, .ReadScreenshots]
+            let all: Vec<Switch> = [.Clipboard, .Commands, .Snippets, .Panes, .System, .Paste, .MenuBar, .Updates, .Currency, .Images, .Files, .ReadScreenshots]
             for w in all { if w.name() == rest { return .Some(.Flip(w)) } }
             .None
         }

@@ -215,6 +215,10 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
         .Carry(deed) => carry_out(mut s, deed),
         .Reload => s.need_reload = true,
         .OpenSettings => s.pane.show = true,
+        .OpenPage(p) => {
+            update(mut s, .Pane(.Go(p)))
+            s.pane.show = true
+        }
     }
 }
 

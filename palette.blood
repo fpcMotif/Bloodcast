@@ -302,6 +302,7 @@ pub struct State {
     pub bound: Vec<str> = []
     pub pane: Pane = Pane {}
     pub news: News = News {}
+    pub rates: Rates = Rates {}
     pub toggle: bool = false
     /// Show the palette, or bring it to the front, whatever else was asked.
     pub summon: bool = false
@@ -422,7 +423,9 @@ pub fn problem_summary(s: State) -> str {
 /// Reload commands, snippets, settings and bindings from disk, keeping apps, clipboard history and what is selected.
 pub fn reload_files(mut s: State) needs { std.sys.Fs, std.sys.Env } {
     let problems: Vec<str> = []
+    let converts = s.prefs.currency
     s.prefs = load_prefs(mut problems)
+    if s.prefs.currency != converts { switch_rates(mut s) }
     s.commands = load_commands(mut problems)
     s.snippets = load_snippets(mut problems)
     s.bindings = load_bindings(s.prefs.hotkey, mut problems)
@@ -872,7 +875,7 @@ pub fn primary_label(s: State, item: ResultItem) -> str {
         .Command => match item.action {
             .Ask(a) => if a.what.then is .Run { "Run…" } else if a.what.then is .Save | .SaveLink { "Create…" } else if a.questions.len() == 1u64 && a.questions[0u64].name.len() == 0u64 || a.questions[0u64].name == "query" { "Search…" } else { "Open…" }
             .AllowPaste => "Allow"
-            .Open(_) | .Go(_) | .OpenSettings => "Open"
+            .Open(_) | .Go(_) | .OpenSettings | .OpenPage(_) => "Open"
             .Fill(t) => if t.then is .Open { "Open" } else { "Run" }
             _ => "Run"
         }

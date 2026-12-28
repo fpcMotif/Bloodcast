@@ -562,6 +562,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         poll_failures(mut state, p.visible)
         poll_menus(mut state)
         poll_news(mut state, wall_seconds())
+        poll_rates(mut state, wall_seconds())
         poll_rights(mut state)
         if state.prefs.clip_hours > 0 && wall_seconds() - expired_at >= 60 {
             expired_at = wall_seconds()

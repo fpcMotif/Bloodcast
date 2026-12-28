@@ -762,6 +762,7 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             save_palette(mut c, s, p, "50-awake")
             s.awake = 0
             update(mut s, .SetMode(.Processes))
+            update(mut s, .SetQuery(""))
             s.dirty = true
         }
         100 => {

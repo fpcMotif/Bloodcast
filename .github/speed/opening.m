@@ -119,15 +119,15 @@ int main(int c, char **v) { @autoreleasepool {
                 uint64_t from = now(); NSData *x = shot(); if (x) [all addObject:@[@((now() - t0) / 1e6), x]];
                 longest = MAX(longest, (now() - from) / 1e6);
             }
-            NSData *z = all.lastObject[1], *was = none; double whole = apart(none, z), a1 = -1, a2 = -1, most = 0, flash = 0;
+            NSData *z = all.lastObject[1], *was = none; double whole = apart(none, z), a1 = -1, a2 = -1, least = 1, flash = 0;
             NSMutableString *how = [NSMutableString string];
             for (NSArray *x in all) {
-                double part = apart(none, x[1]) / MAX(whole, 1e-9), at = [x[0] doubleValue];
+                double part = apart(none, x[1]) / MAX(whole, 1e-9), left = apart(x[1], z) / MAX(whole, 1e-9), at = [x[0] doubleValue];
                 if (part > 0.1 && a1 < 0) a1 = at;
                 if (apart(x[1], z) < 0.1 * whole && a2 < 0) a2 = at;
-                // How much of it went away again. More than a little is a flash.
-                most = MAX(most, part); flash = MAX(flash, most - part);
-                if (apart(x[1], was) > 0.02 * whole) [how appendFormat:@" %.0f:%.0f%%", at, 100 * part];
+                // How far it went away again from what it becomes. More than a little is a flash.
+                least = MIN(least, left); flash = MAX(flash, left - least);
+                if (apart(x[1], was) > 0.02 * whole) [how appendFormat:@" %.0f:%.0f", at, 100 * left];
                 was = x[1];
             }
             printf("%s %s %d flash %.0f\n", v[3], v[1], i, 100 * flash);
@@ -150,7 +150,12 @@ int main(int c, char **v) { @autoreleasepool {
             for (NSArray *x in g_frames) { double at = ([x[0] unsignedLongLongValue] - (double)t0) / 1e6; if (at < 0) continue; double part = apart(first[1], x[1]) / MAX(whole, 1e-9); if (part > 0.1 && a1 < 0) a1 = at; if (apart(x[1], last[1]) < 0.1 * whole && a2 < 0) a2 = at; }
             double gap = 0, last_at = -1; // The longest time that the picture stood still between the two.
             for (NSArray *x in g_frames) { double at = ([x[0] unsignedLongLongValue] - (double)t0) / 1e6; if (at < a1 || at > a2) continue; if (last_at >= 0) gap = MAX(gap, at - last_at); last_at = at; }
-            printf("%s %s %d gap %.1f\n", v[3], v[1], i, gap);
+            double least = 1, flash = 0; NSMutableString *how = [NSMutableString string];
+            for (NSArray *x in g_frames) {
+                double at = ([x[0] unsignedLongLongValue] - (double)t0) / 1e6, left = apart(x[1], last[1]) / MAX(whole, 1e-9); if (at < 0) continue;
+                least = MIN(least, left); flash = MAX(flash, left - least); if (at < 250) [how appendFormat:@" %.0f:%.0f", at, 100 * left];
+            }
+            printf("%s %s %d gap %.1f\n%s %s %d flash %.0f\nshots %s %s,%s\n", v[3], v[1], i, gap, v[3], v[1], i, 100 * flash, v[3], v[1], how.UTF8String);
             printf("%s %s %d first-light %.1f\n%s %s %d there %.1f\n%s %s %d change %.2f\n", v[3], v[1], i, a1, v[3], v[1], i, a2, v[3], v[1], i, whole); }
         }
         fflush(stdout);

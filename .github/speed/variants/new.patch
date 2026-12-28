@@ -34459,7 +34459,7 @@ diff --git a/native/bloodcast_mac.m b/native/mac/bloodcast_mac.m
 similarity index 68%
 rename from native/bloodcast_mac.m
 rename to native/mac/bloodcast_mac.m
-index fdedd9d..5736e1f 100644
+index fdedd9d..5ba0cd4 100644
 --- a/native/bloodcast_mac.m
 +++ b/native/mac/bloodcast_mac.m
 @@ -6,14 +6,17 @@
@@ -34621,7 +34621,7 @@ index fdedd9d..5736e1f 100644
  uint64_t bloodcast_more_contrast(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast; }
  
  // Fades in the menu on a palette that was there already. Its words fade with it, in `draw`. The words of the
-@@ -131,26 +259,52 @@ static void appear(NSView *control) {
+@@ -131,26 +259,63 @@ static void appear(NSView *control) {
      [control.layer addAnimation:fade forKey:@"appear"];
  }
  
@@ -34636,7 +34636,7 @@ index fdedd9d..5736e1f 100644
 +// lie over it.
  void bloodcast_arrive(void) {
 +    static bool warm;
-+    bool moves = warm && !bloodcast_less_motion(), rises = true;
++    bool moves = warm && !bloodcast_less_motion();
 +    [g_tell close];
 +    g_tell = nil;
      NSWindow *w = bloodcast_palette_window();
@@ -34654,26 +34654,37 @@ index fdedd9d..5736e1f 100644
 +    // The first window of a program can keep macOS busy for a moment right after it came up. A fade would stand still
 +    // halfway then, so after a rest the palette is there at once.
 +    warm = true;
-+    if (moves) {
-+        for (NSView *v in w.contentView.subviews) {
-+            if (![v.layer isKindOfClass:CAMetalLayer.class]) continue;
-+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"], *rise = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
-+            fade.fromValue = @0.4;
-+            rise.fromValue = @-5.0;
-+            CAAnimationGroup *both = [CAAnimationGroup animation];
-+            both.animations = rises ? @[fade, rise] : @[fade];
-+            both.duration = 0.1;
-+            both.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.3 :1.0];
-+            [v.layer addAnimation:both forKey:@"arrive"];
-+            // The one above has the words on the glass, which stays where it is.
-+            rises = false;
-+        }
-+        // Before the window comes up, or it can show the whole picture for an instant first.
-+        if (!flag('x')) [CATransaction flush];
++    NSMutableArray<CALayer *> *parts = [NSMutableArray array];
++    if (moves) for (NSView *v in w.contentView.subviews) if ([v.layer isKindOfClass:CAMetalLayer.class]) [parts addObject:v.layer];
++    // The second one has the words on the glass, which stays where it is.
++    CALayer *rises = parts.firstObject;
++    [CATransaction begin];
++    [CATransaction setDisableActions:YES];
++    // Dimmed before the window comes up, or it can show the whole picture for an instant first.
++    bool old = flag('c') || flag('x');
++    for (CALayer *part in parts) if (!old) part.opacity = 0.4f;
++    if (!old) rises.transform = CATransform3DMakeTranslation(0, -5, 0);
++    [CATransaction commit];
++    if (parts.count) [CATransaction flush];
++    if (!old) { [w orderFrontRegardless]; mark("ordered"); }
++    [CATransaction begin];
++    [CATransaction setDisableActions:YES];
++    for (CALayer *part in parts) {
++        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"], *rise = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
++        fade.fromValue = @0.4;
++        rise.fromValue = @-5.0;
++        CAAnimationGroup *both = [CAAnimationGroup animation];
++        both.animations = part == rises ? @[fade, rise] : @[fade];
++        both.duration = 0.1;
++        if (!flag('x')) both.fillMode = kCAFillModeBackwards;
++        both.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.3 :1.0];
++        part.opacity = 1;
++        part.transform = CATransform3DIdentity;
++        [part addAnimation:both forKey:@"arrive"];
 +    }
-+    // On screen now, and not only after Bloodcast became the active app, which takes longer than all of this.
-+    if (!flag('a')) { [w orderFrontRegardless]; mark("ordered"); }
++    [CATransaction commit];
 +    [CATransaction flush];
++    if (old) { [w orderFrontRegardless]; mark("ordered"); [CATransaction flush]; }
 +    mark("flushed");
 +    watch_window(w);
  }
@@ -34686,7 +34697,7 @@ index fdedd9d..5736e1f 100644
      if (![NSThread isMainThread]) return 0;
  #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
      if (@available(macOS 26.0, *)) {
-@@ -237,19 +391,35 @@ void bloodcast_rest(uint64_t rest) {
+@@ -237,19 +402,35 @@ void bloodcast_rest(uint64_t rest) {
      if (rest) malloc_zone_pressure_relief(NULL, 0);
  }
  
@@ -34732,7 +34743,7 @@ index fdedd9d..5736e1f 100644
  // Asks the running app at `path` to quit; it can still show its save sheet. macOS may report another
  // path for an app than the one it was found under, so its identifier counts too, but never its name
  // alone: another app can share that. Returns how many instances were asked.
-@@ -324,13 +494,58 @@ uint64_t bloodcast_open(uint64_t as_text, const uint8_t *what, size_t len) {
+@@ -324,13 +505,58 @@ uint64_t bloodcast_open(uint64_t as_text, const uint8_t *what, size_t len) {
      return run;
  }
  
@@ -34794,7 +34805,7 @@ index fdedd9d..5736e1f 100644
      NSString *text = bloodcast_text_of(command, len);
      if (!text.length || memchr(command, 0, len)) return 0;
      int (*disclaim)(posix_spawnattr_t *, int) = NULL;
-@@ -342,6 +557,7 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -342,6 +568,7 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      posix_spawn_file_actions_t files;
      if (posix_spawnattr_init(&attr) != 0) return 0;
      if (posix_spawn_file_actions_init(&files) != 0) { posix_spawnattr_destroy(&attr); return 0; }
@@ -34802,7 +34813,7 @@ index fdedd9d..5736e1f 100644
      sigset_t none, usual;
      sigemptyset(&none);
      sigfillset(&usual);
-@@ -350,13 +566,15 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -350,13 +577,15 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      short flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
      char *argv[] = {"zsh", "-lc", (char *)text.UTF8String, NULL};
      pid_t pid = 0;
@@ -34821,7 +34832,7 @@ index fdedd9d..5736e1f 100644
      // Start in the home folder, as a terminal does: the app itself runs in "/". The newer name of this
      // call needs macOS 26.
  #pragma clang diagnostic push
-@@ -366,7 +584,10 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -366,7 +595,10 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      if (!bad) bad = posix_spawn(&pid, "/bin/zsh", &files, &attr, argv, *_NSGetEnviron());
      posix_spawn_file_actions_destroy(&files);
      posix_spawnattr_destroy(&attr);
@@ -34833,7 +34844,7 @@ index fdedd9d..5736e1f 100644
      uint64_t run = ++g_runs;
      // Collect it when it ends: that prevents zombies and tells whether it worked.
      dispatch_source_t ended = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
-@@ -376,7 +597,8 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -376,7 +608,8 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
          dispatch_source_cancel(ended);
          g_under_way--;
          int code = WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
@@ -34843,7 +34854,7 @@ index fdedd9d..5736e1f 100644
      });
      dispatch_resume(ended);
      g_under_way++;
-@@ -395,6 +617,13 @@ int64_t bloodcast_clipboard_stamp(void) {
+@@ -395,6 +628,13 @@ int64_t bloodcast_clipboard_stamp(void) {
      return [pb availableTypeFromArray:marks] ? -count : count;
  }
  
@@ -34857,7 +34868,7 @@ index fdedd9d..5736e1f 100644
  // Copies the clipboard's text, for a `stamp` just returned by `bloodcast_clipboard_stamp`. Returns its
  // byte count, 0 when there is none or it does not fit, or -1 when the clipboard changed or was marked
  // while being read, so that the text may not belong to `stamp`.
-@@ -520,13 +749,85 @@ uint64_t bloodcast_paste_rights(void) {
+@@ -520,13 +760,85 @@ uint64_t bloodcast_paste_rights(void) {
      return trusted(nil, false) ? 2 : AXIsProcessTrusted() ? 1 : 0;
  }
  
@@ -34948,7 +34959,7 @@ index fdedd9d..5736e1f 100644
  }
  
  // Whether our settings window still has to make room for System Settings.
-@@ -614,6 +915,8 @@ uint64_t bloodcast_shortcut_taken(uint64_t code, uint64_t mods) {
+@@ -614,6 +926,8 @@ uint64_t bloodcast_shortcut_taken(uint64_t code, uint64_t mods) {
      return 0;
  }
  
@@ -34957,7 +34968,7 @@ index fdedd9d..5736e1f 100644
  // Whether another app keeps a shortcut for itself, so that macOS would accept it here and never deliver it. An
  // app that merely has the same one can't be noticed: then both answer.
  uint64_t bloodcast_shortcut_kept(uint64_t code, uint64_t mods) {
-@@ -638,40 +941,66 @@ static void press_cmd_v(void) {
+@@ -638,40 +952,66 @@ static void press_cmd_v(void) {
      if (source) CFRelease(source);
  }
  
@@ -35034,7 +35045,7 @@ index fdedd9d..5736e1f 100644
      @autoreleasepool {
          NSTextField *words = [NSTextField labelWithString:bloodcast_text_of(text, len) ?: @""];
          words.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
-@@ -700,7 +1029,7 @@ void bloodcast_tell(const uint8_t *text, size_t len) {
+@@ -700,7 +1040,7 @@ void bloodcast_tell(const uint8_t *text, size_t len) {
          [g_tell close];
          g_tell = panel;
          [panel orderFrontRegardless];
@@ -35043,7 +35054,7 @@ index fdedd9d..5736e1f 100644
              if (g_tell != panel) return;
              [panel close];
              g_tell = nil;
-@@ -708,6 +1037,18 @@ void bloodcast_tell(const uint8_t *text, size_t len) {
+@@ -708,6 +1048,18 @@ void bloodcast_tell(const uint8_t *text, size_t len) {
      }
  }
  
@@ -35062,7 +35073,7 @@ index fdedd9d..5736e1f 100644
  // Icons are drawn here at their exact pixel size, because Blood's own icon path scales app icons from
  // 64 pixels in one step and blends edges in linear light, which looks blotchy at 1x.
  
-@@ -730,20 +1071,9 @@ static void draw_image(CGContextRef c, NSImage *image, NSRect at) {
+@@ -730,20 +1082,9 @@ static void draw_image(CGContextRef c, NSImage *image, NSRect at) {
  
  // The interface icons, as SVG by name.
  static const struct { const char *name, *svg; } k_icons[] = {
@@ -35086,7 +35097,7 @@ index fdedd9d..5736e1f 100644
  };
  
  NSImage *bloodcast_icon_named(NSString *name) {
-@@ -808,11 +1138,9 @@ static void choose(uint64_t row) {
+@@ -808,11 +1149,9 @@ static void choose(uint64_t row) {
      bloodcast_wake_loop();
  }
  
@@ -35101,7 +35112,7 @@ index fdedd9d..5736e1f 100644
      static NSURLSession *session;
      if (!session) {
          NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-@@ -820,23 +1148,34 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
+@@ -820,23 +1159,34 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
          how.timeoutIntervalForResource = 30;
          how.HTTPShouldSetCookies = NO;
          how.URLCache = nil;
@@ -35145,7 +35156,7 @@ index fdedd9d..5736e1f 100644
  // Writes the version GitHub told, once. Returns its length, 0 when there was no usable answer, or -1 while
  // there is none yet.
  int64_t bloodcast_latest(uint8_t *out, size_t cap) {
-@@ -846,6 +1185,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
+@@ -846,6 +1196,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
      return (int64_t)bloodcast_put_text(tag, out, cap);
  }
  
@@ -35170,7 +35181,7 @@ index fdedd9d..5736e1f 100644
  static int64_t g_right = -1;
  
  // Where the palette was right-clicked since the last call, as x * 65536 + y in whole points from its top left,
-@@ -1043,10 +1400,35 @@ static bool g_gave_up;
+@@ -1043,10 +1411,35 @@ static bool g_gave_up;
  // Whether a new start would lose something under way, or a shortcut pressed just then: it waits until the
  // user pauses.
  uint64_t bloodcast_busy(void) {
@@ -35207,7 +35218,7 @@ index fdedd9d..5736e1f 100644
  #define FRESH @"--fresh"
  
  // What a new Bloodcast gets from the one it replaces: memory that both have, with the copies after this.
-@@ -1055,6 +1437,7 @@ struct handover {
+@@ -1055,6 +1448,7 @@ struct handover {
      pid_t old;
      uint64_t length;
      uint64_t pictures; // How many bytes of copied pictures follow the text.
@@ -35215,7 +35226,7 @@ index fdedd9d..5736e1f 100644
      uint32_t reopened; // The user opened the app while the old one was already leaving.
  };
  
-@@ -1120,16 +1503,18 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
+@@ -1120,16 +1514,18 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
      int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
      if (fd < 0) return 0;
      NSData *pictures = bloodcast_pictures_packed();
@@ -35235,7 +35246,7 @@ index fdedd9d..5736e1f 100644
      @autoreleasepool {
          NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
          how.createsNewApplicationInstance = YES;
-@@ -1186,7 +1571,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
+@@ -1186,7 +1582,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
      if (len > g_handover_size - sizeof *g_handover) return 0;
      if (len > cap) return len;
      memcpy(out, g_handover + 1, len);
@@ -35249,7 +35260,7 @@ index fdedd9d..5736e1f 100644
      munmap(g_handover, g_handover_size);
      g_handover = NULL;
      return len;
-@@ -1204,6 +1594,9 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
+@@ -1204,6 +1605,9 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
      EventHotKeyID which;
      if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof which, NULL, &which) != noErr
          || which.signature != 'BLcr') return eventNotHandledErr;
@@ -35259,7 +35270,7 @@ index fdedd9d..5736e1f 100644
      if (!g_pressed) g_pressed = which.id;
      bloodcast_wake_loop();
      return noErr;
-@@ -1221,8 +1614,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
+@@ -1221,8 +1625,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
      return 1;
  }
  
@@ -35274,7 +35285,7 @@ index fdedd9d..5736e1f 100644
  
  // Gives the shortcuts back.
  void bloodcast_drop_keys(void) {
-@@ -1302,9 +1699,9 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
+@@ -1302,9 +1710,9 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
  }
  
  // The pixels of a file's icon for the palette, or nil while they are being made: the loop is woken when they
@@ -35287,7 +35298,7 @@ index fdedd9d..5736e1f 100644
      static NSMutableDictionary *made;
      static NSMutableSet *making;
      static bool slow;
-@@ -1322,30 +1719,66 @@ static NSData *file_icon(NSString *path, size_t side) {
+@@ -1322,30 +1730,66 @@ static NSData *file_icon(NSString *path, size_t side) {
          dispatch_async(dispatch_get_main_queue(), ^{
              if (![making containsObject:key]) return;
              [making removeObject:key];
@@ -35358,7 +35369,7 @@ index fdedd9d..5736e1f 100644
          if (kind == 1) {
              NSData *mask = icon_coverage(n, pt, scale, side);
              if (!mask) return 0;
-@@ -1362,20 +1795,60 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
+@@ -1362,20 +1806,60 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
              }
              return side;
          }

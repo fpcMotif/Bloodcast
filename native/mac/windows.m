@@ -50,7 +50,7 @@ static NSString *text_of_frame(CGRect r) {
 }
 
 // What macOS lets Bloodcast do with windows, see windows.blood. Everything, once the user has allowed it.
-uint64_t bloodcast_window_powers(void) { return 1 | 2 | 8 | 16 | (AXIsProcessTrusted() ? 0 : 4); }
+uint64_t bloodcast_window_powers(void) { return 1 | 2 | 8 | 16 | 64 | (AXIsProcessTrusted() ? 0 : 4); }
 
 // The window that `bloodcast_window_front` told of last.
 static id g_window;

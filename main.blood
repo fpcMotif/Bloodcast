@@ -346,6 +346,8 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         let _ = unpack(mut state, carried())
         // The settings are read anew, and may have been edited since.
         drop_unwanted(mut state)
+        // It ended with the Bloodcast before this one.
+        if state.awake != 0 { let _ = Native.stay_awake(1u64) }
         // The Bloodcast before this one has told of these.
         state.notice = ""
     }
@@ -514,6 +516,8 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         poll_windows(mut state, p.visible)
         poll_bookmarks(mut state, p.visible)
         poll_chance(mut state)
+        poll_awake(mut state, wall_seconds())
+        if !state.sandbox { poll_color(mut p.sh) }
         poll_app_menus(mut state, p.visible)
         if p.visible { follow_file(mut state) }
         if !state.sandbox && !styled && state.results.any(|r| r.kind is .Calculator) {

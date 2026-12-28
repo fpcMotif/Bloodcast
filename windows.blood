@@ -86,8 +86,10 @@ pub const CAN_MINIMIZE: u64 = 8
 pub const CAN_QUIT: u64 = 16
 /// Only asked for on Linux.
 pub const CAN_CLEAR: u64 = 32
+/// Choosing a colour from the screen.
+pub const CAN_PICK: u64 = 64
 /// All of them, as on a Mac that has given the permission.
-const CAN_ALL: u64 = 27
+const CAN_ALL: u64 = 91
 
 pub struct Windows {
     pub powers: u64 = CAN_ALL

@@ -303,11 +303,11 @@ priv fn add_system(mut out: Vec<ResultItem>, s: State, f: Search) {
     for en in s.system {
         // Never guess at something that ends the session.
         if f.guess && en.confirm { continue }
-        if en.deed is .Some(d) { if !d.is_possible(s.windows.powers) { continue } }
+        if en.deed is .Some(d) { if !d.is_possible(s) { continue } }
         let key = "sys:${en.name}"
         let .Some(score) = rank(f, fit_score(f, en.name, ""), -30, key) else { continue }
         add(mut out, ResultItem {
-            kind: .System, title: en.name.clone(), payload: en.symbol.clone(), confirm: en.confirm
+            kind: .System, title: en.name.clone(), payload: en.symbol.clone(), confirm: en.confirm, note: if s.awake != 0 && en.deed == .Some(.LetSleep) { awake_line(s) } else { "" }
             action: if en.deed is .Some(d) { .Carry(d) } else if en.command == LOCK_COMMAND { .LockScreen } else { .RunShell(Shell { name: en.name.clone(), command: en.command.clone(), users: false }) }
             score, key, section: "System actions"
         })

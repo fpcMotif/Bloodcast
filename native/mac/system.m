@@ -82,3 +82,42 @@ uint64_t bloodcast_all_apps(uint64_t what) {
     }
     return n;
 }
+
+// Keeps the display on and the Mac awake, or no longer. It ends with Bloodcast.
+uint64_t bloodcast_stay_awake(uint64_t on) {
+    static id<NSObject> awake;
+    if (awake) [NSProcessInfo.processInfo endActivity:awake];
+    awake = on ? [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityIdleDisplaySleepDisabled | NSActivityIdleSystemSleepDisabled reason:@"Keep Awake"] : nil;
+    return 1;
+}
+
+static NSColorSampler *g_sampler;
+static int64_t g_picked = -2;
+
+bool bloodcast_picks_color(void) { return g_sampler != nil; }
+
+// Lets the user choose a colour with macOS's own magnifier, which needs no permission.
+uint64_t bloodcast_pick_color(void) {
+    if (g_sampler) return 1;
+    g_sampler = [NSColorSampler new];
+    // The palette goes away first.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [g_sampler showSamplerWithSelectionHandler:^(NSColor *chosen) {
+            NSColor *c = [chosen colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+            int64_t rgb = c ? llround(c.redComponent * 255) << 16 | llround(c.greenComponent * 255) << 8 | llround(c.blueComponent * 255) : -1;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                g_picked = rgb;
+                g_sampler = nil;
+                bloodcast_wake_loop();
+            });
+        }];
+    });
+    return 1;
+}
+
+// The colour that was chosen since the last call as 0xRRGGBB, -1 when the user gave up, or -2.
+int64_t bloodcast_picked_color(void) {
+    int64_t rgb = g_picked;
+    g_picked = -2;
+    return rgb;
+}

@@ -11,7 +11,7 @@ pub struct Chance {
     pub secret: str = ""
 }
 
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub enum Wish {
     /// With so many characters.
     Password(u64)

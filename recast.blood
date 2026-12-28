@@ -377,7 +377,7 @@ priv fn without_end(text: str, end: str) -> str {
     text[0u64..n].clone()
 }
 
-priv fn hex_text(c: u32) -> str {
+pub fn hex_text(c: u32) -> str {
     let hex = "0123456789abcdef"
     let out = "#"
     for i in 0..6 { std.text.push_byte(mut out, hex.byte(((c >> (20u32 - 4u32 * i.to_u32())) & 15u32).to_u64()) & 127u8) }

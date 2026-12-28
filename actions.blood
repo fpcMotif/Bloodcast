@@ -238,6 +238,7 @@ fn poll_menus(mut s: State) needs { Native } {
     if menu_choice_at(row) is .Some(choice) {
         menu_chosen(mut s, choice)
         if choice is .Pause { sync_menus(s) }
+        if choice is .LetSleep { let _ = stay_awake(mut s, 0) }
     }
 }
 

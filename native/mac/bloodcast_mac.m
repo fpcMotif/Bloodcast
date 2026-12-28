@@ -1185,7 +1185,7 @@ static bool g_gave_up;
 // Whether a new start would lose something under way, or a shortcut pressed just then: it waits until the
 // user pauses.
 uint64_t bloodcast_busy(void) {
-    return g_gave_up || bloodcast_texts_unread() > 0 || g_under_way > 0 || g_failure_count > 0 || g_over.count > 0 || g_tell.visible
+    return g_gave_up || bloodcast_texts_unread() > 0 || g_under_way > 0 || g_failure_count > 0 || g_over.count > 0 || g_tell.visible || bloodcast_picks_color()
         || CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType) < 5.0;
 }
 

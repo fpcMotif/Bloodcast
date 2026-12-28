@@ -59,3 +59,28 @@ test "every tool that a command needs is looked for" {
     }
 }
 
+priv fn finds(s: State, name: str) -> bool { s.results.any(|r| r.title == name) }
+
+test "keeping awake can be stopped only while it is on" {
+    let s = State { system: deed_entries(), now: 1800000000, utc_offset: 3600 }
+    update(mut s, .SetQuery("awake"))
+    assert finds(s, "Keep Awake") && finds(s, "Keep Awake for 1 Hour") && !finds(s, "Stop Keeping Awake") && !icon_rows(s).contains("Awake")
+    s.awake = -1
+    rebuild(mut s)
+    let at = s.results.find_index(|r| r.title == "Stop Keeping Awake") ?? 99u64
+    assert at < 99u64 && s.results[at].note == "Staying awake" && icon_rows(s).contains("13\t0\t0\tStop Keeping Awake\n")
+    s.awake = 1800003599
+    assert awake_line(s) == "Staying awake until 09:59"
+    s.style = .Some(DateStyle { twelve: true })
+    assert awake_line(s) == "Staying awake until 9:59 AM"
+    assert menu_choice_at(13u64) == .Some(.LetSleep)
+}
+
+test "a color is picked only where the desktop lets apps do that" {
+    let s = State { system: deed_entries() }
+    update(mut s, .SetQuery("pick color"))
+    assert s.results[0u64].title == "Pick Color" && s.results[0u64].action == Action.Carry(.PickColor)
+    s.windows.powers = CAN_MOVE | CAN_LIST | CAN_MINIMIZE | CAN_QUIT
+    rebuild(mut s)
+    assert !finds(s, "Pick Color")
+}

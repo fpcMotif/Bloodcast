@@ -18,6 +18,11 @@ pub enum Deed {
     ShowDesktop
     QuitOthers
     QuitAll
+    /// Keep the display on and the computer awake for so many minutes, or with 0 until told otherwise.
+    KeepAwake(u64)
+    LetSleep
+    /// Choose a colour anywhere on the screen, and copy it.
+    PickColor
 }
 
 /// Those that are there on every system.
@@ -34,6 +39,11 @@ pub fn deed_entries() -> Vec<SystemEntry> {
         SystemEntry { name: "Play or Pause", deed: .Some(.Play), symbol: "play" }
         SystemEntry { name: "Next Track", deed: .Some(.NextTrack), symbol: "next" }
         SystemEntry { name: "Previous Track", deed: .Some(.PreviousTrack), symbol: "previous" }
+        SystemEntry { name: "Keep Awake", deed: .Some(.KeepAwake(0)), symbol: "cup" }
+        SystemEntry { name: "Keep Awake for 1 Hour", deed: .Some(.KeepAwake(60)), symbol: "cup" }
+        SystemEntry { name: "Keep Awake for 4 Hours", deed: .Some(.KeepAwake(240)), symbol: "cup" }
+        SystemEntry { name: "Stop Keeping Awake", deed: .Some(.LetSleep), symbol: "moon" }
+        SystemEntry { name: "Pick Color", deed: .Some(.PickColor), symbol: "pipette" }
         SystemEntry { name: "Hide All Other Apps", deed: .Some(.HideOthers), symbol: "eye-off" }
         SystemEntry { name: "Show All Hidden Apps", deed: .Some(.ShowHidden), symbol: "eye" }
         SystemEntry { name: "Quit All Other Apps", deed: .Some(.QuitOthers), symbol: "quit", confirm: true }
@@ -41,9 +51,12 @@ pub fn deed_entries() -> Vec<SystemEntry> {
     ]
 }
 
-/// Whether the desktop lets Bloodcast do this, see `Windows.powers`.
-pub fn Deed.is_possible(d: Deed, powers: u64) -> bool {
+/// Whether there is anything to do, and the desktop lets Bloodcast do it, see `Windows.powers`.
+pub fn Deed.is_possible(d: Deed, s: State) -> bool {
+    let powers = s.windows.powers
     match d {
+        .LetSleep => s.awake != 0
+        .PickColor => powers & CAN_PICK != 0u64
         .HideOthers | .ShowHidden => powers & CAN_MINIMIZE != 0u64
         .ShowDesktop => powers & CAN_CLEAR != 0u64
         .QuitOthers | .QuitAll => powers & CAN_QUIT != 0u64
@@ -79,6 +92,40 @@ priv fn press_media(mut s: State, which: u64) needs { Native } {
     finish(mut s, Native.media(which) == 1u64, "No app plays anything")
 }
 
+/// When it stops keeping the computer awake, the way the system writes times.
+pub fn awake_line(s: State) -> str {
+    if s.awake <= 0 { return "Staying awake" }
+    let secs = (s.awake + s.utc_offset) % 86400
+    let style = s.style ?? DateStyle {}
+    "Staying awake until ${clock_text(secs - secs % 60, style.twelve)}"
+}
+
+/// Keep the computer awake until `until`, in seconds since 1970, with -1 until told otherwise, or with 0 no longer.
+fn stay_awake(mut s: State, until: i64) -> bool needs { Native } {
+    if Native.stay_awake(if until == 0 { 0u64 } else { 1u64 }) == 0u64 { return false }
+    s.awake = until
+    sync_menus(s)
+    true
+}
+
+fn poll_awake(mut s: State, now: i64) needs { Native } { if s.awake > 0 && now >= s.awake { let _ = stay_awake(mut s, 0) } }
+
+priv fn keep_awake(mut s: State, minutes: u64) needs { Native } {
+    let ok = stay_awake(mut s, if minutes == 0u64 { -1 } else { s.now + minutes.to_i64() * 60 })
+    finish(mut s, ok, "Your desktop did not take that")
+    if !ok { return }
+    if minutes > 0u64 && s.style is .None { if words_of("") is .Some(w) { s.style = .Some(style_of(w.date, w.time)) } }
+    Native.tell(awake_line(s))
+}
+
+/// Take the colour that was chosen since the last turn. It goes into the clipboard history like any copy.
+fn poll_color(mut sh: ui.Window) needs { ui.WindowHost, Native } {
+    let color = Native.picked_color()
+    if color < 0 { return }
+    let text = hex_text(color.to_u32())
+    if sh.clipboard_write(text) { Native.tell("Copied $text") }
+}
+
 fn carry_out(mut s: State, deed: Deed) needs { Native } {
     match deed {
         .VolumeUp => change_sound(mut s, 1u64, VOLUME_STEP)
@@ -94,5 +141,11 @@ fn carry_out(mut s: State, deed: Deed) needs { Native } {
         .ShowDesktop => finish(mut s, Native.all_apps(4u64) > 0u64, "Your desktop did not take that")
         .QuitOthers => finish(mut s, Native.all_apps(2u64) > 0u64, "No other app is running")
         .QuitAll => finish(mut s, Native.all_apps(3u64) > 0u64, "No other app is running")
+        .KeepAwake(minutes) => keep_awake(mut s, minutes)
+        .LetSleep => {
+            finish(mut s, stay_awake(mut s, 0), "Your desktop did not take that")
+            if s.want_hide { Native.tell("It can sleep again") }
+        }
+        .PickColor => finish(mut s, Native.pick_color() == 1u64, "Your desktop did not take that")
     }
 }

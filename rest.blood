@@ -9,7 +9,7 @@ const REST_AFTER_NS: u64 = 60000000000
 /// What the next start needs to go on, as text: a line of facts with what was filled in last after it, then a
 /// line for each copy with the bytes of its two texts after it.
 pub fn pack(s: State) -> str {
-    let out = "${s.clip_stamp}\t${if s.paused { "1" } else { "0" }}\t${s.news.ask_at}\t${s.news.latest}\t${s.fill_stamp}\t${s.fill_from.len()}\t${moved_text(s.windows.moved)}\n${s.fill_from}"
+    let out = "${s.clip_stamp}\t${if s.paused { "1" } else { "0" }}\t${s.news.ask_at}\t${s.news.latest}\t${s.fill_stamp}\t${s.fill_from.len()}\t${moved_text(s.windows.moved)}\t${s.awake}\n${s.fill_from}"
     for c in s.clipboard {
         out.push("${c.at}\t${c.stamp}\t${c.from.len()}\t${c.text.len()}\t${c.image.id}\t${c.image.w}\t${c.image.h}\t${c.image.bytes}\t${c.pin}\n")
         out.push(c.from)
@@ -37,11 +37,16 @@ priv fn number(text: str) -> Option<i64> {
 /// Take over what `pack` wrote. Returns false, and changes nothing, when it is damaged.
 pub fn unpack(mut s: State, text: str) -> bool {
     let .Some(head) = cut_line(text, 0u64) else { return false }
-    // With four it comes from a Bloodcast that filled nothing in, and with six from one that moved no windows. Either was
-    // replaced while it ran.
-    if head.0.len() != 4u64 && head.0.len() != 6u64 && head.0.len() != 7u64 { return false }
+    // With four it comes from a Bloodcast that filled nothing in, with six from one that moved no windows, and with seven
+    // from one that kept nothing awake. Each was replaced while it ran.
+    if head.0.len() != 4u64 && head.0.len() != 6u64 && head.0.len() != 7u64 && head.0.len() != 8u64 { return false }
     let moved: Vec<Moved> = []
-    if head.0.len() == 7u64 && !read_moved(head.0[6], mut moved) { return false }
+    if head.0.len() > 6u64 && !read_moved(head.0[6], mut moved) { return false }
+    let awake: i64 = 0
+    if head.0.len() == 8u64 {
+        let .Some(until) = number(head.0[7]) else { return false }
+        awake = until
+    }
     let .Some(stamp) = number(head.0[0]) else { return false }
     let .Some(ask_at) = number(head.0[2]) else { return false }
     let at = head.1
@@ -84,6 +89,7 @@ pub fn unpack(mut s: State, text: str) -> bool {
     s.fill_from = fill_from
     s.windows.moved = move moved
     s.paused = head.0[1] == "1"
+    s.awake = awake
     s.news.ask_at = ask_at
     s.news.latest = head.0[3].clone()
     true
@@ -129,7 +135,8 @@ fn act_resting(mut s: State, pressed: u32) -> bool needs { Native } {
         id += 1u32
         if id != pressed { continue }
         let .Some(item) = find_target(s, b.target) else { return false }
-        if item.confirm || !(item.action is .Arrange(_) | .Carry(_)) { return false }
+        // Choosing a colour from the screen takes a while, and its answer the main loop.
+        if item.confirm || !(item.action is .Arrange(_) | .Carry(_)) || item.action == Action.Carry(.PickColor) { return false }
         s.front_app = front_app(true)
         if item.action is .Arrange(spot) { arrange(mut s, spot) }
         if item.action is .Carry(deed) { carry_out(mut s, deed) }
@@ -168,6 +175,7 @@ fn rest(mut s: State) -> u32 needs { ui.WindowHost, Native, std.sys.Clock, std.s
         }
         if pressed != 0u32 || called(s) { break }
         let soon = poll_clipboard(mut s)
+        poll_awake(mut s, wall_seconds())
         poll_news(mut s, wall_seconds())
         poll_rates(mut s, wall_seconds())
         if s.news.asking || s.rates.asking {

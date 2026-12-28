@@ -232,6 +232,8 @@ pub struct State {
     pub app_menus: AppMenus = AppMenus {}
     pub bookmarks: Bookmarks = Bookmarks {}
     pub chance: Chance = Chance {}
+    /// Until when the computer is kept awake, in seconds since 1970. -1 is until told otherwise, and 0 is not at all.
+    pub awake: i64 = 0
     pub sel: u64 = 0
     /// How far the list is scrolled, in points.
     pub scroll: f32 = 0.0

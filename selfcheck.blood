@@ -739,6 +739,28 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         96 => {
             expect(mut c, "a copy can be turned into something else", s.menu.open && s.menu.items.any(|m| m.label == "snake_case"))
             save_palette(mut c, s, p, "47-recast")
+            update(mut s, .CloseMenu)
+            update(mut s, .SetMode(.All))
+            update(mut s, .SetQuery("new password"))
+            s.dirty = true
+        }
+        97 => {
+            expect(mut c, "a password is made up", s.results.len() > 0u64 && s.results[0].kind is .Calculator && s.results[0].title.len() == 20u64 && s.chance.secret == s.results[0].title)
+            save_palette(mut c, s, p, "48-password")
+            update(mut s, .SetQuery("#ff8800"))
+            s.dirty = true
+        }
+        98 => {
+            expect(mut c, "a color is written another way", s.results.len() > 0u64 && s.results[0].title == "rgb(255, 136, 0)")
+            save_palette(mut c, s, p, "49-color")
+            s.awake = -1
+            update(mut s, .SetQuery("awake"))
+            s.dirty = true
+        }
+        99 => {
+            expect(mut c, "what keeps the computer awake can be stopped", s.results.len() > 3u64 && s.results[0].title == "Stop Keeping Awake")
+            save_palette(mut c, s, p, "50-awake")
+            s.awake = 0
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

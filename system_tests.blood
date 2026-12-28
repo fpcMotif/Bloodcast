@@ -68,7 +68,7 @@ test "keeping awake can be stopped only while it is on" {
     s.awake = -1
     rebuild(mut s)
     let at = s.results.find_index(|r| r.title == "Stop Keeping Awake") ?? 99u64
-    assert at < 99u64 && s.results[at].note == "Staying awake" && icon_rows(s).contains("13\t0\t0\tStop Keeping Awake\n")
+    assert at == 0u64 && s.results[at].note == "Staying awake" && icon_rows(s).contains("13\t0\t0\tStop Keeping Awake\n")
     s.awake = 1800003599
     assert awake_line(s) == "Staying awake until 09:59"
     s.style = .Some(DateStyle { twelve: true })

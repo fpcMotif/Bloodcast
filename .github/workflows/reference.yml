@@ -19,6 +19,7 @@ jobs:
         run: |
           clang -fobjc-arc -O1 -Wno-deprecated-declarations -framework AppKit -framework QuartzCore -framework CoreGraphics ref/glassref.m -o glassref
           perl -e 'alarm 600; exec @ARGV' ./glassref out || echo "stopped with $?"
+          (./glassref desk ref/desk.png & P=$!; sleep 4; screencapture -x out/desk.png; kill $P) || echo "no desk"
           ls out | wc -l; du -sh out
       - name: Hand over
         if: always()

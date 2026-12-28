@@ -1,5 +1,6 @@
 // Pictures of real Liquid Glass on macOS 26: how it bends, blurs and colours what lies behind it, and the
 // controls of AppKit in every state. Only takes pictures of its own windows.
+// glassref OUT takes them all into the folder OUT. glassref desk PICTURE covers the screen with PICTURE until it is stopped.
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
@@ -453,6 +454,39 @@ static NSView *named(NSString *name) {
     return nil;
 }
 
+// The menu opens and closes again, seen with the window below it.
+static void film_menu(NSWindow *win, NSPopUpButton *pop, NSString *how) {
+    NSMutableArray *frames = [NSMutableArray array];
+    NSMutableString *all = [NSMutableString string];
+    __block BOOL done = NO;
+    NSRect f = win.frame;
+    CGRect seen = CGRectInset(CGRectMake(f.origin.x, NSScreen.screens[0].frame.size.height - NSMaxY(f), f.size.width, f.size.height), 0, -60);
+    spin(0.5);
+    double from = now();
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        BOOL told = NO;
+        while (now() - from < 1.6) {
+            double at = now() - from;
+            NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+            const void *ids[16];
+            CFIndex n = 0;
+            for (NSDictionary *d in list) if ([d[(__bridge NSString *)kCGWindowOwnerPID] intValue] == getpid() && n < 16) ids[n++] = (void *)(uintptr_t)[d[(__bridge NSString *)kCGWindowNumber] unsignedIntValue];
+            CFArrayRef own = CFArrayCreate(NULL, ids, n, NULL);
+            CGImageRef i = take_many(seen, own, 1 << 3);
+            CFRelease(own);
+            if (i) { [frames addObject:(__bridge_transfer id)i]; [all appendFormat:@" %.3f", at]; }
+            if (at > 0.8 && !told) { told = YES; dispatch_async(dispatch_get_main_queue(), ^{ [pop.menu cancelTracking]; }); }
+            double left = at + 1.0 / 60.0 - (now() - from);
+            if (left > 0) usleep((useconds_t)(left * 1e6));
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ done = YES; });
+    });
+    [pop performClick:nil];
+    while (!done) spin(0.02);
+    for (NSUInteger k = 0; k < frames.count; k++) write_png((__bridge CGImageRef)frames[k], [NSString stringWithFormat:@"film-%@-menu-%03lu", how, (unsigned long)k]);
+    note(@"film %@-menu:%@", how, all);
+}
+
 static void motion(void) {
     for (int dark = 1; dark >= 0; dark--) {
         NSString *how = dark ? @"dark" : @"light";
@@ -486,24 +520,19 @@ static void motion(void) {
         __block BOOL taken = NO;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
             usleep(900000);
-            CGRect all = CGRectNull;
             NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
             for (NSDictionary *d in list) {
                 if ([d[(__bridge NSString *)kCGWindowOwnerPID] intValue] != getpid()) continue;
-                CGRect r;
-                if (CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d[(__bridge NSString *)kCGWindowBounds], &r)) all = CGRectUnion(all, r);
                 CGImageRef one = take(CGRectNull, 1 << 3, [d[(__bridge NSString *)kCGWindowNumber] unsignedIntValue], 1 << 3);
                 write_png(one, [NSString stringWithFormat:@"menu-%@-%@", how, d[(__bridge NSString *)kCGWindowNumber]]);
                 if (one) CGImageRelease(one);
             }
-            CGImageRef i = CGRectIsNull(all) ? NULL : take(all, 1, 0, 1 << 3);
-            write_png(i, [NSString stringWithFormat:@"menu-%@-all", how]);
-            if (i) CGImageRelease(i);
             dispatch_async(dispatch_get_main_queue(), ^{ [pop.menu cancelTracking]; taken = YES; });
         });
         [pop performClick:nil];
         double give_up = now() + 5;
         while (!taken && now() < give_up) spin(0.05);
+        film_menu(win, pop, how);
         [win orderOut:nil];
     }
 }
@@ -512,7 +541,24 @@ static void motion(void) {
 
 static id g_virtual;
 
+// So that nothing of the user's is behind the glass, and it is the same picture that the Linux version was drawn over.
+static Win *cover(NSString *picture) {
+    NSImage *image = [[NSImage alloc] initWithContentsOfFile:picture];
+    if (!image) { printf("no picture at %s\n", picture.UTF8String); exit(1); }
+    NSRect all = NSScreen.mainScreen.frame;
+    Win *w = window(all.size.width, all.size.height);
+    [w setFrame:all display:NO];
+    w.contentView.layer.contents = image;
+    w.contentView.layer.contentsGravity = kCAGravityResizeAspectFill;
+    w.contentView.layer.geometryFlipped = NO;
+    w.ignoresMouseEvents = YES;
+    [w orderFrontRegardless];
+    return w;
+}
+
 static void find_screen(void) {
+    // A display that is sharp already stays as it is.
+    if (NSScreen.mainScreen.backingScaleFactor == 2) { g_screen = NSScreen.mainScreen; return; }
     CGDirectDisplayID main_id = CGMainDisplayID();
     NSArray *modes = CFBridgingRelease(CGDisplayCopyAllDisplayModes(main_id, (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES}));
     CGDisplayModeRef best = NULL;
@@ -562,6 +608,12 @@ int main(int argc, char **argv) {
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
         [NSApp finishLaunching];
+        if (argc > 2 && strcmp(argv[1], "desk") == 0) {
+            g_screen = NSScreen.mainScreen;
+            cover(@(argv[2]));
+            printf("showing it, stop with Control+C\n");
+            [NSApp run];
+        }
         [NSApp activateIgnoringOtherApps:YES];
         spin(1);
         note(@"%@ glass %d take %d many %d", NSProcessInfo.processInfo.operatingSystemVersionString, NSClassFromString(@"NSGlassEffectView") != nil, take != NULL, take_many != NULL);

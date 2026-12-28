@@ -37,7 +37,7 @@ proportions. No code, text or assets were copied, and Bloodcast shares no source
 | Snippets | Files, with preview, pasting and placeholders | Partial: no keyword expansion |
 | Quicklinks | `url` lines, with `{query}` and other placeholders | Done |
 | Custom commands | `shell` lines in `commands.tsv`, with arguments, output, confirmation, failures reported | Done |
-| System actions | 29 actions, confirmation where it matters | Done |
+| System actions | 34 actions, confirmation where it matters | Done |
 | System Settings panes | 32 panes | Done |
 | Action menu (Cmd+K) | Glass menu at the row, also on a right click | Done |
 | Liquid Glass | Native panel, controls and menus, over live rows | Done |

@@ -1,6 +1,7 @@
 // opening MODE ROUNDS LABEL: presses the shortcut and times how the palette comes up. Every line is LABEL MODE ROUND WHAT MS.
 // warm: the palette was hidden a moment ago. rest: the process was replaced and has no window.
-// list: polls the window list. film: compares pictures of the screen (ScreenCaptureKit).
+// Without -film it polls the window list, with it it compares small pictures of the screen, which it never saves.
+// OWNER=raycast KEY=49 MODS=cmd times another app with the shortcut that it has. RESTS=90 is how long to wait for a rest.
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <libproc.h>
@@ -11,16 +12,18 @@ static uint64_t now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 static void key(int code, uint64_t flags, bool down) { CGEventRef e = CGEventCreateKeyboardEvent(NULL, code, down); CGEventSetFlags(e, flags); CGEventPost(kCGHIDEventTap, e); CFRelease(e); }
 static pid_t find(void) { pid_t all[4096]; int n = proc_listallpids(all, sizeof all); pid_t best = 0; for (int i = 0; i < n; i++) { char name[64] = {0}; proc_name(all[i], name, sizeof name); if (!strcmp(name, "bloodcast") && all[i] > best) best = all[i]; } return best; }
 // 0 when the palette is not on screen, else its alpha, at least 0.001.
+static const char *env(const char *name, const char *usual) { const char *v = getenv(name); return v && *v ? v : usual; }
 static double seen(void) {
     double alpha = 0;
     NSArray *l = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, 0));
     for (NSDictionary *w in l) {
         CGRect r; CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &r);
-        if ([[w[(id)kCGWindowOwnerName] lowercaseString] isEqual:@"bloodcast"] && r.size.width > 300) alpha = MAX(0.001, [w[(id)kCGWindowAlpha] doubleValue]);
+        if ([[w[(id)kCGWindowOwnerName] lowercaseString] isEqual:@(env("OWNER", "bloodcast"))] && r.size.width > 300) alpha = MAX(0.001, [w[(id)kCGWindowAlpha] doubleValue]);
     }
     return alpha;
 }
 @interface Film : NSObject <SCStreamOutput> @end
+static bool g_whole; static size_t g_w, g_h;
 static NSMutableArray *g_frames; // time, and a thumbnail of the middle of the screen
 @implementation Film
 - (void)stream:(SCStream *)s didOutputSampleBuffer:(CMSampleBufferRef)b ofType:(SCStreamOutputType)t {
@@ -34,18 +37,45 @@ static NSMutableArray *g_frames; // time, and a thumbnail of the middle of the s
     size_t w = CVPixelBufferGetWidth(p), h = CVPixelBufferGetHeight(p), row = CVPixelBufferGetBytesPerRow(p);
     const uint8_t *px = CVPixelBufferGetBaseAddress(p);
     NSMutableData *d = [NSMutableData data];
-    for (size_t y = 0; y < h; y += 4) for (size_t x = 0; x < w; x += 4) [d appendBytes:px + y * row + x * 4 length:3];
+    if (g_whole) { g_w = w; g_h = h; for (size_t y = 0; y < h; y++) [d appendBytes:px + y * row length:w * 4]; }
+    else for (size_t y = 0; y < h; y += 4) for (size_t x = 0; x < w; x += 4) [d appendBytes:px + y * row + x * 4 length:3];
     CVPixelBufferUnlockBaseAddress(p, 1);
     @synchronized (g_frames) { [g_frames addObject:@[@(at), d]]; }
 }
 @end
+// STRIP=file.jpg: the first frames of round 1 beside each other, each with its time in ms. Bigger pictures, so not for timing.
+static void strip(NSArray *frames, uint64_t t0, size_t w, size_t h, const char *to) {
+    NSMutableArray *some = [NSMutableArray array];
+    for (NSArray *x in frames) if ([x[0] unsignedLongLongValue] >= t0 && some.count < 12) [some addObject:x];
+    if (!some.count) return;
+    size_t cols = 3, rows = (some.count + cols - 1) / cols;
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(NULL, w * cols, h * rows, 8, 0, rgb, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:c flipped:NO]];
+    for (size_t i = 0; i < some.count; i++) {
+        NSData *d = some[i][1];
+        CGContextRef one = CGBitmapContextCreate((void *)d.bytes, w, h, 8, w * 4, rgb, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+        CGImageRef image = CGBitmapContextCreateImage(one);
+        CGRect at = CGRectMake(i % cols * w, (rows - 1 - i / cols) * h, w, h);
+        CGContextDrawImage(c, at, image); CGImageRelease(image); CGContextRelease(one);
+        [[NSString stringWithFormat:@"%.0f ms", ([some[i][0] unsignedLongLongValue] - (double)t0) / 1e6] drawAtPoint:NSMakePoint(at.origin.x + 8, at.origin.y + 8) withAttributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:20], NSForegroundColorAttributeName: NSColor.yellowColor}];
+    }
+    CGImageRef all = CGBitmapContextCreateImage(c);
+    [[[[NSBitmapImageRep alloc] initWithCGImage:all] representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.6}] writeToFile:@(to) atomically:YES];
+}
 static double apart(NSData *a, NSData *b) { const uint8_t *p = a.bytes, *q = b.bytes; double s = 0; for (NSUInteger i = 0; i < MIN(a.length, b.length); i++) s += abs(p[i] - q[i]); return s / MAX(1, a.length); }
 int main(int c, char **v) { @autoreleasepool {
     [NSApplication sharedApplication];
     bool rest = !strncmp(v[1], "rest", 4), film = strstr(v[1], "film") != NULL;
-    int rounds = atoi(v[2]);
+    int rounds = atoi(v[2]), code = atoi(env("KEY", "49"));
+    double rests = atof(env("RESTS", "25"));
+    const char *mods = env("MODS", "alt");
+    uint64_t flags = (strstr(mods, "alt") ? kCGEventFlagMaskAlternate : 0) | (strstr(mods, "cmd") ? kCGEventFlagMaskCommand : 0) | (strstr(mods, "ctrl") ? kCGEventFlagMaskControl : 0) | (strstr(mods, "shift") ? kCGEventFlagMaskShift : 0);
+    if (!getenv("SURE") && !CGPreflightPostEventAccess()) { puts("may not press keys: allow this terminal under Accessibility"); return 1; }
+    if (!getenv("SURE") && film && !CGPreflightScreenCaptureAccess()) { puts("may not see the screen: allow this terminal under Screen Recording"); return 1; }
     SCStream *stream = nil;
     static Film *f;
+    g_whole = getenv("STRIP") != NULL;
     if (film) {
         g_frames = [NSMutableArray array]; f = [Film new];
         dispatch_semaphore_t ok = dispatch_semaphore_create(0); __block SCShareableContent *all = nil;
@@ -54,7 +84,7 @@ int main(int c, char **v) { @autoreleasepool {
         if (!all.displays.count) { puts("no film"); return 0; }
         SCDisplay *d = all.displays[0];
         SCStreamConfiguration *how = [SCStreamConfiguration new];
-        how.width = d.width / 4; how.height = d.height / 4; how.minimumFrameInterval = kCMTimeZero; how.pixelFormat = kCVPixelFormatType_32BGRA; how.showsCursor = NO; how.queueDepth = 6;
+        int part = g_whole ? 2 : 4; how.width = d.width / part; how.height = d.height / part; how.minimumFrameInterval = kCMTimeZero; how.pixelFormat = kCVPixelFormatType_32BGRA; how.showsCursor = NO; how.queueDepth = 6;
         stream = [[SCStream alloc] initWithFilter:[[SCContentFilter alloc] initWithDisplay:d excludingWindows:@[]] configuration:how delegate:nil];
         [stream addStreamOutput:f type:SCStreamOutputTypeScreen sampleHandlerQueue:dispatch_queue_create("film", 0) error:nil];
         [stream startCaptureWithCompletionHandler:^(NSError *e) { if (e) NSLog(@"%@", e); dispatch_semaphore_signal(ok); }];
@@ -63,7 +93,7 @@ int main(int c, char **v) { @autoreleasepool {
     for (int i = 0; i < rounds; i++) @autoreleasepool {
         if (rest) { // Wait until a fresh process has taken over, and has settled.
             pid_t was = find(); uint64_t from = now();
-            while (find() == was && now() - from < 25e9) usleep(50000);
+            while (find() == was && now() - from < rests * 1e9) usleep(50000);
             if (find() == was) { printf("%s %s %d stuck 0\n", v[3], v[1], i); }
             usleep(1500000);
             struct rusage_info_v4 r; if (!proc_pid_rusage(find(), RUSAGE_INFO_V4, (rusage_info_t *)&r)) printf("%s %s %d rest-MB %.2f\n", v[3], v[1], i, r.ri_phys_footprint / 1048576.0);
@@ -71,11 +101,11 @@ int main(int c, char **v) { @autoreleasepool {
         @synchronized (g_frames) { while (g_frames.count > 1) [g_frames removeObjectAtIndex:0]; }
         FILE *m = fopen("/tmp/bloodcast-marks.txt", "a");
         uint64_t t0 = now(); if (m) { fprintf(m, "0 %llu POST %s %s %d\n", t0, v[3], v[1], i); fclose(m); }
-        t0 = now(); key(49, kCGEventFlagMaskAlternate, true);
+        t0 = now(); key(code, flags, true);
         uint64_t on = 0, half = 0, full = 0; bool up = false;
         while (now() - t0 < (film ? 900e6 : 700e6)) {
             uint64_t t = now();
-            if (!up && t - t0 > 40e6) { key(49, 0, false); up = true; }
+            if (!up && t - t0 > 40e6) { key(code, 0, false); up = true; }
             if (film) { usleep(5000); continue; }
             double a = seen(); t = now();
             if (a > 0 && !on) on = t; if (a >= 0.5 && !half) half = t; if (a >= 0.99 && !full) full = t;
@@ -84,9 +114,11 @@ int main(int c, char **v) { @autoreleasepool {
         }
         if (!film) printf("%s %s %d on-screen %.1f\n%s %s %d half %.1f\n%s %s %d solid %.1f\n", v[3], v[1], i, on ? (on - t0) / 1e6 : -1, v[3], v[1], i, half ? (half - t0) / 1e6 : -1, v[3], v[1], i, full ? (full - t0) / 1e6 : -1);
         else @synchronized (g_frames) {
+            if (g_whole) { if (i == 1) strip(g_frames, t0, g_w, g_h, getenv("STRIP")); [g_frames removeAllObjects]; }
+            else {
             NSArray *first = g_frames.firstObject, *last = g_frames.lastObject; double whole = apart(first[1], last[1]); double a1 = -1, a2 = -1;
             for (NSArray *x in g_frames) { double at = ([x[0] unsignedLongLongValue] - (double)t0) / 1e6; if (at < 0) continue; double part = apart(first[1], x[1]) / MAX(whole, 1e-9); if (part > 0.1 && a1 < 0) a1 = at; if (apart(x[1], last[1]) < 0.1 * whole && a2 < 0) a2 = at; }
-            printf("%s %s %d first-light %.1f\n%s %s %d there %.1f\n%s %s %d change %.2f\n", v[3], v[1], i, a1, v[3], v[1], i, a2, v[3], v[1], i, whole);
+            printf("%s %s %d first-light %.1f\n%s %s %d there %.1f\n%s %s %d change %.2f\n", v[3], v[1], i, a1, v[3], v[1], i, a2, v[3], v[1], i, whole); }
         }
         fflush(stdout);
         usleep(400000);

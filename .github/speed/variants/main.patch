@@ -1,7 +1,16 @@
 diff --git a/main.blood b/main.blood
-index 6888692..e52e243 100644
+index 6888692..ae4ab4a 100644
 --- a/main.blood
 +++ b/main.blood
+@@ -5,7 +5,7 @@
+ namespace bloodcast
+ 
+ /// How often the app list may be read again, in seconds, when the palette opens.
+-const RESCAN_S: i64 = 30
++const RESCAN_S: i64 = 1
+ /// How long to sleep without input, in milliseconds: while the clipboard is watched, right after it
+ /// changed, and when there is nothing to watch.
+ const TURN_MS: u64 = 250
 @@ -135,21 +135,29 @@ fn PaletteWindow.hide(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
      s.look.peeked = ""
      s.art.drop_thumbs_but(mut p.sh, [])
@@ -133,6 +142,18 @@ index 6888692..e52e243 100644
      let used_at = std.sys.Clock.now()
      while p.sh.is_open() {
          Native.turn()
+@@ -505,9 +534,11 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
+         if p.visible && !state.sandbox && wall_seconds() - state.scanned_at >= RESCAN_S {
+             // After the first frame, so that opening never waits for the disk.
+             state.scanned_at = wall_seconds()
++            Native.mark("[scan")
+             let apps = scan_apps()
+             show_names(mut apps, state.apps, state.home)
+             take_apps(mut state, move apps)
++            Native.mark("scan]")
+         }
+         let soon = !state.sandbox && poll_clipboard(mut state)
+         let rest = turn_ms(state, p.visible)
 diff --git a/native.blood b/native.blood
 index 51ea4fd..695eb92 100644
 --- a/native.blood
@@ -147,7 +168,7 @@ index 51ea4fd..695eb92 100644
      fn offscreen_turn() = "bloodcast_offscreen_turn"
      fn rest(rest: u64) = "bloodcast_rest"
 diff --git a/native/bloodcast_mac.m b/native/bloodcast_mac.m
-index fdedd9d..a2307f9 100644
+index fdedd9d..ee59a54 100644
 --- a/native/bloodcast_mac.m
 +++ b/native/bloodcast_mac.m
 @@ -6,11 +6,13 @@
@@ -164,7 +185,7 @@ index fdedd9d..a2307f9 100644
  #include <fcntl.h>
  #include <mach-o/dyld.h>
  #include <malloc/malloc.h>
-@@ -37,6 +39,51 @@ API_AVAILABLE(macos(26.0))
+@@ -37,6 +39,53 @@ API_AVAILABLE(macos(26.0))
  @end
  #endif
  
@@ -213,10 +234,21 @@ index fdedd9d..a2307f9 100644
 +    g_icon_for = swap(NSWorkspace.class, @selector(iconForFile:), t_icon);
 +}
 +
++// Reads which experiments are on.
++static bool flag(char c) { char b[32] = {0}; int fd = open("/tmp/bloodcast-flags", O_RDONLY); if (fd >= 0) { (void)!read(fd, b, 31); close(fd); } return strchr(b, c) != NULL; }
  static __weak NSView *g_root;
  static NSView *g_scrim;
  static CAGradientLayer *g_fade;
-@@ -1204,6 +1251,8 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
+@@ -115,7 +164,7 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
+     }
+ }
+ 
+-uint64_t bloodcast_less_motion(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
++uint64_t bloodcast_less_motion(void) { if (flag('m')) return 0; return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
+ uint64_t bloodcast_more_contrast(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast; }
+ 
+ // Fades in the menu on a palette that was there already. Its words fade with it, in `draw`. The words of the
+@@ -1204,6 +1253,8 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
      EventHotKeyID which;
      if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof which, NULL, &which) != noErr
          || which.signature != 'BLcr') return eventNotHandledErr;

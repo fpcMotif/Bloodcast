@@ -39,7 +39,6 @@ Lock {
       name: "hero.core"
       url: "https://github.com/Porabuild/BloodHeroUI.git"
       version: "0.2.0"
-      ref: "refs/tags/v0.2.0"
       commit: "9ba142db506c52d034abbe92f3d2b79d4418cfe3"
       hash: "blake3:8604f6cb7fae6b2e90ea5e19e515b0eb07386027b3da5c4ce7a5cb5bcbad0dce"
       path: "packages/core"

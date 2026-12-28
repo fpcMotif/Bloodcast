@@ -92,13 +92,21 @@ priv fn press_media(mut s: State, which: u64) needs { Native } {
     finish(mut s, Native.media(which) == 1u64, "No app plays anything")
 }
 
+/// The time of day at `at`, the way the system writes it.
+pub fn time_of_day(s: State, at: i64) -> str {
+    let secs = (at + s.utc_offset) % 86400
+    let style = s.style ?? DateStyle {}
+    clock_text(secs - secs % 60, style.twelve)
+}
+
 /// When it stops keeping the computer awake, the way the system writes times.
 pub fn awake_line(s: State) -> str {
     if s.awake <= 0 { return "Staying awake" }
-    let secs = (s.awake + s.utc_offset) % 86400
-    let style = s.style ?? DateStyle {}
-    "Staying awake until ${clock_text(secs - secs % 60, style.twelve)}"
+    "Staying awake until ${time_of_day(s, s.awake)}"
 }
+
+/// Ask how the system writes times, before the first one is shown.
+fn learn_style(mut s: State) needs { Native } { if s.style is .None { if words_of("") is .Some(w) { s.style = .Some(style_of(w.date, w.time)) } } }
 
 /// Keep the computer awake until `until`, in seconds since 1970, with -1 until told otherwise, or with 0 no longer.
 fn stay_awake(mut s: State, until: i64) -> bool needs { Native } {
@@ -114,7 +122,7 @@ priv fn keep_awake(mut s: State, minutes: u64) needs { Native } {
     let ok = stay_awake(mut s, if minutes == 0u64 { -1 } else { s.now + minutes.to_i64() * 60 })
     finish(mut s, ok, "Your desktop did not take that")
     if !ok { return }
-    if minutes > 0u64 && s.style is .None { if words_of("") is .Some(w) { s.style = .Some(style_of(w.date, w.time)) } }
+    if minutes > 0u64 { learn_style(mut s) }
     Native.tell(awake_line(s))
 }
 

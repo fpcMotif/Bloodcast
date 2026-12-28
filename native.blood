@@ -93,6 +93,7 @@ extern service Native {
     fn volume(what: u64, amount: u64) -> i64 = "bloodcast_volume"
     fn media(which: u64) -> u64 = "bloodcast_media"
     fn stay_awake(on: u64) -> u64 = "bloodcast_stay_awake"
+    fn keep_time(on: u64) = "bloodcast_keep_time"
     fn pick_color() -> u64 = "bloodcast_pick_color"
     fn picked_color() -> i64 = "bloodcast_picked_color"
     fn all_apps(what: u64) -> u64 = "bloodcast_all_apps"
@@ -112,6 +113,8 @@ extern service Native {
     fn step_aside() = "bloodcast_step_aside"
     fn paste(back: i64) -> u64 = "bloodcast_paste"
     fn tell(text: [u8]) = "bloodcast_tell"
+    /// The same with a sound and for longer: a timer is up.
+    fn ring(text: [u8]) = "bloodcast_ring"
     fn key_code(ch: u64, cmd: u64, fallback: u64) -> u64 = "bloodcast_key_code"
     fn shortcut_taken(code: u64, mods: u64) -> u64 = "bloodcast_shortcut_taken"
     fn shortcut_kept(code: u64, mods: u64) -> u64 = "bloodcast_shortcut_kept"

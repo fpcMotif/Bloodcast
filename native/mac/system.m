@@ -96,6 +96,13 @@ uint64_t bloodcast_stay_awake(uint64_t on) {
     return 1;
 }
 
+// A Mac that sleeps, or slows down an app without windows, would ring late. The display may go off meanwhile.
+void bloodcast_keep_time(uint64_t on) {
+    static id<NSObject> timing;
+    if (timing) [NSProcessInfo.processInfo endActivity:timing];
+    timing = on ? [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated reason:@"Timer"] : nil;
+}
+
 static NSColorSampler *g_sampler;
 static int64_t g_picked = -2;
 

@@ -73,7 +73,7 @@ fn expect(mut c: SelfCheck, name: str, ok: bool) needs { Native, std.sys.Stdio }
 
 /// Whether every icon that rows and menus can ask for exists.
 fn icons_complete() -> bool needs { Native } {
-    let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "choose", "clipboard", "command", "equals", "external-link", "file-text", "globe", "info", "link", "more", "out", "return", "search", "sliders", "terminal"]
+    let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "choose", "clipboard", "command", "equals", "external-link", "file-text", "globe", "info", "link", "more", "out", "return", "search", "sliders", "terminal", "timer"]
     for c in builtin_commands() { names.push(c.value.clone()) }
     for e in builtin_system(this_os(), Desk { tools: TOOLS.clone() }) { names.push(e.symbol.clone()) }
     for c in window_commands() { names.push(c.2.clone()) }
@@ -769,6 +769,22 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             expect(mut c, "what runs is listed, an app and its helpers in one row", s.results.len() == 4u64 && s.results[0].title == "Browser" && s.results[2].title == "node")
             save_palette(mut c, s, p, "51-processes")
             update(mut s, .SetMode(.All))
+            set_timer(mut s, Timer { secs: 240, name: "Tea" }, s.now)
+            set_timer(mut s, Timer { secs: 5400 }, s.now)
+            update(mut s, .SetQuery(""))
+            tick(mut s, s.now + 15)
+            s.dirty = true
+        }
+        101 => {
+            expect(mut c, "running timers stand on top with the time left", s.results.len() > 2u64 && s.results[0].title == "Tea" && s.results[0].note == "3:45 left" && s.results[1].note == "1:29:45 left")
+            save_palette(mut c, s, p, "52-timers")
+            s.timers.clear()
+            update(mut s, .SetQuery("timer 25 min tea"))
+            s.dirty = true
+        }
+        102 => {
+            expect(mut c, "a timer starts from the search", s.results.len() > 0u64 && s.results[0].title == "Start 25 Minute Timer")
+            save_palette(mut c, s, p, "53-timer")
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

@@ -59,6 +59,8 @@ priv fn action_tag(a: Action) -> str {
         .Arrange(_) => "arrange"
         .Raise(_) => "raise"
         .Carry(_) => "carry"
+        .StartTimer(_) => "start-timer"
+        .StopTimer(_) => "stop-timer"
         .ChooseMenu(_) => "choose-menu"
     }
 }

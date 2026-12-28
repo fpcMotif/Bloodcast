@@ -48,6 +48,7 @@
 | `native/mac/emoji.m` | Drawing emoji, and which ones this macOS has |
 | `native/mac/settings_mac.m` | The settings window, in AppKit |
 | `art.blood` | Which icons a frame needs, and keeping them ready |
+| `timers.blood` | Timers: reading a question, their rows, ringing, handing them over |
 | `selfcheck.blood` | The live self-check |
 
 `native.blood` lists everything Bloodcast asks of the system. `native/mac` answers it on a Mac; Linux gets the same

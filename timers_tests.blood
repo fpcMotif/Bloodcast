@@ -1,0 +1,110 @@
+/// What starts a timer, what the running ones look like, and what is handed over while Bloodcast rests.
+namespace bloodcast
+
+priv fn asks_for(query: str, secs: i64, name: str) -> bool {
+    let got = asked_timers(query)
+    got.len() == 1u64 && got[0u64].secs == secs && got[0u64].name == name
+}
+
+test "a timer is asked for in many ways" {
+    assert asks_for("timer 10m", 600, "") && asks_for("Timer 10 minutes", 600, "") && asks_for("timer 10", 600, "") && asks_for("timer 10 m", 600, "") && asks_for("timer for 90 sec", 90, "")
+    assert asks_for("timer 25 min tea", 1500, "tea") && asks_for("timer 25 min for Tea with Zoë", 1500, "Tea with Zoë") && asks_for("timer 6 min 2 eggs", 360, "2 eggs")
+    assert asks_for("timer tea 4 min", 240, "tea") && asks_for("timer pasta for 1 hour 5 min", 3900, "pasta") && asks_for("timer for tea in 5 min", 300, "tea")
+    assert asks_for("10 minute timer", 600, "") && asks_for("10-minute timer", 600, "") && asks_for("a 10 minute timer", 600, "") && asks_for("an hour timer", 3600, "") && asks_for("5 min timer for eggs", 300, "eggs")
+    assert asks_for("set a timer for 1h30", 5400, "") && asks_for("start a 90 second timer", 90, "") && asks_for("start timer 2h", 7200, "") && asks_for("timer half an hour", 1800, "")
+    assert asks_for("timer 1:30", 90, "") && asks_for("timer 1:05:00 roast", 3900, "roast") && asks_for("timer 1 day", 86400, "")
+    assert asks_for("remind me in 20 minutes to call", 1200, "call") && asks_for("remind me in an hour", 3600, "") && asks_for("Remind me to call Ada in 20 minutes", 1200, "call Ada") && asks_for("remind me in 5 min: tea", 300, "tea")
+    assert [t.secs for t in asked_timers("timer")] == [300, 600, 1500] && asked_timers(" Start a timer ").len() == 3u64
+}
+
+test "other searches ask for no timer" {
+    for q in ["", " ", "a", "set", "timers", "time", "10 minutes", "timer app", "timer pro 2", "timer 0", "timer 0 min", "timer 2 days", "timer 25h", "timer 3 months", "timer -5 min", "timer 1:3", "timer 1:75", "timer 999999999"
+        "10 timer", "kitchen timer", "2 days timer", "remind me", "remind me to call", "remind me in", "remind me in berlin", "remind me to live in 2 cities", "remind him in 5 min", "reminders", "start", "remind me tomorrow"] {
+        assert asked_timers(q).len() == 0u64
+    }
+}
+
+test "a timer starts from its row, and never before an app of that name" {
+    let s = State { now: 1800000000, apps: [AppEntry { name: "Timer", path: "/Applications/Timer.app" }, AppEntry { name: "Notes", path: "/Applications/Notes.app" }] }
+    update(mut s, .SetQuery("timer 25 min tea"))
+    assert s.results[0u64].title == "Start 25 Minute Timer" && s.results[0u64].note == "tea" && primary_label(s, s.results[0u64]) == "Start"
+    update(mut s, .ActivateSelected)
+    assert s.action == Action.StartTimer(Timer { secs: 1500, name: "tea" }) && !s.menu.open
+    s.action = .None
+    update(mut s, .SetQuery("timer"))
+    assert s.results[0u64].title == "Timer" && s.results[0u64].kind is .App
+    assert [s.results[i].title.clone() for i in 1u64..4u64] == ["Start 5 Minute Timer", "Start 10 Minute Timer", "Start 25 Minute Timer"]
+    update(mut s, .SetQuery("90 min timer"))
+    assert s.results[0u64].title == "Start 1 Hour 30 Minute Timer"
+    // A sum stays one.
+    update(mut s, .SetQuery("10 min in seconds"))
+    assert s.results[0u64].kind is .Calculator && !s.results.any(|r| r.kind is .Timer)
+}
+
+test "running timers stand on top with the time left" {
+    let s = State { now: 1000, apps: [AppEntry { name: "Notes", path: "/Applications/Notes.app" }], favorites: ["app:/Applications/Notes.app"] }
+    set_timer(mut s, Timer { secs: 5400 }, 1000)
+    set_timer(mut s, Timer { secs: 240, name: "tea" }, 1000)
+    rebuild(mut s)
+    assert s.results[0u64].title == "tea" && s.results[0u64].note == "4:00 left" && s.results[0u64].section == "Timers"
+    assert s.results[1u64].title == "1 Hour 30 Minute Timer" && s.results[1u64].note == "1:30:00 left" && s.results[2u64].title == "Notes"
+    s.dirty = false
+    tick(mut s, 1000)
+    assert !s.dirty
+    let before = spoken(s)
+    tick(mut s, 1055)
+    assert s.dirty && s.results[0u64].note == "3:05 left" && s.results[1u64].note == "1:29:05 left"
+    // VoiceOver hears of minutes only.
+    tick(mut s, 1056)
+    let said = spoken(s)
+    tick(mut s, 1057)
+    assert before.contains("4 minutes left") && said.contains("3 minutes left") && spoken(s) == said
+    // Found by its name, and by what it is.
+    update(mut s, .SetQuery("tea"))
+    assert s.results[0u64].title == "tea" && s.results[0u64].note == "3:03 left"
+    update(mut s, .SetQuery("timer"))
+    assert s.results[0u64].title == "tea" && s.results[2u64].title == "Start 5 Minute Timer"
+}
+
+test "Return on a running timer asks before it stops" {
+    let s = State { now: 1000 }
+    set_timer(mut s, Timer { secs: 240, name: "tea" }, 1000)
+    set_timer(mut s, Timer { secs: 240, name: "tea" }, 1000)
+    rebuild(mut s)
+    s.sel = 1
+    update(mut s, .ActivateSelected)
+    assert s.menu.asks && s.menu.title == "Stop tea now?" && s.menu.items[1u64].label == "Stop" && s.action is .None
+    let .StopTimer(id) = s.results[1u64].action else {
+        assert false
+        return
+    }
+    update(mut s, .Pick(1u64))
+    assert s.action == Action.StopTimer(id) && id == 2
+}
+
+test "timers are up in order, also after a sleep" {
+    let s = State { now: 1800000000, utc_offset: 3600 }
+    set_timer(mut s, Timer { secs: 600 }, 1800000000)
+    set_timer(mut s, Timer { secs: 60, name: "tea" }, 1800000000)
+    assert timers_up(mut s, 1800000059).len() == 0u64 && s.timers.len() == 2u64
+    let up = timers_up(mut s, 1800000060)
+    assert up_line(s, up, 1800000061) == "Time is up: tea" && s.timers.len() == 1u64
+    let late = timers_up(mut s, 1800009999)
+    assert up_line(s, late, 1800009999) == "Time was up at 09:10: 10 Minute Timer" && s.timers.len() == 0u64
+    // The list in memory is no reason to keep running.
+    set_timer(mut s, Timer { secs: 60 }, 1800000000)
+    assert may_rest(s)
+}
+
+test "timers are handed over" {
+    let s = State {}
+    let more = State {}
+    set_timer(mut s, Timer { secs: 60, name: "call Zoë at 5" }, 1000)
+    set_timer(mut s, Timer { secs: 6000 }, 1000)
+    assert unpack(mut more, pack(s)) && more.timers == [Timer { id: 1, name: "call Zoë at 5", secs: 60, ends: 1060 }, Timer { id: 2, secs: 6000, ends: 7000 }]
+    // From a Bloodcast without timers that was replaced while it ran.
+    assert unpack(mut more, "5\t0\t0\t\t9\t2\t\t0\né") && more.timers.len() == 0u64
+    assert !unpack(mut more, "5\t0\t0\t\t9\t2\t\t0\tx\né") && !unpack(mut more, "5\t0\t0\t\t9\t2\t\t0\t5 x \né")
+    // Nothing in a name can end the line.
+    assert asked_timers("timer 5m a\tb\r\nc")[0u64].name == "a b c"
+}

@@ -28,7 +28,7 @@ fn on_msg(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
 /// list, and waiting for that to be drawn would keep the processor busy until the next opening.
 fn turn_ms(s: State, visible: bool) -> u64 {
     if s.dirty || (visible && (s.scroll_push || s.art.more)) { return 0u64 }
-    if visible || s.pane.open || (s.prefs.clipboard && !s.paused) { TURN_MS } else { TURN_IDLE_MS }
+    if visible || s.pane.open || s.timers.len() > 0u64 || (s.prefs.clipboard && !s.paused) { TURN_MS } else { TURN_IDLE_MS }
 }
 
 fn no_event() -> ui.engine.HostEvent { ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 } }
@@ -348,6 +348,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         drop_unwanted(mut state)
         // It ended with the Bloodcast before this one.
         if state.awake != 0 { let _ = Native.stay_awake(1u64) }
+        if state.timers.len() > 0u64 { Native.keep_time(1u64) }
         // The Bloodcast before this one has told of these.
         state.notice = ""
     }
@@ -518,6 +519,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         poll_processes(mut state, p.visible)
         poll_chance(mut state)
         poll_awake(mut state, wall_seconds())
+        let _ = poll_timers(mut state, wall_seconds(), p.visible)
         if !state.sandbox { poll_color(mut p.sh) }
         poll_app_menus(mut state, p.visible)
         if p.visible { follow_file(mut state) }

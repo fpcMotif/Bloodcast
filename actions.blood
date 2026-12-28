@@ -234,6 +234,8 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
         .Arrange(spot) => arrange(mut s, spot),
         .Raise(id) => finish(mut s, Native.window_raise(id) == 1u64, "That window is not there any more"),
         .Carry(deed) => carry_out(mut s, deed),
+        .StartTimer(t) => start_timer(mut s, t),
+        .StopTimer(id) => stop_timer(mut s, id),
         .ChooseMenu(id) => choose_menu(mut s, id),
         .Reload => s.need_reload = true,
         .OpenSettings => s.pane.show = true,

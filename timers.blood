@@ -1,0 +1,288 @@
+/// Timers: what starts one, the rows of those that run, and what happens at the end. They live in memory only
+/// and end when Bloodcast quits.
+namespace bloodcast
+
+@derive(Eq)
+pub struct Timer {
+    /// Tells it from the others that run.
+    pub id: i64 = 0
+    /// What it is for, or `""`.
+    pub name: str = ""
+    /// How long it was set for, in seconds.
+    pub secs: i64
+    /// When it is up, in seconds since 1970.
+    pub ends: i64 = 0
+}
+
+/// Longer ones are for a calendar, which does not forget them when Bloodcast quits.
+priv const LONGEST_TIMER: i64 = 86400
+priv const LONGEST_NAME: u64 = 60
+/// A timer that is up for longer, in seconds, was up while the computer slept.
+priv const LATE: i64 = 30
+/// What a bare `timer` offers, in minutes.
+priv const OFFERED: Vec<i64> = [5, 10, 25]
+
+/// The seconds that `words` from `from` up to `to` stand for, or 0 for a time that no timer takes. With `bare`, a
+/// number alone is in minutes.
+priv fn timer_span(words: Vec<str>, from: u64, to: u64, bare: bool) -> Option<i64> {
+    if from >= to { return .None }
+    let text = joined_words(words, from, to)
+    // 5 min: tea
+    if text.len() > 1u64 && (text.ends_with(":") || text.ends_with(",")) { text = text[0u64..text.len() - 1u64].clone() }
+    if text.ends_with(" m") { text = "${text[0u64..text.len() - 2u64]}m" }
+    let parts = text.split(":")
+    let secs: i64 = 0
+    if parts.len() > 1u64 {
+        // 1:30, or 1:05:00 with hours
+        if parts.len() > 3u64 { return .None }
+        for i in 0..parts.len() {
+            let .Some(n) = plain_number(parts[i]) else { return .None }
+            if i > 0u64 && (parts[i].len() != 2u64 || n > 59) { return .None }
+            secs = secs * 60 + n
+        }
+    } else if plain_number(text) is .Some(n) {
+        if !bare { return .None }
+        secs = n * 60
+    } else {
+        // 10-minute, but nothing below zero
+        let r = read(if text.starts_with("-") { text.clone() } else { text.replace("-", " ") })
+        let .Some(l) = r.length(true) else { return .None }
+        if !r.done() { return .None }
+        if l.months != 0 || l.work != 0 { return .Some(0) }
+        secs = l.days * 86400 + l.secs
+    }
+    if secs < 1 || secs > LONGEST_TIMER { .Some(0) } else { .Some(secs) }
+}
+
+priv fn plain_number(text: str) -> Option<i64> {
+    if text.len() == 0u64 || text.len() > 6u64 { return .None }
+    let n: i64 = 0
+    for i in 0..text.len() {
+        if !is_digit(text.byte(i)) { return .None }
+        n = n * 10 + (text.byte(i) - 48u8).to_i64()
+    }
+    .Some(n)
+}
+
+/// The name in `words` from `from` up to `to`, without the word that ties it to the time.
+priv fn name_in(words: Vec<str>, from: u64, to: u64) -> str {
+    let first = if from < to && among(words[from], "for|to|called|named|about|that|:|-") { from + 1u64 } else { from }
+    let end = if first < to && among(words[to - 1u64], "for|in|:|-") { to - 1u64 } else { to }
+    if first >= end { "" } else { head_of(joined_words(words, first, end), LONGEST_NAME) }
+}
+
+priv fn joined_words(words: Vec<str>, from: u64, to: u64) -> str { std.text.join([words[i].clone() for i in from..to], " ") }
+
+priv fn among(word: str, choices: str) -> bool {
+    for c in choices.split("|") { if eq_ci(word, c) { return true } }
+    false
+}
+
+/// A time at the start or the end of `words` from `from` on, and a name in the rest.
+priv fn time_and_name(words: Vec<str>, from: u64) -> Option<Timer> {
+    let n = words.len()
+    let start = if from < n && among(words[from], "for|in") { from + 1u64 } else { from }
+    let to = n
+    while to > start {
+        if timer_span(words, start, to, true) is .Some(secs) { return .Some(Timer { secs, name: name_in(words, to, n) }) }
+        to -= 1
+    }
+    for i in from + 1u64..n { if timer_span(words, i, n, false) is .Some(secs) { return .Some(Timer { secs, name: name_in(words, from, i) }) } }
+    .None
+}
+
+/// The timers that `query` asks for: one, several to choose from for a bare `timer`, or none.
+pub fn asked_timers(query: str) -> Vec<Timer> {
+    let none: Vec<Timer> = []
+    if query.len() > MAX_ASKED { return none }
+    let clean = ""
+    for c in query.chars() { std.text.push_scalar(mut clean, if c < 32u32 || c == 127u32 { 32u32 } else { c }) }
+    let words: Vec<str> = [w.clone() for w in clean.split(" ") if w.len() > 0u64]
+    let n = words.len()
+    if n == 0u64 { return none }
+    if n > 2u64 && among(words[0], "remind") && among(words[1], "me") {
+        if among(words[2], "in") { return one_timer(time_and_name(words, 2u64)) }
+        // remind me to call in 20 minutes
+        if among(words[2], "to|about") { for i in 3u64..n { if among(words[i], "in") && timer_span(words, i + 1u64, n, false) is .Some(secs) { return one_timer(.Some(Timer { secs, name: name_in(words, 2u64, i) })) } } }
+        return none
+    }
+    let at: u64 = 0
+    if n > 1u64 && among(words[0], "set|start|new") { at = 1 }
+    let bare = at
+    if bare + 1u64 < n && among(words[bare], "a") { bare += 1 }
+    if among(words[bare], "timer") {
+        if bare + 1u64 == n { return [Timer { secs: m * 60 } for m in OFFERED] }
+        return one_timer(time_and_name(words, bare + 1u64))
+    }
+    // 10 minute timer
+    for i in at + 1u64..n {
+        if !among(words[i], "timer") { continue }
+        // In `a 10 minute timer` the first word counts nothing, and in `an hour timer` it does.
+        if timer_span(words, at, i, false) is .Some(secs) { return one_timer(.Some(Timer { secs, name: name_in(words, i + 1u64, n) })) }
+        if timer_span(words, bare, i, false) is .Some(secs) { return one_timer(.Some(Timer { secs, name: name_in(words, i + 1u64, n) })) }
+        break
+    }
+    none
+}
+
+priv fn one_timer(t: Option<Timer>) -> Vec<Timer> {
+    if t is .Some(it) { if it.secs > 0 { return [it.clone()] } }
+    []
+}
+
+/// `10 Minute Timer`, `1 Hour 30 Minute Timer`
+priv fn timer_words(secs: i64) -> str {
+    let out = ""
+    for w in length_text(secs).split(" ") {
+        out.push(match w[0u64..1u64].clone() {
+            "d" => "Day"
+            "h" => "Hour"
+            "m" => "Minute"
+            "s" => "Second"
+            _ => w.clone()
+        })
+        out.push(" ")
+    }
+    "${out}Timer"
+}
+
+pub fn timer_title(t: Timer) -> str { if t.name.len() > 0u64 { t.name.clone() } else { timer_words(t.secs) } }
+
+/// `9:05` or `1:09:05`, until `t` is up.
+pub fn time_left(t: Timer, now: i64) -> str {
+    let left = if t.ends > now { t.ends - now } else { 0 }
+    let secs = left % 60
+    let mins = left / 60 % 60
+    let tail = "${if secs < 10 { "0" } else { "" }}$secs"
+    if left < 3600 { "$mins:$tail left" } else { "${left / 3600}:${if mins < 10 { "0" } else { "" }}$mins:$tail left" }
+}
+
+/// The same for VoiceOver, which would start anew with every second.
+pub fn spoken_left(s: State, item: ResultItem) -> str {
+    let .StopTimer(id) = item.action else { return item.note.clone() }
+    for t in s.timers { if t.id == id { return if t.ends - s.now < 60 { "less than a minute left" } else { "${length_text((t.ends - s.now) / 60 * 60)} left" } } }
+    ""
+}
+
+priv fn running_row(t: Timer, now: i64, score: i64, section: str) -> ResultItem {
+    ResultItem { kind: .Timer, title: timer_title(t), note: time_left(t, now), payload: "timer", action: .StopTimer(t.id), confirm: true, score, section: section.clone() }
+}
+
+/// The timers that run, the next one to be up first, above everything else in the list of an empty search.
+pub fn add_running(mut out: Vec<ResultItem>, s: State) {
+    for t in s.timers { out.push(running_row(t, s.now, RUNNING_SCORE - t.ends, "Timers")) }
+}
+
+/// Above favorites, also with the time that a timer is up taken off.
+priv const RUNNING_SCORE: i64 = 1000000000000
+
+/// What `typed` finds of the timers that run, and what it starts. Returns whether it asks for timers.
+pub fn add_timers(mut out: Vec<ResultItem>, s: State, f: Search, typed: str, sure: i64) -> bool {
+    let asked = asked_timers(typed)
+    let several = asked.len() > 1u64
+    for t in s.timers {
+        let fit = if several { sure + 100 } else { best_score(f.q, timer_title(t), "Timer") }
+        if fit > 0 { out.push(running_row(t, s.now, fit, "Results")) }
+    }
+    for i in 0..asked.len() {
+        let t = asked[i].clone()
+        out.push(ResultItem { kind: .Timer, title: "Start ${timer_words(t.secs)}", note: t.name.clone(), payload: "timer", action: .StartTimer(t), score: sure - i.to_i64(), section: "Results" })
+    }
+    asked.len() > 0u64
+}
+
+/// Put a timer among those that run.
+pub fn set_timer(mut s: State, asked: Timer, now: i64) {
+    let t = asked.clone()
+    t.id = 1
+    for other in s.timers { if other.id >= t.id { t.id = other.id + 1 } }
+    t.ends = now + t.secs
+    s.timers.push(move t)
+    s.timers.sort_by { a, b => a.ends.cmp(b.ends) }
+}
+
+/// Take out and return the timers that are up.
+pub fn timers_up(mut s: State, now: i64) -> Vec<Timer> {
+    let up: Vec<Timer> = [t.clone() for t in s.timers if t.ends <= now]
+    if up.len() > 0u64 { s.timers.retain(|t| t.ends > now) }
+    up
+}
+
+/// Move the time left on by to `now`. Nothing else in the list changes.
+pub fn tick(mut s: State, now: i64) {
+    if s.timers.len() == 0u64 || s.now == now { return }
+    s.now = now
+    for r in mut s.results {
+        let .StopTimer(id) = r.action else { continue }
+        for t in s.timers { if t.id == id { r.note = time_left(t, now) } }
+        s.dirty = true
+    }
+}
+
+/// What is said when `up` have ended.
+pub fn up_line(s: State, up: Vec<Timer>, now: i64) -> str {
+    let names = std.text.join([timer_title(t) for t in up], ", ")
+    if now - up[0u64].ends > LATE { "Time was up at ${time_of_day(s, up[0u64].ends)}: $names" } else { "Time is up: $names" }
+}
+
+fn start_timer(mut s: State, asked: Timer) needs { Native, std.sys.Clock } {
+    let now = wall_seconds()
+    set_timer(mut s, asked, now)
+    Native.keep_time(1u64)
+    s.want_hide = true
+    s.dirty = true
+    learn_style(mut s)
+    Native.tell("${if asked.name.len() > 0u64 { asked.name.clone() } else { "Timer" }} at ${time_of_day(s, now + asked.secs)}")
+}
+
+fn stop_timer(mut s: State, id: i64) needs { Native } {
+    let .Some(at) = s.timers.find_index(|t| t.id == id) else {
+        finish(mut s, false, "That timer is up already")
+        return
+    }
+    let title = timer_title(s.timers[at])
+    s.timers.retain(|t| t.id != id)
+    if s.timers.len() == 0u64 { Native.keep_time(0u64) }
+    finish(mut s, true, "")
+    Native.tell("Stopped $title")
+}
+
+/// Ring for the timers that are up, and move on the time of the others while the palette is open. Returns whether
+/// it rang.
+fn poll_timers(mut s: State, now: i64, visible: bool) -> bool needs { Native } {
+    if s.timers.len() == 0u64 { return false }
+    if s.sandbox { return false }
+    let up = timers_up(mut s, now)
+    if up.len() > 0u64 {
+        learn_style(mut s)
+        Native.ring(up_line(s, up, now))
+        if s.timers.len() == 0u64 { Native.keep_time(0u64) }
+        if visible {
+            s.now = now
+            rebuild_around(mut s)
+            s.dirty = true
+        }
+        return true
+    }
+    if visible { tick(mut s, now) }
+    false
+}
+
+/// What `rest.blood` hands over: the timers that run, in a line without tabs.
+pub fn timers_text(all: Vec<Timer>) -> str { std.text.join(["${t.ends} ${t.secs} ${t.name}" for t in all], "\r") }
+
+/// Read what `timers_text` wrote. Returns false when it is damaged.
+pub fn read_timers(text: str, mut out: Vec<Timer>) -> bool {
+    if text.len() == 0u64 { return true }
+    for line in text.split("\r") {
+        let words = line.split(" ")
+        if words.len() < 3u64 { return false }
+        let ends = plain_long(words[0])
+        let secs = plain_long(words[1])
+        if ends <= 0 || secs <= 0 { return false }
+        out.push(Timer { id: out.len().to_i64() + 1, ends, secs, name: line[words[0].len() + words[1].len() + 2u64..].clone() })
+    }
+    true
+}
+
+priv fn plain_long(text: str) -> i64 { try { std.text.parse_i64(text)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }

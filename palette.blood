@@ -239,6 +239,8 @@ pub struct State {
     pub chance: Chance = Chance {}
     /// Until when the computer is kept awake, in seconds since 1970. -1 is until told otherwise, and 0 is not at all.
     pub awake: i64 = 0
+    /// The timers that run, the next one to be up first.
+    pub timers: Vec<Timer> = []
     pub sel: u64 = 0
     /// How far the list is scrolled, in points.
     pub scroll: f32 = 0.0
@@ -639,10 +641,10 @@ priv fn open_confirm(mut s: State, item: ResultItem, from: Option<(f32, f32)>) {
         open: true
         asks: true
         about: .Some(item.clone())
-        title: if title == "Empty Trash" { "Empty the Trash for good?" } else if item.kind is .Command { "$title now?" } else if item.kind is .Process { "${primary_label(s, item)} $title now?" } else if is_asking(s) { "${s.asking.what.name} now?" } else { "${title.replace(" Out", " out").replace(" Down", " down")} now?" }
+        title: if title == "Empty Trash" { "Empty the Trash for good?" } else if item.kind is .Command { "$title now?" } else if item.kind is .Process | .Timer { "${primary_label(s, item)} $title now?" } else if is_asking(s) { "${s.asking.what.name} now?" } else { "${title.replace(" Out", " out").replace(" Down", " down")} now?" }
         items: [
             MenuItem { label: "Cancel", act: .Close }
-            MenuItem { label: if item.kind is .Command | .Fallback | .Process { if primary_label(s, item).ends_with("…") { "Go On" } else { primary_label(s, item) } } else { title.clone() }, act: .Run(action_of(s, item)), danger: true }
+            MenuItem { label: if item.kind is .Command | .Fallback | .Process | .Timer { if primary_label(s, item).ends_with("…") { "Go On" } else { primary_label(s, item) } } else { title.clone() }, act: .Run(action_of(s, item)), danger: true }
         ]
     }
     place_menu(mut s, from)
@@ -914,6 +916,7 @@ pub fn primary_label(s: State, item: ResultItem) -> str {
         .Window => "Go to Window"
         .Bookmark => "Open"
         .Process => if item.action is .QuitApp(_) { "Quit" } else { "Stop" }
+        .Timer => if item.action is .StopTimer(_) { "Stop" } else { "Start" }
         .Fallback => "Search"
         .MenuItem => "Choose"
         .Command => match item.action {
@@ -988,7 +991,7 @@ priv fn same_item(a: ResultItem, b: ResultItem) -> bool {
         // Titles are cut short, so two copies can have the same one.
         .Clipboard => a.source == b.source
         .File => a.payload == b.payload
-        .MenuItem | .Bookmark => a.action == b.action
+        .MenuItem | .Bookmark | .Timer => a.action == b.action
         .Process => a.source == b.source
         _ => a.title == b.title && a.payload == b.payload
     }

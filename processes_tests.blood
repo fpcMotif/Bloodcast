@@ -1,0 +1,92 @@
+/// What runs, by app, and stopping it.
+namespace bloodcast
+
+priv fn looked(os: Os, told: str) -> State {
+    let s = State { os }
+    update(mut s, .SetMode(.Processes))
+    take_processes(mut s, told, 1000000000u64)
+    s
+}
+priv fn rows(s: State) -> str { std.text.join(["${r.title}|${r.note}" for r in s.results], "\n") }
+
+test "an app and its helpers are one row, and so is a program and what it started of itself" {
+    let s = looked(.Mac, MADE_UP_PROCESSES)
+    assert rows(s) == "Browser|1.3 GB  ·  0% CPU  ·  3 processes\nNotes|180.0 MB  ·  0% CPU\nnode|73.0 MB  ·  0% CPU  ·  2 processes\nzsh|2.1 MB  ·  0% CPU"
+    // The one that the others belong to is the one to stop.
+    assert s.processes.all.map(|p| p.pid) == [400, 500, 600, 620]
+}
+
+test "the time on a processor is what was used since the last look" {
+    let s = looked(.Mac, "10\t1\t1000000000\t2000000\t/bin/a\n11\t1\t5000000000\t1000000\t/bin/b\n")
+    take_processes(mut s, "10\t1\t1500000000\t2000000\t/bin/a\n11\t1\t8000000000\t1000000\t/bin/b\n12\t1\t9000000000\t500000\t/bin/c\n", 3000000000u64)
+    // Two processors were busy with one of them. A new one has no last look.
+    assert rows(s) == "a|2.0 MB  ·  25% CPU\nb|1.0 MB  ·  150% CPU\nc|500 KB  ·  0% CPU"
+    s.only = "cpu"
+    rebuild(mut s)
+    assert s.results.map(|r| r.title.clone()) == ["b", "a", "c"]
+    assert s.results[0].section == "Busiest first"
+    // The number went to another process, which has used less.
+    take_processes(mut s, "11\t1\t100\t1000000\t/bin/d\n", 4000000000u64)
+    assert rows(s) == "d|1.0 MB  ·  0% CPU"
+}
+
+test "a found process stays chosen while the list moves" {
+    let s = looked(.Mac, "10\t1\t0\t3000000\t/bin/a\n11\t1\t0\t2000000\t/bin/b\n12\t1\t0\t1000000\t/bin/c\n")
+    update(mut s, .Move(1))
+    assert s.results[s.sel].title == "b"
+    take_processes(mut s, "10\t1\t0\t3000000\t/bin/a\n12\t1\t0\t9000000\t/bin/c\n11\t1\t0\t2000000\t/bin/b\n", 2000000000u64)
+    assert s.sel == 2u64 && s.results[s.sel].title == "b"
+    update(mut s, .ActivateSelected)
+    assert s.menu.asks && s.menu.title == "Stop b now?" && s.menu.items[s.menu.sel].label == "Cancel"
+    // It is gone, and the question is still about it and nothing else.
+    take_processes(mut s, "10\t1\t0\t3000000\t/bin/a\n", 3000000000u64)
+    assert s.menu.asks
+    if s.menu.items[1].act is .Run(.Stop { pid, path, force }) { assert pid == 11 && path == "/bin/b" && !force } else { assert false }
+}
+
+test "an app is asked to quit, by name, and can be made to" {
+    let s = looked(.Mac, MADE_UP_PROCESSES)
+    s.running = ["/Applications/Browser.app"]
+    rebuild_around(mut s)
+    assert s.results[0].action is .QuitApp(_)
+    update(mut s, .ActivateSelected)
+    assert s.menu.title == "Quit Browser now?" && s.menu.items[1].label == "Quit"
+    update(mut s, .CloseMenu)
+    update(mut s, .OpenActions)
+    assert s.menu.items.map(|m| m.label.clone()).any(|l| l == "Copy Process ID")
+    let last = s.menu.items[s.menu.items.len() - 1u64].clone()
+    assert last.label == "Force Quit" && last.danger
+    if last.act is .Run(.Stop { pid, path, force }) { assert pid == 400 && path == "/Applications/Browser.app/Contents/MacOS/Browser" && force } else { assert false }
+}
+
+test "a process is found by its app, its file and its number" {
+    let s = looked(.Mac, MADE_UP_PROCESSES)
+    for (q, title) in [("brow", "Browser"), ("node", "node"), ("620", "zsh")] {
+        update(mut s, .SetQuery(q.clone()))
+        assert s.results.len() == 1u64 && s.results[0].title == title
+    }
+    update(mut s, .SetQuery("nothing like it"))
+    assert s.results.len() == 0u64
+}
+
+test "what the session needs is not listed" {
+    assert looked(.Mac, "5\t1\t0\t100\t/sbin/launchd\n6\t1\t0\t100\t/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n").results.len() == 0u64
+    assert looked(.Linux, "5\t1\t0\t100\t/usr/lib/systemd/systemd\n6\t5\t0\t100\t/usr/bin/gnome-shell\n7\t5\t0\t100\t/usr/bin/Xwayland\n8\t5\t0\t100\t/usr/bin/dbus-broker\n").results.len() == 0u64
+}
+
+test "programs with an icon have their name on Linux" {
+    let s = State { os: .Linux, apps: [AppEntry { name: "Text Editor", path: "/usr/share/applications/org.gnome.gedit.desktop" }] }
+    update(mut s, .SetMode(.Processes))
+    take_processes(mut s, "50\t1\t0\t3000000\t/usr/bin/gedit\n", 1u64)
+    assert s.results.len() == 1u64 && s.results[0].title == "Text Editor"
+    if s.results[0].action is .Stop { pid, path, .. } { assert pid == 50 && path == "/usr/bin/gedit" } else { assert false }
+}
+
+test "lines that make no sense are left out" {
+    assert read_processes("").len() == 0u64
+    assert read_processes("x\t1\t2\t3\t/a\n1\t0\t0\t0\t/sbin/init\n7\t1\t2\t3\t\n8\t1\t2\n-4\t1\t2\t3\t/a\n9\tx\ty\tz\t/a\n").len() == 1u64
+}
+
+test "parents that go in a circle" {
+    assert by_app(read_processes("10\t11\t0\t1\t/a\n11\t10\t0\t1\t/a\n")).len() <= 2u64
+}

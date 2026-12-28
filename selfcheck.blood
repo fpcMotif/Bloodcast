@@ -761,6 +761,13 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             expect(mut c, "what keeps the computer awake can be stopped", s.results.len() > 3u64 && s.results[0].title == "Stop Keeping Awake")
             save_palette(mut c, s, p, "50-awake")
             s.awake = 0
+            update(mut s, .SetMode(.Processes))
+            s.dirty = true
+        }
+        100 => {
+            expect(mut c, "what runs is listed, an app and its helpers in one row", s.results.len() == 4u64 && s.results[0].title == "Browser" && s.results[2].title == "node")
+            save_palette(mut c, s, p, "51-processes")
+            update(mut s, .SetMode(.All))
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

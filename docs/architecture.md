@@ -20,6 +20,7 @@
 | `placeholders.blood` | What `{date}` and the like stand for, and filling them in |
 | `asking.blood` | The questions that a snippet, link or command asks before it is used |
 | `bookmarks.blood` | Reading the bookmark files of web browsers, Firefox's packed ones too |
+| `processes.blood` | What runs, grouped by app, with what each takes, and stopping it |
 | `recast.blood` | Paste As: other letters, lines, JSON, encodings and colours |
 | `made.blood` | What is made up on request: passwords, identifiers, random numbers, dice and coins |
 | `printed.blood` | What a command prints, line by line |

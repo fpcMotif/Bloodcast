@@ -1,0 +1,120 @@
+/// Turning a text into another one before it is used.
+namespace bloodcast
+
+priv fn recast_to(r: Recast, text: str) -> str { r.of(text) ?? "-" }
+
+test "letters" {
+    assert recast_to(.Upper, "Größe 5") == "GRÖSSE 5" || recast_to(.Upper, "Größe 5") == "GRÖßE 5"
+    assert recast_to(.Lower, "ÉCOLE") == "école" && recast_to(.Lower, "done") == "-"
+    for (from, to) in [("the end of time", "The End Of Time"), ("don't stop", "Don't Stop"), ("élan vital", "Élan Vital"), ("NASA and iPhone news", "NASA And iPhone News"), ("ALL CAPS", "All Caps"), ("3 apples", "3 Apples"), ("a\n  b", "A\n  B")] {
+        assert recast_to(.Title, from) == to
+    }
+    for (from, to) in [("the end. or not? yes", "The end. Or not? Yes"), ("THE END. OR NOT", "The end. Or not"), ("The Quick NASA Fox", "The quick NASA fox"), ("one\ntwo", "One\nTwo")] {
+        assert recast_to(.Sentence, from) == to
+    }
+}
+
+test "names for programs" {
+    for (from, camel, snake, kebab) in [
+        ("max window size", "maxWindowSize", "max_window_size", "max-window-size")
+        ("readHTTPHeader", "readHttpHeader", "read_http_header", "read-http-header")
+        ("max_window-size", "maxWindowSize", "max_window_size", "max-window-size")
+        ("Don't Stop: 2 times!", "dontStop2Times", "dont_stop_2_times", "dont-stop-2-times")
+        ("größe ändern", "größeÄndern", "größe_ändern", "größe-ändern")
+    ] {
+        assert recast_to(.Camel, from) == camel && recast_to(.Snake, from) == snake && recast_to(.Kebab, from) == kebab
+    }
+    // One word, more than one line, and what is no name any more
+    for text in ["word", "two\nlines", "  ", "?!", std.text.repeat("word ", 30u64)] { assert recast_to(.Camel, text) == "-" }
+    assert recast_to(.Snake, "max_size") == "-" && recast_to(.Kebab, "max_size") == "max-size"
+}
+
+test "lines" {
+    assert recast_to(.OneLine, "  a\n\n b \nc\n") == "a b c" && recast_to(.OneLine, "a\n") == "-"
+    assert recast_to(.Trimmed, " \n a b\n") == "a b" && recast_to(.Trimmed, "a b") == "-"
+    assert recast_to(.Sorted, "pear\nApple\nélan\nfig") == "Apple\nélan\nfig\npear"
+    assert recast_to(.Sorted, "b\na\n") == "a\nb\n" && recast_to(.Sorted, "a\nb") == "-" && recast_to(.Sorted, "a") == "-"
+    assert recast_to(.Unique, "a\nb\na\n\nb\n\nc") == "a\nb\n\n\nc" && recast_to(.Unique, "a\nb") == "-"
+}
+
+test "JSON is laid out anew, and only its spaces change" {
+    let tight = "{\"a\":[1,2.50,-3e+7],\"b\":{},\"c\":[],\"d\":\"x: {\\\"y\\\", [ ]} \\\\\",\"é\":null}"
+    let wide = "{\n  \"a\": [\n    1,\n    2.50,\n    -3e+7\n  ],\n  \"b\": {},\n  \"c\": [],\n  \"d\": \"x: {\\\"y\\\", [ ]} \\\\\",\n  \"é\": null\n}"
+    assert recast_to(.Indented, tight) == wide && recast_to(.Compact, wide) == tight
+    assert recast_to(.Indented, wide) == "-" && recast_to(.Compact, tight) == "-"
+    assert recast_to(.Compact, " [ { } , [ ] ] ") == "[{},[]]"
+    for bad in ["{\"a\":}", "[1,2", "{} {}", "12", "\"text\"", "[1,]", "", "{", "[\"a", "{\"a\\"] { assert recast_to(.Indented, bad) == "-" && recast_to(.Compact, bad) == "-" }
+}
+
+test "for the web, and back" {
+    assert recast_to(.UrlEncoded, "a b&ü") == "a%20b%26%C3%BC" && recast_to(.UrlDecoded, "a%20b%26%C3%BC") == "a b&ü"
+    // A link would stop being one.
+    assert recast_to(.UrlEncoded, "https://a.b/c?d=e f") != "-" && recast_to(.UrlEncoded, "https://a.b/c?d=e") == "-"
+    for bad in ["100%", "%zz", "%ff", "%e2%82", "50%25", "none"] { assert recast_to(.UrlDecoded, bad) == if bad == "50%25" { "50%" } else { "-" } }
+    assert recast_to(.Base64, "Hé, you") == "SMOpLCB5b3U=" && recast_to(.FromBase64, "SMOpLCB5b3U=") == "Hé, you" && recast_to(.FromBase64, "SMOpLCB5b3U") == "Hé, you"
+    assert recast_to(.FromBase64, "8J-ZgvCfmYI") == "🙂🙂"
+    // A word, bytes that are no text, and control characters
+    for bad in ["clipboard", "test", "/////////w==", "AAAAAAAAAAA=", "not base64!", ""] { assert recast_to(.FromBase64, bad) == "-" }
+}
+
+test "colours" {
+    for (hex, rgb, hsl) in [("#c8152f", "rgb(200, 21, 47)", "hsl(351, 81%, 43%)"), ("#ffffff", "rgb(255, 255, 255)", "hsl(0, 0%, 100%)"), ("#000000", "rgb(0, 0, 0)", "hsl(0, 0%, 0%)"), ("#00ff80", "rgb(0, 255, 128)", "hsl(150, 100%, 50%)")] {
+        assert recast_to(.Rgb, hex) == rgb && recast_to(.Hsl, hex) == hsl
+        assert recast_to(.Hex, rgb) == hex && recast_to(.Hex, hex) == "-"
+    }
+    assert recast_to(.Hex, "hsl(0, 100%, 50%)") == "#ff0000" && recast_to(.Hex, "HSL(240deg 100% 50%)") == "#0000ff" && recast_to(.Hex, "hsl(0 0% 50%)") == "#808080"
+    for bad in ["rgb(1, 2)", "rgb(1, 2, 256)", "rgb(a, b, c)", "rgb(1, 2, 3", "rgba(1, 2, 3, 0.5)", "hsl(361, 1%, 1%)", "rgb(nan, 1, 1)", "rgb(-1, 1, 1)"] { assert recast_to(.Hex, bad) == "-" }
+    // Whole degrees and percents are coarser than a colour, but not by much.
+    for c in 0..64u32 {
+        let color = c * 262143u32
+        let back = color_in(hsl_text(color)) ?? 0u32
+        for shift in [16u32, 8u32, 0u32] {
+            let a = ((color >> shift) & 255u32).to_i32()
+            let b = ((back >> shift) & 255u32).to_i32()
+            assert a - b <= 4i32 && b - a <= 4i32
+        }
+    }
+}
+
+test "the menu offers what makes a difference, and fits" {
+    assert [r.label() for r in recasts("#c8152f")] == ["RGB", "HSL"]
+    assert [r.label() for r in recasts("42")] == ["Base64"]
+    assert [r.label() for r in recasts("  Two Words ")].contains("Without Outer Spaces")
+    let all = recasts(" {\"b\": \"%20 Two Words\",\n \"b\": 1}\n{\n{\n")
+    assert all.len() <= MOST_RECASTS
+    for text in ["", " ", "\n", "%", "=", "{", "[", "\"", "\\", "é", "🙂", "a\u{301}", "'", "’"] {
+        for r in recasts(text) { assert r.of(text) is .Some(_) }
+    }
+}
+
+test "a copy is pasted or copied as something else from its menu" {
+    let s = fixture()
+    clipboard_push(mut s.clipboard, Clip { text: "max window size", at: s.now })
+    update(mut s, .SetMode(.Clipboard))
+    for paste in [true, false] {
+        s.can_paste = paste
+        update(mut s, .OpenActions)
+        let .Some(at) = s.menu.items.find_index(|m| m.act is .AskRecast) else { assert false; return }
+        assert s.menu.items[at].label == if paste { "Paste As…" } else { "Copy As…" }
+        update(mut s, .Pick(at))
+        assert s.menu.open && s.menu.title == if paste { "Paste As" } else { "Copy As" }
+        let .Some(snake) = s.menu.items.find_index(|m| m.label == "snake_case") else { assert false; return }
+        update(mut s, .Pick(snake))
+        assert !s.menu.open && s.action == if paste { Action.Paste("max_window_size") } else { Action.Copy("max_window_size") }
+        s.action = .None
+    }
+    // The copy itself stays as it was.
+    assert s.clipboard[0].text == "max window size"
+}
+
+test "a snippet with something to fill in is not offered as something else" {
+    let s = fixture()
+    s.snippets = [SnippetEntry { name: "Plain", body: "two words", preview: "two words" }, SnippetEntry { name: "Dated", body: "on {date}", preview: "on {date}", fills: "the date" }]
+    update(mut s, .SetMode(.Snippets))
+    for (name, offered) in [("Plain", true), ("Dated", false)] {
+        s.sel = s.results.find_index(|r| r.title == name) ?? 99u64
+        update(mut s, .OpenActions)
+        assert s.menu.items.any(|m| m.act is .AskRecast) == offered
+        update(mut s, .CloseMenu)
+    }
+}

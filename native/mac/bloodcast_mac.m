@@ -1356,8 +1356,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
     return 1;
 }
 
-// The number of the shortcut pressed first, or 0.
-uint64_t bloodcast_pressed_key(void) { return g_pressed; }
+// The number of the shortcut pressed first, once, or 0.
+uint64_t bloodcast_pressed_key(void) {
+    uint64_t which = g_pressed;
+    g_pressed = 0;
+    return which;
+}
 
 // Gives the shortcuts back.
 void bloodcast_drop_keys(void) {

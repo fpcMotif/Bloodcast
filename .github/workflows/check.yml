@@ -56,7 +56,8 @@ jobs:
         # A pull request builds its base too, so once is enough.
         if: matrix.os == 'macos-26'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # What the merge that is checked out goes onto. The base in the event is not here once main has moved on.
+          BASE_SHA: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: ./scripts/report-size.sh >> "$GITHUB_STEP_SUMMARY"
       - name: Pack
         if: matrix.os == 'macos-26'

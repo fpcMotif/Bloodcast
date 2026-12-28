@@ -1,0 +1,138 @@
+/// Bookmarks of the browsers, from their own files.
+namespace bloodcast
+
+priv const CHROME_FILE: str = "{\"checksum\": \"0\", \"roots\": {\"bookmark_bar\": {\"children\": [{\"children\": [{\"name\": \"Style guide\", \"type\": \"url\", \"url\": \"https://design.example.org/guide\"}, {\"children\": [], \"name\": \"Empty\", \"type\": \"folder\"}], \"name\": \"Work\", \"type\": \"folder\"}, {\"name\": \"\", \"type\": \"url\", \"url\": \"https://www.trains.example.com/\"}, {\"name\": \"Run me\", \"type\": \"url\", \"url\": \"javascript:alert(1)\"}, {\"name\": \"Settings\", \"type\": \"url\", \"url\": \"chrome://settings\"}], \"name\": \"Bookmarks bar\", \"type\": \"folder\"}, \"other\": {\"children\": [{\"name\": \"Two\\nlines \\u00e9\", \"type\": \"url\", \"url\": \"https://a.example/1\"}, {\"name\": \"Same again\", \"type\": \"url\", \"url\": \"https://a.example/1\"}], \"name\": \"Other bookmarks\", \"type\": \"folder\"}, \"synced\": 3}, \"version\": 1}"
+/// What Firefox writes, packed by the real thing.
+priv const FIREFOX_FILE: str = "bW96THo0MADQBAAA43siZ3VpZCI6InJvb3RfAQDyKSIsInRpdGxlIjoiIiwiaW5kZXgiOjAsImRhdGVBZGRlZCI6MSwibGFzdE1vZGlmaWVkIjoyLCJpGACBdHlwZUNvZGUUAPEUdHlwZSI6InRleHQveC1tb3otcGxhY2UtY29udGFpbmVyIix7ADEiOiIZAPUEc1Jvb3QiLCJjaGlsZHJlbiI6W6MAQ21lbnWiAAijAF9tZW51ImoAGvECYm9va21hcmtzTWVudUZvbGSHAA9zAAEXYWgAX0JyZWFkaQAH8RciLCJ1cmkiOiJodHRwczovL3JlY2lwZXMuZXhhbXBsZS5uZXQvYkQAJX0s1AAXc2EAD1wAB6gtc2VwYXJhdG9yPAAXZjwAf0fDpHJ0ZW5DAAgIcgEP6wABF2JOAK9CZWFucyDwn4yxUQAHDfAAamdhcmRlbu8Ad2VhbnMifV21ABdjZwAxTGF0egEPJQIECWIAiTovL2xhdGVyYAAKWwBxdG9vbGJhciMCB2YAAxcAD8oABw+NAgEDNQAPHQIKAQ0CAygDsU1vc3QgdmlzaXRlFwAP9wIDBdIAAewC+gY6c29ydD04Jm1heFJlc3VsdHM9MTDTAHx1bmZpbGVk0wADFwAP0wAbAzUAFEL9AgPcAAeNAmFtb2JpbGVtAAlhAwEXAA9tABsCSwADYwAPcQIDF2WkAQ9dAAcFMwEEVwOZd3d3LnBob25lCgKAYS8ifV19XX0="
+
+priv fn unpacked_file() -> Vec<u8> {
+    let bytes = Vec.filled<u8>(FIREFOX_FILE.len(), 0u8)
+    let n = (try std.enc.base64_decode_into(FIREFOX_FILE, .Standard, mut bytes)).ok() ?? 0u64
+    bytes.truncate(n)
+    bytes
+}
+
+priv fn lines_of(all: Vec<Bookmark>) -> str { std.text.join(["${b.browser}|${b.place}|${b.name}|${b.link}" for b in all], "\n") }
+
+test "bookmarks of Chrome, with what lies in a folder itself first" {
+    let out: Vec<Bookmark> = []
+    assert add_bookmarks(mut out, CHROME_FILE, "Chrome")
+    assert lines_of(out) == "Chrome|Bookmarks bar|trains.example.com|https://www.trains.example.com/\nChrome|Bookmarks bar › Work|Style guide|https://design.example.org/guide\nChrome|Other bookmarks|Two lines é|https://a.example/1"
+    // A second browser adds only what is new.
+    let _ = add_bookmarks(mut out, CHROME_FILE.replace("https://a.example/1", "https://a.example/2"), "Brave")
+    assert out.len() == 4u64 && out[3].browser == "Brave" && out[3].link == "https://a.example/2"
+}
+
+test "bookmarks of Firefox, unpacked" {
+    let .Some(text) = moz_unpacked(unpacked_file()) else { assert false; return }
+    assert text.len() == 1232u64
+    let out: Vec<Bookmark> = []
+    assert add_bookmarks(mut out, text, "Firefox")
+    assert lines_of(out) == "Firefox|Bookmarks Menu|Bread|https://recipes.example.net/bread\nFirefox|Bookmarks Menu|Later|http://later.example.net/\nFirefox|Bookmarks Menu › Gärten|Beans 🌱|https://garden.example.net/beans\nFirefox|Mobile Bookmarks|phone.example.net/a|https://www.phone.example.net/a/"
+}
+
+test "a damaged file gives less, and never too much" {
+    let whole = unpacked_file()
+    for n in 0..whole.len() { assert moz_unpacked(whole[0u64..n]) is .None }
+    let state: u64 = 7
+    for _ in 0..3000u64 {
+        let bytes = whole.clone()
+        for _ in 0..2u64 {
+            state = (state * 1103515245u64 + 12345u64) % 2147483648u64
+            bytes[state / 256u64 % bytes.len()] = (state / 65536u64 % 256u64).to_u8()
+        }
+        if moz_unpacked(bytes) is .Some(text) {
+            let out: Vec<Bookmark> = []
+            let _ = add_bookmarks(mut out, text, "Firefox")
+            assert out.len() <= 8u64
+        }
+    }
+    // It says that it gets larger than any file with bookmarks.
+    let huge = whole.clone()
+    huge[11] = 255
+    assert moz_unpacked(huge) is .None
+    for n in 0..CHROME_FILE.len() {
+        if !CHROME_FILE.is_char_boundary(n) { continue }
+        let out: Vec<Bookmark> = []
+        assert !add_bookmarks(mut out, CHROME_FILE[0u64..n], "Chrome") || n == 0u64
+        assert out.len() <= 3u64
+    }
+    for text in ["", "[]", "{}", "null", "{\"roots\": []}", "{\"roots\": {\"a\": {\"children\": {}}}}", "\0\0\0"] {
+        let out: Vec<Bookmark> = []
+        let _ = add_bookmarks(mut out, text, "Chrome")
+        assert out.len() == 0u64
+    }
+}
+
+test "folders within folders without end" {
+    let text = ""
+    for _ in 0..500u64 { text.push("{\"name\": \"a\", \"children\": [") }
+    text.push("{\"name\": \"Deep\", \"url\": \"https://a.example\"}")
+    for _ in 0..500u64 { text.push("]}") }
+    let out: Vec<Bookmark> = []
+    let _ = add_bookmarks(mut out, "{\"roots\": {\"x\": $text}}", "Chrome")
+    assert out.len() == 0u64
+}
+
+test "the newest backup, whatever its number" {
+    assert newest_backup(["bookmarks-2026-12-26_900_zz.jsonlz4", "bookmarks-2026-12-27_12_aa.jsonlz4", "bookmarks-2026-12-27.json", "bookmarks-9.jsonlz4", "other"]) == "bookmarks-2026-12-27_12_aa.jsonlz4"
+    assert newest_backup([]) == ""
+}
+
+test "the site of a link" {
+    for (link, site) in [("https://www.example.com/a?b", "example.com"), ("http://example.com", "example.com"), ("https://example.com?x=/y", "example.com"), ("https://example.com#x", "example.com"), ("https://bank.example@evil.example/", "evil.example"), ("https://localhost:8080/a", "localhost:8080")] { assert host_of(link) == site }
+}
+
+test "browsers are read from where each keeps its files" {
+    provide { std.sys.MemFs } {
+        let home = "/home/tester"
+        for (dir, name, text) in [
+            (".config/google-chrome/Default", "Bookmarks", CHROME_FILE)
+            (".config/google-chrome/Profile 1", "Bookmarks", CHROME_FILE.replace("a.example/1", "a.example/p1"))
+            (".config/google-chrome/System Profile", "Bookmarks", CHROME_FILE.replace("a.example/1", "a.example/no"))
+            (".config/opera", "Bookmarks", CHROME_FILE.replace("a.example/1", "a.example/opera"))
+        ] {
+            std.sys.Fs.make_dir_all("$home/$dir")?
+            std.sys.write_text("$home/$dir/$name", text)?
+        }
+        let backups = "$home/.config/mozilla/firefox/ab12.default/bookmarkbackups"
+        std.sys.Fs.make_dir_all(backups)?
+        std.sys.Fs.write("$backups/bookmarks-2026-12-27_4_x.jsonlz4", unpacked_file())?
+        std.sys.write_text("$backups/bookmarks-2026-12-20_4_x.jsonlz4", "old")?
+        let all = read_bookmarks(.Linux, home)
+        assert std.text.join([b.browser.clone() for b in all], " ") == "Chrome Chrome Chrome Chrome Opera Firefox Firefox Firefox Firefox"
+        assert all[3].link == "https://a.example/p1" && all[4].link == "https://a.example/opera"
+        assert read_bookmarks(.Linux, "$home/nobody").len() == 0u64 && read_bookmarks(.Linux, "").len() == 0u64
+    }
+}
+
+test "the view lists them by folder, finds them by name, site and folder, and forgets them" {
+    let s = fixture()
+    update(mut s, .SetMode(.Bookmarks))
+    assert bookmarks_pending(s) && s.results.len() == 0u64
+    take_bookmarks(mut s, made_up_bookmarks())
+    assert titles(s) == "Weather|Train times|Style guide|Release checklist|Bread for beginners|Night sky this month"
+    assert s.results[0].section == "Chrome › Bookmarks bar" && s.results[2].section == "Chrome › Bookmarks bar › Work" && s.results[4].section == "Firefox › Bookmarks Menu"
+    assert s.results[0].note == "weather.example.com" && s.results[0].action == Action.Open("https://weather.example.com/week")
+    for (typed, title) in [("train", "Train times"), ("stars", "Night sky this month"), ("work guide", "Style guide")] {
+        update(mut s, .SetQuery(typed.clone()))
+        assert s.results.len() > 0u64 && s.results[0].title == title && s.results[0].section == "Results"
+    }
+    update(mut s, .SetQuery("bread"))
+    update(mut s, .OpenActions)
+    assert std.text.join([m.label.clone() for m in s.menu.items], "|") == "Open|Copy Link|Save as Link…"
+    update(mut s, .CloseMenu)
+    // With one browser its name says nothing.
+    take_bookmarks(mut s, [b.clone() for b in made_up_bookmarks() if b.browser == "Chrome"])
+    update(mut s, .SetQuery(""))
+    assert s.results[0].section == "Bookmarks bar"
+    reset_after_hide(mut s)
+    assert s.bookmarks.all.len() == 0u64 && !s.bookmarks.read
+}
+
+test "no bookmarks at all" {
+    let s = fixture()
+    update(mut s, .SetMode(.Bookmarks))
+    take_bookmarks(mut s, [])
+    assert !bookmarks_pending(s) && s.results.len() == 0u64
+}

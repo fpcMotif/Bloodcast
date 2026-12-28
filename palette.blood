@@ -73,6 +73,7 @@ pub enum Mode {
     Emoji
     Windows
     Menus
+    Bookmarks
 }
 
 /// The views in the order of Tab. The others are found by name: going past them must not make macOS ask for
@@ -95,6 +96,7 @@ pub fn Mode.title(m: Mode) -> str {
         .Emoji => "Emoji & Symbols"
         .Windows => "Open Windows"
         .Menus => "Menu Items"
+        .Bookmarks => "Bookmarks"
     }
 }
 
@@ -108,6 +110,7 @@ pub fn Mode.symbol(m: Mode) -> str {
         .Emoji => "smile"
         .Windows => "windows"
         .Menus => "command"
+        .Bookmarks => "bookmark"
     }
 }
 
@@ -122,6 +125,7 @@ pub fn Mode.hint(m: Mode) -> str {
         .Emoji => "Find an emoji or symbol…"
         .Windows => "Go to a window…"
         .Menus => "Find a menu item…"
+        .Bookmarks => "Find a bookmark…"
     }
 }
 
@@ -132,14 +136,14 @@ pub fn Mode.next(m: Mode) -> Mode {
         .Files => .Screenshots
         .Screenshots => .Snippets
         .Snippets => .Emoji
-        .Emoji | .Windows | .Menus => .All
+        .Emoji | .Windows | .Menus | .Bookmarks => .All
     }
 }
 
 pub fn Mode.prev(m: Mode) -> Mode {
     match m {
         .All => .Emoji
-        .Clipboard | .Windows | .Menus => .All
+        .Clipboard | .Windows | .Menus | .Bookmarks => .All
         .Files => .Clipboard
         .Screenshots => .Files
         .Snippets => .Screenshots
@@ -166,6 +170,9 @@ pub enum MenuAct {
     /// Ask for the skin tone of emoji, and use the one with this number.
     AskTone
     Tone(u64)
+    /// Ask what to turn a text into, and use what it becomes.
+    AskRecast
+    Recast(Recast)
 }
 
 pub struct MenuItem {
@@ -221,6 +228,7 @@ pub struct State {
     /// Empty until its view opens.
     pub emoji: EmojiBook = EmojiBook {}
     pub app_menus: AppMenus = AppMenus {}
+    pub bookmarks: Bookmarks = Bookmarks {}
     pub sel: u64 = 0
     /// How far the list is scrolled, in points.
     pub scroll: f32 = 0.0
@@ -772,7 +780,7 @@ priv fn second_action(s: State, item: ResultItem) -> Action {
     let copy = copying(main)
     if !(copy is .None) { return copy }
     if item.kind is .App { return .Reveal(item.payload.clone()) }
-    if !(item.kind is .Command | .Fallback) { return .None }
+    if !(item.kind is .Command | .Fallback | .Bookmark) { return .None }
     match main {
         .Open(what) => .Copy(what.clone())
         .RunShell(sh) => .Copy(sh.command.clone())
@@ -812,7 +820,7 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
         first.push(MenuItem { label: s.os.show_label(), act: .Run(.Reveal(item.payload.clone())), hint: "⌘↩" })
         first.push(MenuItem { label: "Copy Path", act: .Run(.Copy(item.payload.clone())) })
     }
-    if item.kind is .Command | .Fallback {
+    if item.kind is .Command | .Fallback | .Bookmark {
         match main {
             .Open(what) => first.push(MenuItem { label: if what.starts_with("/") { "Copy Path" } else { "Copy Link" }, act: .Run(.Copy(what.clone())), hint: "⌘↩" })
             .RunShell(sh) => first.push(MenuItem { label: "Copy Command", act: .Run(.Copy(sh.command.clone())), hint: "⌘↩" })
@@ -820,7 +828,9 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
             _ => {}
         }
     }
+    if item.kind is .Bookmark { if main is .Open(link) { first.push(MenuItem { label: "Save as Link…", act: .Run(ask_link(link)) }) } }
     if item.kind is .MenuItem { first.push(MenuItem { label: "Copy Name", act: .Run(.Copy("${item.note} › ${item.title}")) }) }
+    if can_recast(recast_text(s, item)) { first.push(MenuItem { label: if s.can_paste { "Paste As…" } else { "Copy As…" }, act: .AskRecast }) }
     if clip && s.clipboard[item.source].image.id == 0u64 { first.push(MenuItem { label: "Save as Snippet…", act: .Run(ask_name(s.clipboard[item.source].text)) }) }
     if clip && is_link(s.clipboard[item.source].text) {
         first.push(MenuItem { label: "Save as Link…", act: .Run(ask_link(s.clipboard[item.source].text.trim())) })
@@ -882,6 +892,7 @@ pub fn primary_label(s: State, item: ResultItem) -> str {
         .Snippet => if s.snippets.get_view(item.source) is .Some(n) { if n.asks { "Fill In…" } else { paste_label(s) } } else { "" }
         .System => "Run"
         .Window => "Go to Window"
+        .Bookmark => "Open"
         .Fallback => "Search"
         .MenuItem => "Choose"
         .Command => match item.action {
@@ -956,7 +967,7 @@ priv fn same_item(a: ResultItem, b: ResultItem) -> bool {
         // Titles are cut short, so two copies can have the same one.
         .Clipboard => a.source == b.source
         .File => a.payload == b.payload
-        .MenuItem => a.action == b.action
+        .MenuItem | .Bookmark => a.action == b.action
         _ => a.title == b.title && a.payload == b.payload
     }
 }
@@ -1096,6 +1107,13 @@ priv fn pick(mut s: State, index: u64) {
         .Tone(n) => {
             set_tone(mut s, n)
             if item is .Some(it) { let _ = follow(mut s, it) }
+        }
+        .AskRecast => if item is .Some(it) {
+            s.menu = recast_menu(s, it)
+            place_menu(mut s, from)
+        }
+        .Recast(r) => if item is .Some(it) {
+            if r.of(recast_text(s, it)) is .Some(text) { run_item(mut s, "", if s.can_paste { .Paste(text) } else { .Copy(text) }) }
         }
         .AskClear => {
             s.menu = Menu {
@@ -1405,6 +1423,7 @@ pub fn reset_after_hide(mut s: State) {
     s.showing = Showing {}
     s.only = ""
     s.emoji = EmojiBook {}
+    s.bookmarks = Bookmarks {}
     s.look = Look { unread: s.look.unread, slow: s.look.slow, peeked: s.look.peeked.clone() }
     s.action = .None
     s.toggle = false

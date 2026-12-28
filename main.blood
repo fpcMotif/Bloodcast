@@ -512,6 +512,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         if state.want_quit { break }
         poll_files(mut state, p.visible)
         poll_windows(mut state, p.visible)
+        poll_bookmarks(mut state, p.visible)
         poll_app_menus(mut state, p.visible)
         if p.visible { follow_file(mut state) }
         if !state.sandbox && !styled && state.results.any(|r| r.kind is .Calculator) {

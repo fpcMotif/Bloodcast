@@ -19,6 +19,8 @@
 | `clips.blood` | Clipboard history |
 | `placeholders.blood` | What `{date}` and the like stand for, and filling them in |
 | `asking.blood` | The questions that a snippet, link or command asks before it is used |
+| `bookmarks.blood` | Reading the bookmark files of web browsers, Firefox's packed ones too |
+| `recast.blood` | Paste As: other letters, lines, JSON, encodings and colours |
 | `printed.blood` | What a command prints, line by line |
 | `look.blood` | Files and screenshots: what is asked for, what came back, the grid |
 | `emoji.blood`, `emoji_data.blood` | Emoji and symbols: the grid, the search, skin tones, and the list that `scripts/fetch-emoji.py` writes |
@@ -64,11 +66,10 @@ by their numbers.
 
 ## Releasing
 
-Raise `version` in `package.blood`, add that version to `CHANGELOG.md`, and push a tag such as `v0.1.1`.
-`.github/workflows/release.yml` then tests and builds it, records which commit the zip came from, and drafts
-a release with the changelog section as its text. Nothing is public until you publish the draft.
-After that, put the new `version` and the zip's `sha256` in `Casks/bloodcast.rb` in
-[homebrew-tap](https://github.com/ChloeVPin/homebrew-tap), or Homebrew keeps installing the old version.
+Raise `version` in `package.blood`, add that version to `CHANGELOG.md`, and start
+`.github/workflows/release.yml` on `main`. It tests, builds and runs the app, records which commit the zip
+came from, and drafts a release. Nothing is public until you publish the draft. The
+[Homebrew tap](https://github.com/ChloeVPin/homebrew-tap) follows within about an hour.
 
 Now and then, run `scripts/make-zones.py` on a system with current time zone data: countries change their rules.
 

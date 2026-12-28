@@ -334,8 +334,10 @@ pub fn parse_prefs(text: str, mut problems: Vec<str>) -> Prefs {
     let all: Vec<Switch> = [.Clipboard, .Commands, .Snippets, .Panes, .System, .Paste, .MenuBar, .Updates, .Currency, .Images, .Files, .ReadScreenshots]
     for w in all {
         let v = setting(text, w.name())
-        if v.len() == 0u64 || eq_ci(v, "on") || eq_ci(v, "yes") || eq_ci(v, "true") { continue }
-        if eq_ci(v, "off") || eq_ci(v, "no") || eq_ci(v, "false") {
+        if v.len() == 0u64 { continue }
+        if eq_ci(v, "on") || eq_ci(v, "yes") || eq_ci(v, "true") {
+            p.set(w, true)
+        } else if eq_ci(v, "off") || eq_ci(v, "no") || eq_ci(v, "false") {
             p.set(w, false)
         } else {
             problems.push("settings.txt: ${w.name()} should be on or off")

@@ -17,6 +17,7 @@ pub enum Kind {
     Emoji
     Window
     MenuItem
+    Bookmark
 }
 
 /// The section of what `settings_panes` lists.
@@ -258,6 +259,7 @@ priv fn view_named(kind: str) -> Option<Mode> {
         "emoji" => .Some(.Emoji)
         "windows" => .Some(.Windows)
         "menus" => .Some(.Menus)
+        "bookmarks" => .Some(.Bookmarks)
         _ => .None
     }
 }
@@ -507,6 +509,7 @@ pub fn rebuild(mut s: State) {
         .Clipboard => add_clipboard(mut out, s, f),
         .Files | .Screenshots => add_files(mut out, s, f.q),
         .Windows => add_windows(mut out, s, f),
+        .Bookmarks => add_bookmark_rows(mut out, s, f),
         .Snippets => {
             add_snippets(mut out, s, f)
             if !empty { for r in mut out { r.section = "Results" } }

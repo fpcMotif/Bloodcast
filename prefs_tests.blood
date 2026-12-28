@@ -132,3 +132,13 @@ test "changing a setting keeps the line ends and the mark that an editor made" {
         assert p.hotkey == "f5" && !p.clipboard && bad.len() == 0u64
     }
 }
+
+test "every switch is read back the way it was set" {
+    let all: Vec<Switch> = [.Clipboard, .Commands, .Snippets, .Panes, .System, .Paste, .MenuBar, .Updates, .Currency, .Images, .Files, .ReadScreenshots]
+    for w in all {
+        for (word, on) in [("on", true), ("Yes", true), ("off", false), ("FALSE", false)] {
+            let bad: Vec<str> = []
+            assert parse_prefs("${w.name()} = $word\n", mut bad).is_on(w) == on && bad.len() == 0u64
+        }
+    }
+}

@@ -1,0 +1,377 @@
+/// Turning a text into another one before it is used: its letters, its lines, or how it is written on the web and in
+/// programs.
+namespace bloodcast
+
+@derive(Copy, Eq)
+pub enum Recast {
+    Upper
+    Lower
+    Title
+    Sentence
+    Camel
+    Snake
+    Kebab
+    Trimmed
+    OneLine
+    Sorted
+    Unique
+    Indented
+    Compact
+    UrlEncoded
+    UrlDecoded
+    Base64
+    FromBase64
+    Rgb
+    Hsl
+    Hex
+}
+
+/// In the order of the menu.
+priv const RECASTS: [Recast; 20] = [Recast.Hex, Recast.Rgb, Recast.Hsl, Recast.Indented, Recast.Compact, Recast.Upper, Recast.Lower, Recast.Title, Recast.Sentence, Recast.Camel, Recast.Snake, Recast.Kebab, Recast.Trimmed, Recast.OneLine, Recast.Sorted, Recast.Unique, Recast.UrlEncoded, Recast.UrlDecoded, Recast.Base64, Recast.FromBase64]
+
+/// What fits into the menu. The last ones are the first to go.
+priv const MOST_RECASTS: u64 = 13
+/// The name of a variable or a file is not longer than this.
+priv const MAX_NAMED: u64 = 80
+
+/// What it is called in the menu, written the way it writes.
+pub fn Recast.label(r: Recast) -> str {
+    match r {
+        .Upper => "UPPERCASE"
+        .Lower => "lowercase"
+        .Title => "Title Case"
+        .Sentence => "Sentence case"
+        .Camel => "camelCase"
+        .Snake => "snake_case"
+        .Kebab => "kebab-case"
+        .Trimmed => "Without Outer Spaces"
+        .OneLine => "On One Line"
+        .Sorted => "Sorted Lines"
+        .Unique => "Without Repeated Lines"
+        .Indented => "Indented JSON"
+        .Compact => "Compact JSON"
+        .UrlEncoded => "URL-Encoded"
+        .UrlDecoded => "URL-Decoded"
+        .Base64 => "Base64"
+        .FromBase64 => "Decoded Base64"
+        .Rgb => "RGB"
+        .Hsl => "HSL"
+        .Hex => "Hex"
+    }
+}
+
+/// `text` turned into that, or nothing when it can't be or would stay the same.
+pub fn Recast.of(r: Recast, text: str) -> Option<str> {
+    let out: Option<str> = match r {
+        .Upper => .Some(std.text.upper(text))
+        .Lower => .Some(std.text.lower(text))
+        .Title => .Some(with_capitals(text, true))
+        .Sentence => .Some(with_capitals(text, false))
+        .Camel => as_name(text, "", true)
+        .Snake => as_name(text, "_", false)
+        .Kebab => as_name(text, "-", false)
+        .Trimmed => .Some(text.trim())
+        .OneLine => if text.trim().contains("\n") { .Some(std.text.join(filled_lines(text), " ")) } else { .None }
+        .Sorted => sorted_lines(text)
+        .Unique => unique_lines(text)
+        .Indented => json_laid_out(text, true)
+        .Compact => json_laid_out(text, false)
+        .UrlEncoded => if is_link(text) { .None } else { .Some(url_encode(text)) }
+        .UrlDecoded => if text.contains("%") { percent_decoded(text) } else { .None }
+        .Base64 => .Some(std.enc.base64_str(text, .Standard))
+        .FromBase64 => from_base64(text)
+        .Rgb => if color_in(text) is .Some(c) { .Some("rgb(${c >> 16u32}, ${(c >> 8u32) & 255u32}, ${c & 255u32})") } else { .None }
+        .Hsl => if color_in(text) is .Some(c) { .Some(hsl_text(c)) } else { .None }
+        .Hex => if color_in(text) is .Some(c) { .Some(hex_text(c)) } else { .None }
+    }
+    let .Some(t) = move out else { return .None }
+    if t == text || t.trim().len() == 0u64 { .None } else { .Some(t) }
+}
+
+/// What `text` can be turned into. For a colour that is only how to write it.
+pub fn recasts(text: str) -> Vec<Recast> {
+    let color = color_in(text) is .Some(_)
+    let out: Vec<Recast> = []
+    for r in RECASTS {
+        if out.len() == MOST_RECASTS || (color && !(r is .Hex | .Rgb | .Hsl)) { break }
+        if r.of(text) is .Some(_) { out.push(r) }
+    }
+    out
+}
+
+/// Whether there is anything to turn `text` into. It stops at the first.
+pub fn can_recast(text: str) -> bool { RECASTS.any(|r| r.of(text) is .Some(_)) }
+
+/// The menu that asks for one of them.
+pub fn recast_menu(s: State, item: ResultItem) -> Menu {
+    let items: Vec<MenuItem> = []
+    for r in recasts(recast_text(s, item)) { items.push(MenuItem { label: r.label(), act: .Recast(r) }) }
+    Menu { open: true, title: if s.can_paste { "Paste As" } else { "Copy As" }, items, keys: "", about: .Some(item.clone()) }
+}
+
+/// The text of a copy or a snippet that can be turned into another one, or `""`.
+pub fn recast_text(s: State, item: ResultItem) -> str {
+    if item.kind is .Clipboard { if s.clipboard.get_view(item.source) is .Some(c) { if c.image.id == 0u64 { return c.text.clone() } } }
+    if item.kind is .Snippet { if s.snippets.get_view(item.source) is .Some(n) { if n.fills.len() == 0u64 && !n.body.contains("\\{") { return n.body.clone() } } }
+    ""
+}
+
+/// The first letter of each word, or only of each sentence, as a capital. A word that has capitals beyond its first
+/// letter, such as `NASA` or `iPhone`, is somebody's choice and stays.
+priv fn with_capitals(text: str, each: bool) -> str {
+    let shouted = std.text.upper(text) == text
+    let out = ""
+    let word = ""
+    let fresh = true
+    for c in "$text\n".chars() {
+        if std.text.is_alphanumeric(c) || ((c == '\'' || c == '’') && word.len() > 0u64) {
+            std.text.push_char(mut word, c)
+            continue
+        }
+        if word.len() > 0u64 {
+            out.push(capitalized(word, each || fresh, shouted))
+            word = ""
+            fresh = false
+        }
+        std.text.push_char(mut out, c)
+        if c == '.' || c == '!' || c == '?' || c == '\n' { fresh = true }
+    }
+    out[0u64..out.len() - 1u64].clone()
+}
+
+priv fn capitalized(word: str, up: bool, shouted: bool) -> str {
+    let low = std.text.lower(word)
+    let first: u64 = 1
+    while first < word.len() && !word.is_char_boundary(first) { first += 1 }
+    if !shouted && word[first..] != std.text.lower(word[first..].clone()) { return word.clone() }
+    if !up { return low }
+    let end: u64 = 1
+    while end < low.len() && !low.is_char_boundary(end) { end += 1 }
+    let out = std.text.upper(low[0u64..end].clone())
+    out.push(low[end..])
+    out
+}
+
+/// The words of a short text, also of one that is written as a name already, such as `readHTTPHeader` or `max_size`.
+priv fn name_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    let all: Vec<std.text.Char> = []
+    for c in text.chars() { all.push(c) }
+    for i in 0..all.len() {
+        let c = all[i]
+        if !std.text.is_alphanumeric(c) {
+            // An apostrophe joins: "don't" is one word.
+            if word.len() > 0u64 && !(c == '\'' || c == '’') {
+                out.push(word)
+                word = ""
+            }
+            continue
+        }
+        if i > 0u64 && word.len() > 0u64 && is_capital(c) {
+            let before = all[i - 1u64]
+            let after = i + 1u64 < all.len() && std.text.is_alphabetic(all[i + 1u64]) && !is_capital(all[i + 1u64])
+            if !is_capital(before) || after {
+                out.push(word)
+                word = ""
+            }
+        }
+        std.text.push_char(mut word, c)
+    }
+    if word.len() > 0u64 { out.push(word) }
+    out
+}
+
+priv fn is_capital(c: std.text.Char) -> bool { std.text.lower_char(c) != c }
+
+/// `text` as a name in a program, with `join` between its words.
+priv fn as_name(text: str, join: str, humps: bool) -> Option<str> {
+    let t = text.trim()
+    if t.len() > MAX_NAMED || t.contains("\n") { return .None }
+    let words = name_words(t)
+    if words.len() < 2u64 { return .None }
+    let out = ""
+    for i in 0..words.len() {
+        if i > 0u64 { out.push(join) }
+        out.push(if humps && i > 0u64 { capitalized(words[i], true, true) } else { std.text.lower(words[i]) })
+    }
+    .Some(out)
+}
+
+/// Its lines without the empty ones and the spaces around them.
+priv fn filled_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.lines() {
+        let t = line.trim()
+        if t.len() > 0u64 { out.push(t) }
+    }
+    out
+}
+
+/// `lines` as a text that ends like `text`.
+priv fn with_end(lines: Vec<str>, text: str) -> str {
+    let out = std.text.join(lines, "\n")
+    if text.ends_with("\n") { out.push("\n") }
+    out
+}
+
+priv fn sorted_lines(text: str) -> Option<str> {
+    let lines = text.lines()
+    if lines.len() < 2u64 { return .None }
+    lines.sort_by { a, b => by_name(a, b) }
+    .Some(with_end(lines, text))
+}
+
+priv fn unique_lines(text: str) -> Option<str> {
+    let lines = text.lines()
+    if lines.len() < 2u64 { return .None }
+    let seen: Map<str, bool> = Map.new()
+    let out: Vec<str> = []
+    for line in lines {
+        // An empty line keeps apart what stands around it.
+        if line.trim().len() > 0u64 {
+            if seen.lookup_str(line) is .Some(_) { continue }
+            seen.insert(line.clone(), true)
+        }
+        out.push(line.clone())
+    }
+    if out.len() == lines.len() { .None } else { .Some(with_end(out, text)) }
+}
+
+/// Whether `text` is one JSON object or list.
+priv fn is_json(text: str) -> bool {
+    let t = text.trim()
+    if !(t.starts_with("{") || t.starts_with("[")) { return false }
+    try {
+        let docs = std.json.Cursor.new(t)
+        let one = docs.next_doc()? is .Some(_)
+        one && docs.next_doc()? is .None
+    } catch { std.json.Bad { .. } => false }
+}
+
+/// The same JSON with a line for each value, or without any space between them. Only the spaces change: numbers and
+/// texts stay as they were written.
+priv fn json_laid_out(text: str, open: bool) -> Option<str> {
+    if !is_json(text) { return .None }
+    let t = text.trim()
+    let out = ""
+    let depth: u64 = 0
+    let i: u64 = 0
+    // Where a run of what is copied as it is began
+    while i < t.len() {
+        let b = t.byte(i)
+        if b == 34u8 {
+            let end = i + 1u64
+            while end < t.len() && t.byte(end) != 34u8 { end += if t.byte(end) == 92u8 { 2u64 } else { 1u64 } }
+            out.push(t[i..end + 1u64])
+            i = end + 1u64
+            continue
+        }
+        i += 1
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { continue }
+        let closes = b == 125u8 || b == 93u8
+        if closes {
+            depth -= 1
+            if open { new_line(mut out, depth) }
+        }
+        std.text.push_byte(mut out, b & 127u8)
+        if b == 123u8 || b == 91u8 {
+            let next = i
+            while next < t.len() && t.byte(next) <= 32u8 { next += 1 }
+            // Nothing in it: `{}` stays together.
+            if next < t.len() && (t.byte(next) == 125u8 || t.byte(next) == 93u8) {
+                std.text.push_byte(mut out, t.byte(next) & 127u8)
+                i = next + 1u64
+                continue
+            }
+            depth += 1
+            if open { new_line(mut out, depth) }
+        } else if b == 44u8 && open {
+            new_line(mut out, depth)
+        } else if b == 58u8 && open {
+            out.push(" ")
+        }
+    }
+    .Some(out)
+}
+
+priv fn new_line(mut out: str, depth: u64) {
+    out.push("\n")
+    for _ in 0..depth { out.push("  ") }
+}
+
+/// What the Base64 in `text` stands for, if that is a text. Short words look like Base64 by chance.
+priv fn from_base64(text: str) -> Option<str> {
+    let t = text.trim()
+    if t.len() < 8u64 { return .None }
+    let web = t.contains("-") || t.contains("_")
+    let bare = without_end(t, "=")
+    let bytes = Vec.filled<u8>(t.len(), 0u8)
+    let n = (try std.enc.base64_decode_into(bare, if web { std.enc.Base64.UrlNoPad } else { std.enc.Base64.StandardNoPad }, mut bytes)).ok() ?? 0u64
+    if n == 0u64 { return .None }
+    let .Some(out) = (try std.text.from_utf8_slice(bytes[0u64..n])).ok() else { return .None }
+    for c in out.chars() { if c < 32u32 && !(c == 9u32 || c == 10u32 || c == 13u32) { return .None } }
+    .Some(out)
+}
+
+/// The colour that `text` is, as `0xRRGGBB`: `#c8152f`, `rgb(200, 21, 47)` or `hsl(351, 81%, 43%)`.
+pub fn color_in(text: str) -> Option<u32> {
+    if hex_color(text) is .Some(c) { return .Some(c) }
+    let t = std.text.lower(text.trim())
+    let hsl = t.starts_with("hsl(")
+    if t.len() > 40u64 || !(hsl || t.starts_with("rgb(")) || !t.ends_with(")") { return .None }
+    let parts: Vec<f64> = []
+    let inside = t[4u64..t.len() - 1u64].clone().replace(",", " ")
+    for word in inside.split(" ") {
+        if word.len() == 0u64 { continue }
+        let n = without_end(without_end(word, "%"), "deg")
+        let .Some(v) = (try std.num.parse_f64(n)).ok() else { return .None }
+        if !std.f64.is_finite(v) || v < 0.0 { return .None }
+        parts.push(v)
+    }
+    if parts.len() != 3u64 { return .None }
+    if !hsl {
+        if parts.any(|v| v > 255.0) { return .None }
+        return .Some(parts[0].to_u32() * 65536u32 + parts[1].to_u32() * 256u32 + parts[2].to_u32())
+    }
+    if parts[0] > 360.0 || parts[1] > 100.0 || parts[2] > 100.0 { return .None }
+    let light = parts[2] / 100.0
+    let reach = parts[1] / 100.0 * (if light < 0.5 { light } else { 1.0 - light })
+    let out: u32 = 0
+    for n in [0.0f64, 8.0, 4.0] {
+        let k = n + parts[0] / 30.0
+        while k >= 12.0 { k -= 12.0 }
+        let slope = std.f64.max(-1.0, std.f64.min(std.f64.min(k - 3.0, 9.0 - k), 1.0))
+        out = out * 256u32 + ((light - reach * slope) * 255.0 + 0.5).to_u32()
+    }
+    .Some(out)
+}
+
+/// `text` without any `end` at its end.
+priv fn without_end(text: str, end: str) -> str {
+    let n = text.len()
+    while n >= end.len() && text[0u64..n].ends_with(end) { n -= end.len() }
+    text[0u64..n].clone()
+}
+
+priv fn hex_text(c: u32) -> str {
+    let hex = "0123456789abcdef"
+    let out = "#"
+    for i in 0..6 { std.text.push_byte(mut out, hex.byte(((c >> (20u32 - 4u32 * i.to_u32())) & 15u32).to_u64()) & 127u8) }
+    out
+}
+
+priv fn hsl_text(c: u32) -> str {
+    let r = (c >> 16u32).to_f64() / 255.0
+    let g = ((c >> 8u32) & 255u32).to_f64() / 255.0
+    let b = (c & 255u32).to_f64() / 255.0
+    let most = std.f64.max(r, std.f64.max(g, b))
+    let least = std.f64.min(r, std.f64.min(g, b))
+    let span = most - least
+    let light = (most + least) / 2.0
+    let hue = if span == 0.0 { 0.0 } else if most == r { (g - b) / span } else if most == g { 2.0 + (b - r) / span } else { 4.0 + (r - g) / span }
+    if hue < 0.0 { hue += 6.0 }
+    let full = if span == 0.0 { 0.0 } else { span / (1.0 - std.f64.abs(2.0 * light - 1.0)) }
+    let turn = (hue * 60.0 + 0.5).to_u64()
+    "hsl(${if turn == 360u64 { 0u64 } else { turn }}, ${(full * 100.0 + 0.5).to_u64()}%, ${(light * 100.0 + 0.5).to_u64()}%)"
+}

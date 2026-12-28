@@ -1,23 +1,37 @@
-# A tag such as v0.1.1 builds that version, records on GitHub which commit it came from, and drafts a
-# release. Nothing is public until a person publishes the draft.
+# Started by hand on main. Builds the version that package.blood names, runs it on four kinds of Mac, records
+# on GitHub which commit it came from, and drafts a release. Nothing is public until a person publishes the
+# draft, which also makes the tag. After that the Homebrew tap updates itself.
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions: {}
 
+concurrency: release
+
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read the version, which must be new
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^ *version: "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' package.blood)
+          [ -n "$VERSION" ] || { echo "package.blood has no version of three numbers"; exit 1; }
+          TAGS=$(git ls-remote --tags origin "v$VERSION")
+          [ -z "$TAGS" ] || { echo "$VERSION is already published"; exit 1; }
+          ./scripts/release-notes.sh "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Get Blood
         run: ./scripts/get-blood.sh "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - run: blood pkg fetch
@@ -26,9 +40,10 @@ jobs:
       - run: blood test
       - run: ./scripts/make-app.sh
       - name: Pack
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION=$(plutil -extract CFBundleShortVersionString raw dist/Bloodcast.app/Contents/Info.plist)
-          [ "v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "The tag is $GITHUB_REF_NAME, but package.blood says $VERSION"; exit 1; }
+          plutil -extract CFBundleShortVersionString raw dist/Bloodcast.app/Contents/Info.plist | grep -Fx "$VERSION"
           mkdir out
           ./scripts/release-notes.sh "$VERSION" > out/notes.md
           # Extended attributes would become extra files in the zip, which break the signature for some unpackers.
@@ -72,10 +87,9 @@ jobs:
           path: frames
           retention-days: 7
 
-  # Only this job may write, and it runs nothing from the repository. It does not wait for `run`, which can
-  # stand in line for hours: look at that before publishing the draft.
+  # Only this job may write, and it runs nothing from the repository.
   draft:
-    needs: build
+    needs: [build, run]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -93,6 +107,12 @@ jobs:
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/*.zip --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "Bloodcast ${GITHUB_REF_NAME#v}" --notes-file out/notes.md
+          # An older draft of the same version makes way. A published one stays, and the last command fails.
+          if [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = true ]; then
+            gh release delete "v$VERSION" --yes
+          fi
+          gh release create "v$VERSION" out/*.zip --draft --target "$GITHUB_SHA" \
+            --title "Bloodcast $VERSION" --notes-file out/notes.md

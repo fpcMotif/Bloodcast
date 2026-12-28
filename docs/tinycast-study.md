@@ -50,6 +50,7 @@ proportions. No code, text or assets were copied, and Bloodcast shares no source
 | Notes, calendar, camera, widgets | None | Out of scope |
 | File search | By name, through Spotlight | Done |
 | Screenshot search | By day or the text in them | Done |
+| Browser bookmarks | Of Chromium browsers and Firefox, not Safari | Done |
 | Menu search | What the app in front offers now, with its shortcuts | Done |
 | Apple Shortcuts, deeplinks | None | Out of scope |
 | Window management | 31 commands and a list of open windows. No layouts or rooms | Done |

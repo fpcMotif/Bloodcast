@@ -646,6 +646,7 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         82 => {
             expect(mut c, "Return on an emoji acts once", c.dropped == 5u64)
             update(mut s, .SetMode(.Windows))
+            update(mut s, .SetQuery(""))
         }
         83 => {
             expect(mut c, "open windows are listed, minimized ones last", s.mode is .Windows && s.results.len() == 4u64 && s.results[0].title == "Shopping list" && s.results[3].section == "Minimized")
@@ -715,6 +716,26 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         93 => {
             expect(mut c, "without the permission one row asks for it", s.results.len() == 1u64 && s.results[0].action is .AllowPaste)
             save_palette(mut c, s, p, "45-menus-not-allowed")
+            update(mut s, .SetMode(.Bookmarks))
+            s.dirty = true
+        }
+        94 => {
+            expect(mut c, "Bookmarks lists them by folder", s.bookmarks.read && s.results.len() == 6u64 && s.results[2].section.ends_with("Work"))
+            save_palette(mut c, s, p, "46-bookmarks")
+            post_text(p.sh, "train")
+        }
+        95 => {
+            expect(mut c, "typing finds a bookmark", s.results.len() == 1u64 && s.results[0].title == "Train times")
+            clipboard_push(mut s.clipboard, Clip { text: "max window size", at: s.now })
+            update(mut s, .SetMode(.Clipboard))
+            update(mut s, .SetQuery("max window"))
+            update(mut s, .OpenActions)
+            if s.menu.items.find_index(|m| m.act is .AskRecast) is .Some(at) { update(mut s, .Pick(at)) }
+            s.dirty = true
+        }
+        96 => {
+            expect(mut c, "a copy can be turned into something else", s.menu.open && s.menu.items.any(|m| m.label == "snake_case"))
+            save_palette(mut c, s, p, "47-recast")
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

@@ -42,6 +42,7 @@ fn empty_title(s: State) -> str {
         .Snippets => "No snippets yet"
         .Emoji => "No font for emoji"
         .Windows => "No open windows"
+        .Bookmarks => "No bookmarks found"
         .Menus => ""
         .All => if is_asking(s) { s.asking.what.name.clone() } else if is_showing(s) { s.showing.shell.name.clone() } else { "Nothing to show" }
     }
@@ -55,6 +56,7 @@ pub fn empty_subtitle(s: State) -> str {
     if still_reading(s) && s.look.slow { return "${s.os.pick("macOS", "Tesseract")} is getting ready to read them. The first time takes about a minute" }
     if still_reading(s) { return "No match for “${head_of(q, 30u64)}” so far, ${s.look.unread} left. New ones appear here" }
     if asking_problem(s).len() > 0u64 && q.len() > 0u64 { return asking_problem(s) }
+    if s.mode is .Menus { return "Nothing you can choose in ${menus_owner(s)} now matches “${head_of(q, 30u64)}”" }
     if q.len() > 0u64 { return "Nothing here matches “${head_of(q, 30u64)}”" }
     match s.mode {
         .Clipboard => if !s.prefs.clipboard { "Press ${s.os.press("⌘,")} to turn it on in Settings" } else if s.paused { s.os.pick("Resume it from the icon in the menu bar", "Resume it from the icon in the system tray") } else { "What you copy appears here. It is never saved to disk" }
@@ -63,6 +65,7 @@ pub fn empty_subtitle(s: State) -> str {
         .Emoji => "Install one, such as Noto Color Emoji"
         .Snippets => "Make one with New Snippet, or add .md or .txt files to ${own_folder(s)}/snippets"
         .Windows => "Windows of other apps on this desktop appear here"
+        .Bookmarks => "Reads those of Chrome, Edge, Brave, Vivaldi, Opera and Firefox"
         .Menus => ""
         .All => if is_asking(s) { asking_help(s) } else if is_showing(s) { printed_help(s) } else { "Try an app name, 20% of 150, or 500 km to mi" }
     }
@@ -181,7 +184,7 @@ pub fn spoken(s: State) -> str {
 }
 
 /// Nothing is there, and something may still come in a moment.
-fn coming(s: State) -> bool { s.results.len() == 0u64 && (s.look.waiting || s.windows.waiting || menus_pending(s)) }
+fn coming(s: State) -> bool { s.results.len() == 0u64 && (s.look.waiting || s.windows.waiting || menus_pending(s) || bookmarks_pending(s)) }
 
 priv fn spoken_selection(s: State) -> str {
     if s.menu.open {

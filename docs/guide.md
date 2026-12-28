@@ -69,6 +69,8 @@ The last 60 copies, with a preview and the app each came from. Images count too,
 
 Cmd+F pins a copy, up to 40. Pinned ones stay on top and don't expire, until Bloodcast quits. To keep a copy for good, choose Save as Snippet or Save as Link in Cmd+K.
 
+Paste As in Cmd+K turns a copy or a snippet into something else first: `UPPERCASE`, `Title Case`, `snake_case`, sorted lines, everything on one line, indented JSON, URL-encoded, Base64, or a color as RGB or HSL. The copy itself stays as it is.
+
 <img src="clipboard.png" alt="Clipboard history with a preview" width="480">
 
 ## Files and screenshots
@@ -84,6 +86,10 @@ Type a name, a meaning or a face such as `:)`: `tada` finds ðŸŽ‰, `lol` finds ðŸ
 ## Menu items
 
 Search for Menu Items, or give it a shortcut in Settings, Shortcuts. It lists what you can choose now in the menus of the app in front, with the shortcut of each. Return chooses it. Words from the menus count too: `file pdf` finds Export as PDF. It needs the permission below.
+
+## Bookmarks
+
+Search for Bookmarks, or give it a shortcut. It finds those of Chrome, Edge, Brave, Vivaldi, Opera, Chromium and Firefox by name, site or folder. Return opens one in your default browser. Bloodcast reads them when the view opens and keeps none. Firefox saves its own once a day, so new ones come later. Safari's need access to your whole disk, which Bloodcast doesn't ask for.
 
 ## Pasting into other apps
 

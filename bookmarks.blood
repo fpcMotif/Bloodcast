@@ -1,0 +1,282 @@
+/// The bookmarks of the web browsers on this computer, read from their own files when the view opens and forgotten
+/// when it closes. Chromium and what is made from it keep them as JSON. Firefox keeps them in a database that is in use,
+/// but writes them out as packed JSON once a day. Safari's can't be read without access to the whole disk.
+namespace bloodcast
+
+/// More than anyone has, and a file with far more is no bookmark file.
+priv const MAX_BOOKMARKS: u64 = 20000
+priv const MAX_BOOKMARK_FILE: u64 = 33554432
+/// Folders within folders.
+priv const MAX_NESTED: u64 = 40
+priv const MOZ_MARK: str = "mozLz40\0"
+
+/// What comes from one file that is read, and where a browser keeps its profiles, from the home folder on.
+priv const CHROMIUM_MAC: str = """
+Chrome|Google/Chrome
+Chrome Beta|Google/Chrome Beta
+Edge|Microsoft Edge
+Brave|BraveSoftware/Brave-Browser
+Vivaldi|Vivaldi
+Opera|com.operasoftware.Opera
+Chromium|Chromium
+"""
+priv const CHROMIUM_LINUX: str = """
+Chrome|.config/google-chrome
+Chrome|.var/app/com.google.Chrome/config/google-chrome
+Chrome Beta|.config/google-chrome-beta
+Edge|.config/microsoft-edge
+Edge|.var/app/com.microsoft.Edge/config/microsoft-edge
+Brave|.config/BraveSoftware/Brave-Browser
+Brave|.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser
+Vivaldi|.config/vivaldi
+Opera|.config/opera
+Chromium|.config/chromium
+Chromium|snap/chromium/common/chromium
+Chromium|.var/app/org.chromium.Chromium/config/chromium
+"""
+priv const FIREFOX_MAC: str = "Library/Application Support/Firefox/Profiles"
+priv const FIREFOX_LINUX: [str; 4] = [".mozilla/firefox", ".config/mozilla/firefox", "snap/firefox/common/.mozilla/firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox"]
+
+@derive(Eq)
+pub struct Bookmark {
+    pub name: str
+    pub link: str
+    /// The folders it is in, such as `Bookmarks bar › Work`.
+    pub place: str
+    pub browser: str
+}
+
+pub struct Bookmarks {
+    /// Empty until its view opens.
+    pub all: Vec<Bookmark> = []
+    pub read: bool = false
+}
+
+/// A mark in front of each folder's name, so that one within another tells both.
+priv fn inside(place: str, name: str) -> str { if place.len() == 0u64 { name.clone() } else if name.len() == 0u64 { place.clone() } else { "$place › $name" } }
+
+/// Take one bookmark or folder, and what is in it. Both kinds of file have `children`; the rest they name differently.
+priv fn take_branch(mut out: Vec<Bookmark>, node: std.json.Cursor, browser: str, place: str, depth: u64) fails { std.json.Bad } {
+    if out.len() >= MAX_BOOKMARKS || depth > MAX_NESTED || !(node.kind()? is .Object) { return }
+    let name = ""
+    let link = ""
+    let root = ""
+    let fields = node
+    while fields.next_field()? is .Some(f) {
+        if f.value.kind()? is .Str {
+            // Half of an emoji, say, makes a name that is no text. The bookmark is good all the same.
+            if f.key_eq("name") || f.key_eq("title") { name = one_line(readable(f.value), 200u64) }
+            if f.key_eq("url") || f.key_eq("uri") { link = readable(f.value) }
+            if f.key_eq("root") { root = readable(f.value) }
+        }
+    }
+    if is_link(link) && link.trim() == link {
+        out.push(Bookmark { name: if name.len() > 0u64 { name } else { short_link(link) }, link, place: place.clone(), browser: browser.clone() })
+        return
+    }
+    let .Some(list) = node.get_field("children")? else { return }
+    if !(list.kind()? is .Array) { return }
+    let here = inside(place, match root {
+        "placesRoot" => ""
+        "bookmarksMenuFolder" => "Bookmarks Menu"
+        "toolbarFolder" => "Bookmarks Toolbar"
+        "unfiledBookmarksFolder" => "Other Bookmarks"
+        "mobileFolder" => "Mobile Bookmarks"
+        _ => name
+    })
+    // What lies in the folder itself first, so that its section is whole.
+    for folders in [false, true] {
+        let items = list
+        while items.next_elem()? is .Some(item) {
+            if !(item.kind()? is .Object) { continue }
+            if (item.get_field("children")? is .Some(_)) == folders { take_branch(mut out, item, browser, here, depth + 1u64)? }
+        }
+    }
+}
+
+priv fn readable(value: std.json.Cursor) -> str {
+    let got: Option<str> = try { .Some(value.as_str()?) } catch { std.json.Bad { .. } => .None }
+    got ?? ""
+}
+
+/// A link without what every link has.
+priv fn short_link(link: str) -> str {
+    let t = std.text.strip_prefix(link, "https://") ?? std.text.strip_prefix(link, "http://") ?? link
+    let bare = std.text.strip_prefix(t, "www.") ?? t
+    std.text.strip_suffix(bare, "/") ?? bare
+}
+
+/// The site a link leads to.
+pub fn host_of(link: str) -> str {
+    let t = short_link(link)
+    let end: u64 = 0
+    while end < t.len() && t.byte(end) != 47u8 && t.byte(end) != 63u8 && t.byte(end) != 35u8 { end += 1 }
+    let host = t[0u64..end].clone()
+    // Whoever is named before an @ is not the site.
+    let parts = host.split("@")
+    parts[parts.len() - 1u64].clone()
+}
+
+priv fn take_roots(mut out: Vec<Bookmark>, bytes: [u8], browser: str) fails { std.json.Bad } {
+    let docs = std.json.Cursor.new(bytes)
+    let .Some(top) = docs.next_doc()? else { return }
+    if !(top.kind()? is .Object) { return }
+    // Firefox starts with a folder, and the others with a list of them by name.
+    let .Some(roots) = top.get_field("roots")? else { return take_branch(mut out, top, browser, "", 0u64)? }
+    if !(roots.kind()? is .Object) { return }
+    let each = roots
+    while each.next_field()? is .Some(f) { take_branch(mut out, f.value, browser, "", 0u64)? }
+}
+
+/// Read what a browser wrote, and add what is new. Of a damaged file, what came before the damage counts. Returns
+/// whether the file was whole.
+pub fn add_bookmarks(mut out: Vec<Bookmark>, bytes: [u8], browser: str) -> bool {
+    let found: Vec<Bookmark> = []
+    let read = try take_roots(mut found, bytes, browser)
+    let known: Map<str, bool> = Map.new()
+    for b in out { known.insert(b.link.clone(), true) }
+    for b in found {
+        if known.lookup_str(b.link) is .Some(_) { continue }
+        known.insert(b.link.clone(), true)
+        out.push(b.clone())
+    }
+    read is .Ok
+}
+
+/// Unpack what Firefox packed: its mark, the length, and one block of LZ4. Nothing when it is damaged.
+pub fn moz_unpacked(bytes: [u8]) -> Option<Vec<u8>> {
+    if bytes.len() < 13u64 { return .None }
+    for i in 0..8u64 { if bytes[i] != MOZ_MARK.byte(i) { return .None } }
+    let size = bytes[8].to_u64() + bytes[9].to_u64() * 256u64 + bytes[10].to_u64() * 65536u64 + bytes[11].to_u64() * 16777216u64
+    if size > MAX_BOOKMARK_FILE { return .None }
+    let out = std.Vec.with_capacity<u8>(size)
+    let at: u64 = 12
+    while at < bytes.len() {
+        let token = bytes[at].to_u64()
+        at += 1
+        // Bytes as they are
+        let .Some(plain) = long_count(bytes, mut at, token / 16u64) else { return .None }
+        if plain > bytes.len() - at || out.len() + plain > size { return .None }
+        for i in 0..plain { out.push(bytes[at + i]) }
+        at += plain
+        // The last piece ends here.
+        if at == bytes.len() { break }
+        // Then some that were there before, so far back
+        if at + 2u64 > bytes.len() { return .None }
+        let back = bytes[at].to_u64() + bytes[at + 1u64].to_u64() * 256u64
+        at += 2
+        let .Some(more) = long_count(bytes, mut at, token % 16u64) else { return .None }
+        let again = more + 4u64
+        if back == 0u64 || back > out.len() || out.len() + again > size { return .None }
+        // One by one: they may be the ones that are being added.
+        for _ in 0..again { out.push(out[out.len() - back]) }
+    }
+    if out.len() == size { .Some(out) } else { .None }
+}
+
+/// A count of 15 goes on in the bytes that follow, up to the first that is not 255.
+priv fn long_count(bytes: [u8], mut at: u64, start: u64) -> Option<u64> {
+    if start < 15u64 { return .Some(start) }
+    let n = start
+    loop {
+        if at >= bytes.len() { return .None }
+        let b = bytes[at].to_u64()
+        at += 1
+        n += b
+        if b < 255u64 { return .Some(n) }
+    }
+}
+
+/// The newest of the files that Firefox writes, such as `bookmarks-2026-12-27_412_Ab3=.jsonlz4`, or `""`.
+pub fn newest_backup(names: Vec<str>) -> str {
+    let best = ""
+    for n in names {
+        if !n.starts_with("bookmarks-") || !n.ends_with(".jsonlz4") || n.len() < 28u64 { continue }
+        if best.len() == 0u64 || n[0u64..20u64].cmp(best[0u64..20u64]) is .Greater { best = n.clone() }
+    }
+    best
+}
+
+priv fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
+    let out: Vec<str> = []
+    for e in entries { if !(e.kind is .File) || e.name.ends_with(".jsonlz4") { out.push(e.name.clone()) } }
+    out.sort()
+    out
+}
+
+priv fn bytes_of(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    let stat = try std.sys.Fs.stat(path)
+    if stat is .Ok(s) { if s.kind is .File && s.len <= MAX_BOOKMARK_FILE { return std.sys.Fs.read(path) ?? [] } }
+    []
+}
+
+/// Read the bookmarks of every browser that has some.
+pub fn read_bookmarks(os: Os, home: str) -> Vec<Bookmark> needs { std.sys.Fs } {
+    let out: Vec<Bookmark> = []
+    if home.len() == 0u64 { return out }
+    for line in os.pick(CHROMIUM_MAC, CHROMIUM_LINUX).lines() {
+        let parts = line.split("|")
+        if parts.len() != 2u64 { continue }
+        let dir = std.path.join(home, os.pick("Library/Application Support/${parts[1]}", parts[1]))
+        // Opera has no profiles, or has the first one beside the others.
+        let _ = add_bookmarks(mut out, bytes_of(std.path.join(dir, "Bookmarks")), parts[0])
+        for name in names_in(dir) {
+            if name == "Default" || name.starts_with("Profile ") { let _ = add_bookmarks(mut out, bytes_of("$dir/$name/Bookmarks"), parts[0]) }
+        }
+    }
+    let places: Vec<str> = if os is .Linux { [p.clone() for p in FIREFOX_LINUX] } else { [FIREFOX_MAC.clone()] }
+    for place in places {
+        let dir = std.path.join(home, place)
+        for name in names_in(dir) {
+            let backups = "$dir/$name/bookmarkbackups"
+            let newest = newest_backup(names_in(backups))
+            if newest.len() == 0u64 { continue }
+            if moz_unpacked(bytes_of("$backups/$newest")) is .Some(text) { let _ = add_bookmarks(mut out, text, "Firefox") }
+        }
+    }
+    out
+}
+
+/// Read them when their view opens.
+fn poll_bookmarks(mut s: State, visible: bool) needs { std.sys.Fs } {
+    if !visible || !(s.mode is .Bookmarks) || s.bookmarks.read { return }
+    take_bookmarks(mut s, if s.sandbox { made_up_bookmarks() } else { read_bookmarks(s.os, s.home) })
+}
+
+pub fn take_bookmarks(mut s: State, move all: Vec<Bookmark>) {
+    s.bookmarks = Bookmarks { all, read: true }
+    s.dirty = true
+    if s.mode is .Bookmarks { rebuild_around(mut s) }
+}
+
+/// Whether the view is open and nothing was read yet.
+pub fn bookmarks_pending(s: State) -> bool { s.mode is .Bookmarks && !s.bookmarks.read }
+
+pub fn add_bookmark_rows(mut out: Vec<ResultItem>, s: State, f: Search) {
+    let all = s.bookmarks.all
+    let one = !all.any(|b| b.browser != all[0].browser)
+    for i in 0..all.len() {
+        let b = all[i]
+        let site = host_of(b.link)
+        let .Some(score) = rank(f, fit_score(f, b.name, "${b.name} $site ${b.place}"), 0, "") else { continue }
+        add(mut out, ResultItem {
+            kind: .Bookmark, title: b.name.clone(), note: if site == b.name { "" } else { site }, payload: "bookmark"
+            action: .Open(b.link.clone()), score, source: i
+            section: if f.q.len() > 0u64 { "Results" } else if one { if b.place.len() > 0u64 { b.place.clone() } else { b.browser.clone() } } else { inside(b.browser, b.place) }
+        })
+    }
+}
+
+pub fn made_up_bookmarks() -> Vec<Bookmark> {
+    let out: Vec<Bookmark> = []
+    for (name, link, place, browser) in [
+        ("Weather", "https://weather.example.com/week", "Bookmarks bar", "Chrome")
+        ("Train times", "https://trains.example.com", "Bookmarks bar", "Chrome")
+        ("Style guide", "https://design.example.org/guide", "Bookmarks bar › Work", "Chrome")
+        ("Release checklist", "https://docs.example.org/release?tab=2", "Bookmarks bar › Work", "Chrome")
+        ("Bread for beginners", "https://recipes.example.net/bread", "Bookmarks Menu", "Firefox")
+        ("Night sky this month", "https://stars.example.net", "Bookmarks Menu", "Firefox")
+    ] { out.push(Bookmark { name: name.clone(), link: link.clone(), place: place.clone(), browser: browser.clone() }) }
+    out
+}

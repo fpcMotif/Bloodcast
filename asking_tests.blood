@@ -220,8 +220,8 @@ test "a link is made from its name and address" {
     assert s.results.len() == 0u64 && empty_title(s) == "Not an address yet" && empty_subtitle(s) == "Type a web address, such as example.com, or a path"
     update(mut s, .ActivateSelected)
     assert is_asking(s) && s.action is .None
-    update(mut s, .SetQuery("https://b.example/{selection}"))
-    assert s.results.len() == 0u64 && empty_subtitle(s) == "Bloodcast can’t fill in {selection}"
+    update(mut s, .SetQuery("https://b.example/{browser-tab}"))
+    assert s.results.len() == 0u64 && empty_subtitle(s) == "Bloodcast can’t fill in {browser-tab}"
     update(mut s, .SetQuery("b.example/{query}"))
     assert primary_label(s, s.results[0u64]) == "Save"
     update(mut s, .ActivateSelected)
@@ -273,5 +273,5 @@ test "copies are counted on from what is on the clipboard now" {
     add_copies(mut out, history, 0u64)
     assert out == ["b"]
     assert oldest_copy(pieces_of("{clipboard}{clipboard offset=3}{date offset=+9d}", [])) == 3u64
-    assert starts_with_copy(pieces_of("{clipboard}/x", [])) && !starts_with_copy(pieces_of("x{clipboard}", [])) && !starts_with_copy([])
+    for (text, found) in [("{clipboard}/x", "clipboard"), ("{Selection | trim}", "selection"), ("x{clipboard}", ""), ("{date}{selection}", ""), ("", "")] { assert starts_with_found(pieces_of(text, [])) == found }
 }

@@ -17,7 +17,7 @@ priv fn said(text: str, answers: Vec<str>) -> str {
 }
 
 test "a text without placeholders stays as it is" {
-    for text in ["", "plain", "{", "}", "{}", "{ }", "a { b } c", "{name}", "{{date}}", "{date", "{\"date\": 1}", "function() { return date }", "{date\n}", "{date | }", "{date | | trim}", "{date | shout}", "{date colour=red}", "{date offset=3}", "{date offset=\"+3x\"}", "{clipboard offset=last}", "{clipboard format=x}", "{snippet}", "{selection}", "\\begin{document}", "C:\\new\\{x}", "{date format=\"yyyy}", "é{ü}🙂"] {
+    for text in ["", "plain", "{", "}", "{}", "{ }", "a { b } c", "{name}", "{{date}}", "{date", "{\"date\": 1}", "function() { return date }", "{date\n}", "{date | }", "{date | | trim}", "{date | shout}", "{date colour=red}", "{date offset=3}", "{date offset=\"+3x\"}", "{clipboard offset=last}", "{clipboard format=x}", "{snippet}", "{selection offset=1}", "{selection name=x}", "\\begin{document}", "C:\\new\\{x}", "{date format=\"yyyy}", "é{ü}🙂"] {
         assert said(text, []) == text && !has_marks(text) && as_written(text) == text
     }
 }
@@ -113,6 +113,15 @@ test "a link gets its values encoded, unless it is one or says so" {
         assert fill_in(pieces_of(text, []), g, .Link).text == want
     }
     assert fill_in(pieces_of("~/Notes/{query}.md", []), g, .Path).text == "~/Notes/a b&c.md"
+}
+
+test "selected text goes where it is asked for, as it is or changed" {
+    let g = given()
+    g.selection = " a & more "
+    for (text, into, want) in [("“{selection | trim}”", Into.Text, "“a & more”"), ("https://x/?q={selection | trim}", .Link, "https://x/?q=a%20%26%20more"), ("{selection}", .Path, " a & more "), ("wc {selection}", .Shell, "bc1=' a & more '; wc \"$${bc1}\"")] {
+        assert fill_in(pieces_of(text, []), g, into).text == want
+    }
+    assert needs_now(pieces_of("{selection}", [])) && marks_in_words(pieces_of("{selection}{date}{selection}", [])) == "selected text, date"
 }
 
 test "a command line takes a value as text wherever it stands" {

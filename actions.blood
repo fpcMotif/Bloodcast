@@ -72,6 +72,20 @@ fn copies_for(s: State, pieces: Vec<Piece>) -> Result<Vec<str>, str> needs { Nat
     .Err(if most == 0u64 { "There is no copied text to fill in" } else if !s.prefs.clipboard { "This needs an older copy, and clipboard history is off" } else { "This needs an older copy than there is" })
 }
 
+/// The text that is selected in the app in front. Without any it says why, and gives `None`.
+fn selection_for(mut s: State) -> Option<str> needs { Native } {
+    let bytes = Vec.filled<u8>(MAX_CLIP, 0u8)
+    let n = Native.selected_text(mut bytes)
+    if n > 0 { return .Some(std.text.from_utf8_slice(bytes.view_of()[0u64..n.to_u64()]) ?? "") }
+    if n == -1 {
+        ask_rights(mut s, "Reading what is selected needs the permission that pasting needs")
+        return .None
+    }
+    let app = head_of(s.front_app, 60u64)
+    finish(mut s, false, if n == -2 { "Too much is selected to fill it in" } else if app.len() > 0u64 { "No text is selected in $app" } else { "No text is selected" })
+    .None
+}
+
 /// Look up what goes into `t` and use it.
 fn fill_and_use(mut s: State, mut sh: ui.Window, t: Template) needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Random } {
     let pieces = pieces_of(t.text, s.snippets)
@@ -88,12 +102,17 @@ fn fill_and_use(mut s: State, mut sh: ui.Window, t: Template) needs { ui.WindowH
             }
         }
     }
+    if mark_count(pieces, "selection") > 0u64 {
+        let .Some(text) = selection_for(mut s) else { return }
+        g.selection = text
+    }
     let done = fill_in(pieces, g, t.into)
     let act = use_filled(t, done.text, s.home)
     if act is .Open(what) {
         // A copy that is the whole address could be anything, and opening a file can run it.
-        if starts_with_copy(pieces) && !is_link(what) {
-            finish(mut s, false, "What you copied is not a web address")
+        let found = starts_with_found(pieces)
+        if found.len() > 0u64 && !is_link(what) {
+            finish(mut s, false, if found == "selection" { "What is selected is not a web address" } else { "What you copied is not a web address" })
             return
         }
     }

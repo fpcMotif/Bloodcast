@@ -152,6 +152,7 @@ Snippets and `commands.tsv` can hold these. Bloodcast fills them in when you use
 |---|---|
 | `{date}`, `{time}`, `{datetime}`, `{day}` | Now, the way your system writes it |
 | `{clipboard}`, `{clipboard offset=1}` | The last text you copied, or the one before it |
+| `{selection}` | The text that is selected in the app you came from |
 | `{argument name="to"}`, `{query}` | What you type when Bloodcast asks |
 | `{cursor}` | Nothing. The cursor goes there after pasting |
 | `{snippet name="Signature"}` | Another snippet |
@@ -167,7 +168,7 @@ In a link, values are percent-encoded unless you add `raw`. In a command they ar
 
 In Raycast, run Export Snippets or Export Quicklinks. Then click Import in Settings, Search and choose the `.json` file. Nothing changes until you click Import in the preview.
 
-- **Snippets** become files in `snippets/`. A keyword becomes an alias, which finds the snippet but doesn't expand while you type. [Placeholders](#placeholders) work, except `{selection}`, `{calculator}` and `{browser-tab}`.
+- **Snippets** become files in `snippets/`. A keyword becomes an alias, which finds the snippet but doesn't expand while you type. [Placeholders](#placeholders) work, except `{calculator}` and `{browser-tab}`.
 - **Quicklinks** become lines in `commands.tsv`. Links that need a placeholder Bloodcast doesn't have, and files that run something, such as `.command`, are left out. The preview says why.
 - **Names you already use** keep what you have, unless you choose Raycast's or both.
 

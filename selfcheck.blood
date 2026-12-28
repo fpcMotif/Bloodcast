@@ -787,7 +787,7 @@ fn made_up_import(mut s: State) {
         Exported { name: "GitHub", body: "https://github.com/explore" }
         Exported { name: "DuckDuckGo", body: "https://duckduckgo.com/?q={argument}" }
         Exported { name: "Long", body: "https://example.com/a/long/address/that/goes/on/over/more/than/one/line/so/that/it/has/to/wrap?and=on&then=some", extra: "Safari" }
-        Exported { name: "Paste into a search", body: "https://example.com/{selection}" }
+        Exported { name: "Paste into a search", body: "https://example.com/{browser-tab}" }
     ]
     let own = Own { commands: "GitHub\turl\thttps://github.com\n" }
     p.known = known_of(.Links, own)

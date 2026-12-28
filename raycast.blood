@@ -372,7 +372,7 @@ priv fn starts_safely(pieces: Vec<Piece>) -> bool {
     if pieces.len() == 0u64 { return true }
     match pieces[0u64] {
         .Plain(t) => t.contains(":") || t.contains("/")
-        .Fill(m) => m.word == "clipboard" || (m.word == "argument" && m.choices.len() == 0u64 && m.otherwise is .None)
+        .Fill(m) => m.word == "clipboard" || m.word == "selection" || (m.word == "argument" && m.choices.len() == 0u64 && m.otherwise is .None)
     }
 }
 

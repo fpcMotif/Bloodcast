@@ -5,7 +5,7 @@ namespace bloodcast
 /// One placeholder.
 @derive(Eq)
 pub struct Mark {
-    /// `clipboard`, `date`, `time`, `datetime`, `day`, `uuid`, `cursor`, `argument` or `snippet`.
+    /// `clipboard`, `selection`, `date`, `time`, `datetime`, `day`, `uuid`, `cursor`, `argument` or `snippet`.
     pub word: str
     /// As it is written, with its braces.
     pub text: str
@@ -60,6 +60,8 @@ pub struct Given {
     pub words: Vec<(str, DateWords)> = []
     /// Copied texts, newest first.
     pub copies: Vec<str> = []
+    /// The text that is selected in the app in front.
+    pub selection: str = ""
     /// As many as there are `{uuid}`.
     pub ids: Vec<str> = []
     /// By the key of their question.
@@ -84,7 +86,7 @@ pub struct Filled {
     pub back: i64 = 0
 }
 
-priv const MARKS: [str; 9] = ["clipboard", "date", "time", "datetime", "day", "uuid", "cursor", "argument", "snippet"]
+priv const MARKS: [str; 10] = ["clipboard", "selection", "date", "time", "datetime", "day", "uuid", "cursor", "argument", "snippet"]
 priv const CHANGES: [str; 6] = ["uppercase", "lowercase", "trim", "percent-encode", "json-stringify", "raw"]
 
 // Reading
@@ -325,10 +327,11 @@ pub fn oldest_copy(pieces: Vec<Piece>) -> u64 {
     most
 }
 
-/// Whether the text starts with something that was copied.
-pub fn starts_with_copy(pieces: Vec<Piece>) -> bool {
-    if pieces.len() == 0u64 { return false }
-    if pieces[0u64] is .Fill(m) { m.word == "clipboard" } else { false }
+/// Whether the text starts with something from another app: `clipboard`, `selection`, or `""`.
+pub fn starts_with_found(pieces: Vec<Piece>) -> str {
+    if pieces.len() == 0u64 { return "" }
+    if pieces[0u64] is .Fill(m) { if m.word == "clipboard" || m.word == "selection" { return m.word.clone() } }
+    ""
 }
 
 /// Go on with the history after what is on the clipboard now, up to number `most`.
@@ -359,6 +362,7 @@ pub fn marks_in_words(pieces: Vec<Piece>) -> str {
             "argument" => if m.name.len() > 0u64 { m.name.clone() } else { "what you type" }
             "datetime" => "date and time"
             "uuid" => "UUID"
+            "selection" => "selected text"
             _ => m.word.clone()
         }
         if !out.contains(word) { out.push(word) }
@@ -529,6 +533,7 @@ priv fn value_of(m: Mark, g: Given, mut ids: u64) -> Option<str> {
             let at: u64 = (try std.num.parse_u64(m.offset)).ok() ?? 0u64
             .Some(g.copies.get_cloned(at) ?? "")
         }
+        "selection" => .Some(g.selection.clone())
         "uuid" => {
             ids += 1u64
             .Some(g.ids.get_cloned(ids - 1u64) ?? "")

@@ -61,7 +61,7 @@ const LINKS: str = r#"[
   {"name":"GitHub","link":"https://github.com/explore"},
   {"openWith":"Finder","iconName":"folder-16","link":"~/Downloads","name":"Downloads"},
   {"name":"Run","link":"shortcuts://run-shortcut?Name={Test}"},
-  {"name":"Clip","link":"https://example.com/{selection}"}
+  {"name":"Clip","link":"https://example.com/{browser-tab}"}
 ]"#
 
 test "both exports are told apart and read, with what else they hold ignored" {
@@ -107,6 +107,7 @@ test "a quicklink becomes a line, or says why not" {
         ("a.example/{argument name=\"a\" options=\"b, c\"}", "url", "a.example/{argument name=\"a\" options=\"b, c\"}")
         ("https://a.example/{argument | percent-encode}", "url", "https://a.example/{argument | percent-encode}")
         ("shortcuts://run-shortcut?Name={Test}", "url", "shortcuts://run-shortcut?Name={argument name=\"Test\"}")
+        ("https://a.example/{Selection}", "url", "https://a.example/{Selection}")
         ("~/Downloads", "app", "~/Downloads")
         ("/Applications/Mail.app", "app", "/Applications/Mail.app")
         (" https://a.example/x y#z ", "url", "https://a.example/x y#z")
@@ -114,7 +115,7 @@ test "a quicklink becomes a line, or says why not" {
         let m = map_link(q.0)
         assert m.bad == "" && m.kind == q.1 && m.value == q.2
     }
-    for bad in ["", "https://a/{selection | uppercase}", "https://a/{argument | shout}", "https://a/{browser-tab}", "{argument default=\"file:///x.command\"}", "{date format=\"'file:///x.command'\"}", "fi{date format=\"'le:///x.command'\"}", "~/{date}", "file:///{clipboard}", "https://a/{", "https://a/{{x}}", "~/x/{argument}", "javascript:alert(1)", "JavaScript:alert(1)", "https://a\nb", "https://a\tb", "C:\\Users"] {
+    for bad in ["", "https://a/{selection | shout}", "https://a/{argument | shout}", "https://a/{browser-tab}", "{argument default=\"file:///x.command\"}", "{date format=\"'file:///x.command'\"}", "fi{date format=\"'le:///x.command'\"}", "~/{date}", "file:///{clipboard}", "~/{selection}", "https://a/{", "https://a/{{x}}", "~/x/{argument}", "javascript:alert(1)", "JavaScript:alert(1)", "https://a\nb", "https://a\tb", "C:\\Users"] {
         assert map_link(bad).bad.len() > 0u64
     }
     assert map_link("https://a/{calculator}").bad.contains("{calculator}")
@@ -346,7 +347,7 @@ test "the page shows full addresses, and every control on it means something" {
     let long = "https://example.com/a/very/long/address/that/goes/on/and/on/until/it/says/something/else"
     let more = ""
     for i in 0..150u64 { more.push(",{\"name\":\"n$i\",\"link\":\"$long$i\"}") }
-    let text = "[{\"name\":\"GitHub\",\"link\":\"$long\"},{\"name\":\"Maps\",\"link\":\"https://b.example\",\"openWith\":\"Safari\"},{\"name\":\"C\",\"link\":\"{selection}\"}$more]"
+    let text = "[{\"name\":\"GitHub\",\"link\":\"$long\"},{\"name\":\"Maps\",\"link\":\"https://b.example\",\"openWith\":\"Safari\"},{\"name\":\"C\",\"link\":\"{browser-tab}\"}$more]"
     let own = Own { commands: "GitHub\turl\thttps://github.com\nMaps\turl\thttps://m.example\n" }
     let msg = pane_event(s, "import_file", "/x.json") ?? .Close
     update(mut s, .Pane(msg))

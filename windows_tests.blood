@@ -1,0 +1,286 @@
+namespace bloodcast
+
+/// A display of 1440 by 900 with a menu bar, and a larger one to its right that is lower.
+priv const MAIN: Frame = Frame { x: 0, y: 25, w: 1440, h: 875 }
+priv const WIDE: Frame = Frame { x: 1440, y: 120, w: 2560, h: 1415 }
+priv const TALL: Frame = Frame { x: -1080, y: -200, w: 1080, h: 1920 }
+
+priv fn box(x: i64, y: i64, w: i64, h: i64) -> Frame { Frame { x, y, w, h } }
+
+priv fn text_of(f: Frame) -> str { "${f.x} ${f.y} ${f.w} ${f.h}" }
+
+/// Where a window at `f` goes, or why it stays.
+priv fn goes(spot: Spot, f: Frame, areas: Vec<Frame>) -> str {
+    match plan_move(spot, Front { id: 7, frame: f }, areas, []) {
+        .To(g) => text_of(g)
+        .Stays(why) => why.clone()
+    }
+}
+
+test "halves, thirds and fourths meet without a gap on any display" {
+    let rows: Vec<Vec<Spot>> = [[.LeftHalf, .RightHalf], [.FirstThird, .CenterThird, .LastThird], [.FirstFourth, .SecondFourth, .ThirdFourth, .LastFourth], [.FirstThird, .LastTwoThirds], [.FirstTwoThirds, .LastThird]]
+    for area in [MAIN, WIDE, TALL, box(0, 0, 1001, 701), box(3, 5, 1366, 727)] {
+        for row in rows {
+            let upright = area.h > area.w && !(row[0] is .LeftHalf)
+            let next = if upright { area.y } else { area.x }
+            for spot in row {
+                let f = spot_frame(spot, area) ?? Frame {}
+                if upright {
+                    assert f.y == next && f.x == area.x && f.w == area.w
+                    next = f.y + f.h
+                } else {
+                    assert f.x == next && f.y == area.y && f.h == area.h
+                    next = f.x + f.w
+                }
+            }
+            assert next == if upright { area.y + area.h } else { area.x + area.w }
+        }
+        let a = spot_frame(.TopLeft, area) ?? Frame {}
+        let d = spot_frame(.BottomRight, area) ?? Frame {}
+        assert a.x + a.w == d.x && a.y + a.h == d.y && d.x + d.w == area.x + area.w && d.y + d.h == area.y + area.h
+    }
+}
+
+test "every spot lies on its display" {
+    for area in [MAIN, WIDE, TALL] {
+        let bad = [c.1.clone() for c in window_commands() if spot_frame(c.0, area) is .Some(f) && (kept_on(f, area) != f || f.w <= 0 || f.h <= 0)]
+        assert bad.len() == 0u64
+    }
+}
+
+test "commands move the window in front on its own display" {
+    let w = box(100, 100, 800, 600)
+    assert goes(.LeftHalf, w, [MAIN, WIDE]) == "0 25 720 875"
+    assert goes(.RightHalf, box(1600, 300, 800, 600), [MAIN, WIDE]) == "2720 120 1280 1415"
+    assert goes(.Center, w, [MAIN]) == "320 162 800 600"
+    assert goes(.Center, box(0, 0, 3000, 2000), [MAIN]) == "0 25 1440 875"
+    assert goes(.MaximizeHeight, w, [MAIN]) == "100 25 800 875"
+    assert goes(.MaximizeWidth, w, [MAIN]) == "0 100 1440 600"
+    assert goes(.AlmostMaximize, w, [MAIN]) == "72 69 1296 787"
+    assert goes(.LeftHalf, w, []) == "There is no display to put it on"
+}
+
+test "thirds lie on top of each other on an upright display, halves do not" {
+    let w = box(-900, 100, 500, 500)
+    assert goes(.FirstThird, w, [MAIN, TALL]) == "-1080 -200 1080 640"
+    assert goes(.LastFourth, w, [MAIN, TALL]) == "-1080 1240 1080 480"
+    assert goes(.LeftHalf, w, [MAIN, TALL]) == "-1080 -200 540 1920"
+}
+
+test "the next display keeps the spot, or else the size and the place" {
+    assert goes(.NextDisplay, box(0, 25, 720, 875), [MAIN, WIDE]) == "1440 120 1280 1415"
+    // A terminal that stops at whole letters still fills its half.
+    assert goes(.NextDisplay, box(0, 25, 708, 866), [MAIN, WIDE]) == "1440 120 1280 1415"
+    assert goes(.NextDisplay, box(320, 162, 800, 600), [MAIN, WIDE]) == "2320 526 800 600"
+    assert goes(.NextDisplay, box(1440, 120, 2000, 1000), [MAIN, WIDE]) == "0 25 1440 875"
+    // Displays go from left to right, whatever order they come in, and round.
+    assert goes(.NextDisplay, box(0, 25, 1440, 875), [MAIN, WIDE, TALL]) == "1440 120 2560 1415"
+    assert goes(.NextDisplay, box(1440, 120, 2560, 1415), [MAIN, WIDE, TALL]) == "-1080 -200 1080 1920"
+    assert goes(.PreviousDisplay, box(0, 25, 1440, 875), [MAIN, WIDE, TALL]) == "-1080 -200 1080 1920"
+    assert goes(.NextDisplay, box(0, 25, 1440, 875), [MAIN]) == "There is only one display"
+}
+
+test "a window that is on no display goes to the nearest one" {
+    assert display_of(box(5000, 300, 400, 400), [MAIN, WIDE]) == 1u64
+    assert display_of(box(-3000, 300, 400, 400), [MAIN, WIDE]) == 0u64
+    assert display_of(box(1340, 200, 400, 400), [MAIN, WIDE]) == 1u64
+}
+
+test "larger and smaller keep the middle, and stop at the display and at a least size" {
+    assert goes(.Larger, box(320, 160, 800, 600), [MAIN]) == "248 116 944 688"
+    assert goes(.Smaller, box(248, 116, 944, 688), [MAIN]) == "320 160 800 600"
+    assert goes(.Larger, box(0, 25, 1440, 875), [MAIN]) == "0 25 1440 875"
+    assert goes(.Smaller, box(100, 100, 330, 210), [MAIN]) == "105 105 320 200"
+    // A window that is smaller already stays as it is.
+    assert goes(.Smaller, box(100, 100, 200, 100), [MAIN]) == "100 100 200 100"
+}
+
+test "a window in full screen stays, and the message says how to end that" {
+    let f = Front { id: 1, frame: MAIN, full_screen: true }
+    assert plan_move(.LeftHalf, f, [MAIN], []) is .Stays(why) && why.contains("Toggle Full Screen")
+}
+
+test "a window of a fixed size goes to the edges of its spot" {
+    let f = Front { id: 1, frame: box(200, 200, 500, 400), fixed: true }
+    assert plan_move(.RightHalf, f, [MAIN], []) == .To(box(940, 262, 500, 400))
+    assert plan_move(.TopLeft, f, [MAIN], []) == .To(box(0, 25, 500, 400))
+    assert plan_move(.Maximize, f, [MAIN], []) == .To(box(470, 262, 500, 400))
+    // Wider than its spot: it still ends at the display's edge.
+    assert plan_move(.LastFourth, f, [MAIN], []) == .To(box(940, 262, 500, 400))
+}
+
+test "an app with a least size stays on the display" {
+    let goal = spot_frame(.LastFourth, MAIN) ?? Frame {}
+    let got = Frame { w: 600, ..goal }
+    assert needs_fitting(goal, got)
+    assert fitted(goal, got, MAIN) == box(840, 25, 600, 875)
+    // Taller than the display: the title bar stays in reach.
+    assert fitted(spot_frame(.BottomHalf, MAIN) ?? Frame {}, box(0, 462, 1440, 1000), MAIN) == box(0, 25, 1440, 1000)
+    // A little smaller is how terminals are.
+    assert !needs_fitting(goal, Frame { w: goal.w - 7, h: goal.h - 11, ..goal })
+    // Much smaller, as a video that keeps its shape: it goes to the middle of its spot.
+    assert needs_fitting(goal, Frame { h: goal.h / 2, ..goal })
+}
+
+test "Restore goes back to before the first command, however many followed" {
+    let start = box(100, 100, 800, 600)
+    let left = box(0, 25, 720, 875)
+    let right = box(720, 25, 720, 875)
+    let moved: Vec<Moved> = []
+    note_move(mut moved, 7u64, start, left, .LeftHalf)
+    note_move(mut moved, 7u64, left, right, .RightHalf)
+    note_move(mut moved, 8u64, left, right, .RightHalf)
+    assert plan_move(.Restore, Front { id: 7, frame: right }, [MAIN], moved) == .To(start)
+    note_move(mut moved, 7u64, right, start, .Restore)
+    assert plan_move(.Restore, Front { id: 7, frame: start }, [MAIN], moved) is .Stays(_)
+    assert moved.len() == 1u64
+}
+
+test "a window the user has moved since goes back to where they put it" {
+    let moved: Vec<Moved> = []
+    note_move(mut moved, 7u64, box(100, 100, 800, 600), box(0, 25, 720, 875), .LeftHalf)
+    let own = box(300, 300, 640, 480)
+    assert plan_move(.Restore, Front { id: 7, frame: own }, [MAIN], moved) is .Stays(_)
+    note_move(mut moved, 7u64, own, box(0, 25, 1440, 875), .Maximize)
+    assert plan_move(.Restore, Front { id: 7, frame: box(0, 25, 1440, 875) }, [MAIN], moved) == .To(own)
+}
+
+test "what was moved long ago is forgotten" {
+    let moved: Vec<Moved> = []
+    for i in 0..100u64 { note_move(mut moved, i, MAIN, WIDE, .NextDisplay) }
+    assert moved.len() == 32u64 && moved[0].id == 68u64
+}
+
+test "the window in front and the displays are read from text" {
+    let (front, areas) = read_front("42\t-10\t25\t800\t600\t1\t0\n0\t25\t1440\t875\n1440\t120\t2560\t1415\n")
+    assert front == .Some(Front { id: 42, frame: box(-10, 25, 800, 600), fixed: true })
+    assert areas.len() == 2u64 && areas[1] == WIDE
+    let (none, all) = read_front("\n0\t25\t1440\t875\n")
+    assert none is .None && all.len() == 1u64
+    let (nothing, nowhere) = read_front("")
+    assert nothing is .None && nowhere.len() == 0u64
+    assert read_front("x\ty").0 is .None
+}
+
+test "open windows are read from text, and one without a title has the name of its app" {
+    let all = read_windows("3\t0\t/Applications/Safari.app\tSafari\tBlood   on GitHub\n4\t1\t/Applications/Notes.app\tNotes\t\nbroken\n")
+    assert all.len() == 2u64
+    assert all[0].id == 3u64 && all[0].title == "Blood on GitHub" && !all[0].minimized
+    assert all[1].title == "Notes" && all[1].minimized
+}
+
+test "every window command has a name and a symbol of its own" {
+    let names: Set<str> = Set.new<str>()
+    let symbols: Set<str> = Set.new<str>()
+    for c in window_commands() { assert names.insert(c.1.clone()) && symbols.insert(c.2.clone()) }
+}
+
+priv fn searched(query: str) -> State {
+    let s = State { system: builtin_system(.Mac, Desk {}) }
+    update(mut s, .SetQuery(query.clone()))
+    s
+}
+
+priv fn first_title(s: State) -> str { if s.results.get_view(0u64) is .Some(r) { r.title.clone() } else { "" } }
+
+test "window commands are found by name, by their initials and by what they are about" {
+    assert first_title(searched("left half")) == "Left Half"
+    assert first_title(searched("lh")) == "Left Half"
+    assert first_title(searched("max")) == "Maximize"
+    assert first_title(searched("next d")) == "Next Display"
+    let all = searched("window")
+    assert first_title(all) == "Open Windows"
+    let n: u64 = 0
+    for r in all.results { if r.action is .Arrange(_) { n += 1u64 } }
+    assert n == window_commands().len()
+}
+
+test "a window command moves the window at once and can have an alias and a shortcut" {
+    let s = searched("right half")
+    update(mut s, .ActivateSelected)
+    assert s.action == .Arrange(.RightHalf) && !s.menu.open
+    let t = State { system: builtin_system(.Mac, Desk {}) }
+    press_shortcut(mut t, "sys:Bottom Left Quarter", false)
+    assert t.action == .Arrange(.BottomLeft)
+}
+
+test "what a desktop does not allow is not offered" {
+    let s = State { system: builtin_system(.Mac, Desk {}), windows: Windows { powers: 0 } }
+    rebuild(mut s)
+    for r in s.results { assert !(r.action is .Arrange(_)) && r.title != "Open Windows" }
+    s.windows.powers = CAN_LIST
+    update(mut s, .SetQuery("open windows"))
+    assert first_title(s) == "Open Windows"
+    s.windows.powers = CAN_MOVE
+    update(mut s, .SetQuery("minimize"))
+    for r in s.results { assert r.title != "Minimize" }
+    // As on labwc, where a window has buttons but no place that anyone may know.
+    s.windows.powers = CAN_LIST | CAN_MINIMIZE | CAN_QUIT
+    for q in ["Minimize", "Maximize", "Restore", "Toggle Full Screen", "Hide All Other Apps"] {
+        update(mut s, .SetQuery(q.clone()))
+        assert first_title(s) == q
+    }
+    update(mut s, .SetQuery("left half"))
+    for r in s.results { assert !(r.action is .Arrange(_)) }
+}
+
+test "the view of open windows lists them in order, finds them by title or app, and goes to one" {
+    let s = State {}
+    update(mut s, .SetMode(.Windows))
+    s.windows.waiting = true
+    take_windows(mut s, "\n1\t0\t/A/Notes.app\tNotes\tShopping\n2\t0\t/A/Mail.app\tMail\tInbox\n3\t1\t/A/Mail.app\tMail\tDraft\n")
+    assert !s.windows.waiting && s.results.len() == 3u64
+    assert s.results[0u64].title == "Shopping" && s.results[0u64].note == "Notes" && s.results[2u64].section == "Minimized"
+    update(mut s, .SetQuery("mail"))
+    assert s.results.len() == 2u64 && first_title(s) == "Inbox"
+    update(mut s, .ActivateSelected)
+    assert s.action == .Raise(2)
+    // Back leads to the search, as from any other view.
+    update(mut s, .Back)
+    assert s.mode is .All
+}
+
+test "a list that comes late keeps the selected window selected" {
+    let s = State {}
+    update(mut s, .SetMode(.Windows))
+    take_windows(mut s, "\n1\t0\t/A/Notes.app\tNotes\tOne\n2\t0\t/A/Mail.app\tMail\tTwo\n")
+    update(mut s, .Move(1))
+    take_windows(mut s, "\n9\t0\t/A/Mail.app\tMail\tNew\n1\t0\t/A/Notes.app\tNotes\tOne\n2\t0\t/A/Mail.app\tMail\tTwo\n")
+    assert s.results[s.sel].title == "Two"
+}
+
+test "without the permission the view offers to give it" {
+    let s = State { windows: Windows { powers: CAN_LIST | MUST_ASK } }
+    update(mut s, .SetMode(.Windows))
+    assert s.results.len() == 1u64
+    update(mut s, .ActivateSelected)
+    assert s.action is .AllowPaste
+}
+
+test "quitting all apps asks first, with Cancel selected" {
+    for name in ["Quit All Apps", "Quit All Other Apps"] {
+        let s = searched(name)
+        assert first_title(s) == name
+        update(mut s, .ActivateSelected)
+        assert s.menu.open && s.menu.asks && s.menu.sel == 0u64 && s.action is .None
+        update(mut s, .ActivateSelected)
+        assert !s.menu.open && s.action is .None
+        update(mut s, .ActivateSelected)
+        update(mut s, .Pick(1))
+        assert s.action is .Carry(_)
+    }
+}
+
+test "a change of the sound is told in words" {
+    assert sound_line("Volume", 44) == "Volume 44%" && sound_line("Volume", -1) == "Volume off"
+    assert sound_line("Sound", 44) == "Sound on" && sound_line("Microphone", -1) == "Microphone off"
+}
+
+test "windows on Linux go by the names of their apps" {
+    let s = State { os: .Linux, apps: [AppEntry { name: "Files", path: "/usr/share/applications/org.gnome.Nautilus.desktop" }, AppEntry { name: "Firefox Web Browser", path: "/usr/share/applications/firefox.desktop" }, AppEntry { name: "Spotify", path: "/var/lib/flatpak/exports/share/applications/com.spotify.Client.desktop" }] }
+    take_windows(mut s, "1\t0\torg.gnome.Nautilus\torg.gnome.Nautilus\tHome\n2\t0\tFirefox\tFirefox\tNews\n3\t0\tspotify\tspotify\t\n4\t0\torg.wezfurlong.wezterm\torg.wezfurlong.wezterm\t~\n5\t0\t\t\tfirst start\n6\t0\tnautilus\tnautilus\tDocuments")
+    let w = s.windows.open
+    assert w[0].app == "Files" && w[0].path.ends_with("Nautilus.desktop") && w[0].title == "Home"
+    assert w[1].app == "Firefox Web Browser" && w[2].app == "Spotify" && w[2].title == "Spotify"
+    assert w[3].app == "Wezterm" && w[4].app == "" && w[4].title == "first start" && w[5].app == "Files"
+}

@@ -67,7 +67,7 @@ test "apps and System Settings panes show their real icons, the rest a plain sym
     let s = many(1u64)
     assert row_art(s.results[0u64]).kind is .File
     s.settings = settings_panes(.Mac)
-    s.system = builtin_system(.Mac)
+    s.system = builtin_system(.Mac, Desk {})
     update(mut s, .SetQuery("bluetooth"))
     assert row_art(s.results[0u64]).kind is .File && row_art(s.results[0u64]).name.ends_with("/Bluetooth.appex")
     update(mut s, .SetQuery("sleep"))

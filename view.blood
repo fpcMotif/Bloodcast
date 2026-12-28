@@ -41,6 +41,7 @@ fn empty_title(s: State) -> str {
         .Screenshots => "No screenshots yet"
         .Snippets => "No snippets yet"
         .Emoji => "No font for emoji"
+        .Windows => "No open windows"
         .Menus => ""
         .All => if is_asking(s) { s.asking.what.name.clone() } else if is_showing(s) { s.showing.shell.name.clone() } else { "Nothing to show" }
     }
@@ -61,6 +62,7 @@ pub fn empty_subtitle(s: State) -> str {
         .Screenshots => s.os.pick("Press ⇧⌘4 to take one", "Take one with Print Screen")
         .Emoji => "Install one, such as Noto Color Emoji"
         .Snippets => "Make one with New Snippet, or add .md or .txt files to ${own_folder(s)}/snippets"
+        .Windows => "Windows of other apps on this desktop appear here"
         .Menus => ""
         .All => if is_asking(s) { asking_help(s) } else if is_showing(s) { printed_help(s) } else { "Try an app name, 20% of 150, or 500 km to mi" }
     }
@@ -157,6 +159,8 @@ pub fn asked_line(query: str, note: str) -> str { if note.len() > 0u64 { "$query
 
 /// The command that a row runs, when it is one of the user's own: a name does not tell what will run.
 pub fn shown_command(item: ResultItem) -> str {
+    // What a switch in Settings would do, for whoever has not turned it on.
+    if item.action is .OpenPage(_) { return item.note.clone() }
     if item.action is .RunShell(sh) { if sh.users { return one_line(sh.command, 400u64) } }
     ""
 }
@@ -177,7 +181,7 @@ pub fn spoken(s: State) -> str {
 }
 
 /// Nothing is there, and something may still come in a moment.
-fn coming(s: State) -> bool { s.results.len() == 0u64 && (s.look.waiting || menus_pending(s)) }
+fn coming(s: State) -> bool { s.results.len() == 0u64 && (s.look.waiting || s.windows.waiting || menus_pending(s)) }
 
 priv fn spoken_selection(s: State) -> str {
     if s.menu.open {
@@ -258,7 +262,7 @@ pub fn row_note(item: ResultItem) -> str {
 
 /// Whether a row needs its note: a section named after it says the same.
 priv fn shows_note(item: ResultItem) -> bool {
-    item.note.len() > 0u64 && !(item.kind is .Calculator) && !(item.kind is .Snippet && item.section == "Snippets") && !(item.kind is .Setting && item.section == PANES)
+    item.note.len() > 0u64 && !(item.kind is .Calculator) && !(item.kind is .Snippet && item.section == "Snippets") && !(item.kind is .Setting && item.section == PANES) && item.section != "Windows"
 }
 
 /// The ground under controls, which swallows the clicks that miss them. For VoiceOver it is no button.

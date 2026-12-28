@@ -1,0 +1,249 @@
+namespace bloodcast
+
+/// Monday, December 28, 2026, 9:42 in New York.
+const MONDAY: i64 = 1798468920
+
+/// What the bank sends, with fewer currencies.
+priv const SENT: str = """
+<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+	<gesmes:subject>Reference rates</gesmes:subject>
+	<gesmes:Sender>
+		<gesmes:name>European Central Bank</gesmes:name>
+	</gesmes:Sender>
+	<Cube>
+		<Cube time='2026-12-24'>
+			<Cube currency='USD' rate='1.0695'/>
+			<Cube currency='JPY' rate='173.21'/>
+			<Cube currency='GBP' rate='0.83718'/>
+			<Cube currency='IDR' rate='19709.66'/>
+			<Cube currency='CHF' rate='0.9249'/>
+		</Cube>
+	</Cube>
+</gesmes:Envelope>
+"""
+
+priv fn nth_day(y: i64, m: i64, d: i64) -> i64 { day_of(y, m, d) ?? 0 }
+
+priv fn with_currency() -> State {
+    let s = fixture()
+    s.now = MONDAY
+    s.utc_offset = -18000
+    s.zone = "America/New_York"
+    update(mut s, .Pane(.Flip(.Currency)))
+    s
+}
+
+priv fn with_rates() -> State {
+    let s = with_currency()
+    heard_rates(mut s, SENT, MONDAY)
+    s
+}
+
+priv fn paid_in(q: str) -> str {
+    let s = with_rates()
+    update(mut s, .SetQuery(q.clone()))
+    if s.results.get_view(0u64) is .Some(r) { if r.kind is .Calculator { return r.title.clone() } }
+    "none"
+}
+
+test "currencies are converted, whichever way they are written" {
+    for q in ["100 usd to eur", "$100 in eur", "100 dollars in euros", "usd 100 to €", "100 USD EUR", "how many euros is 100 usd", "how much is $100 in euros?", "what is 100 us dollars in euro", "100usd to eur", "convert 100 $ to €", "$80 + 25% in eur", "2 * 50 usd to eur", "$0.1k to eur"] { assert paid_in(q) == "€93.50" }
+    assert paid_in("€20 to $") == "$21.39" && paid_in("100 usd to chf") == "86.48 CHF" && paid_in("5 pounds in dollars") == "$6.39" && paid_in("5 pounds in kg") == "2.26796185 kg"
+    assert paid_in("1000 eur to jpy") == "¥173,210" && paid_in("1 idr to eur") == "€0.0000507" && paid_in("0.05 usd to eur") == "€0.0468" && paid_in("usd to eur") == "€0.94" && paid_in("-5 usd to eur") == "-€4.68" && paid_in("0 usd to eur") == "€0.00" && paid_in("1e300 usd to eur") == "none"
+}
+
+test "the answer names its source, the day and the rate, and copies without commas" {
+    let s = with_rates()
+    update(mut s, .SetQuery("10000 eur to usd"))
+    assert s.results[0].title == "$$10,695.00" && s.results[0].note == "1 EUR = 1.0695 USD · European Central Bank, Dec 24"
+    update(mut s, .ActivateSelected)
+    assert action_tag(s.action) == "copy" && action_text(s.action) == "$$10695.00"
+    s.now += 86400 * 30
+    update(mut s, .SetQuery("1 usd to jpy"))
+    assert s.results[0].note == "1 USD = 161.95 JPY · European Central Bank, Dec 24, 2026"
+}
+
+test "what is no question about money has no answer, on or off" {
+    for q in ["usd", "100 usd", "dollar tree", "pound", "euro to", "100 usd to usd", "try to cad", "php to usd", "real to won", "yen press", "euro 2024", "won in 60 seconds", "100 rub to eur", "eur/usd", "cad to pdf", "a dollar in my pocket", "francs to go", "50 cent"] {
+        assert asked_money(q) is .None && paid_in(q) == "none"
+        let s = fixture()
+        update(mut s, .SetQuery(q.clone()))
+        for r in s.results { assert !(r.action is .OpenPage(_)) }
+    }
+}
+
+test "while it is off nothing is asked, and the row leads to the switch" {
+    let s = fixture()
+    assert !s.prefs.currency && !time_for_rates(s, MONDAY) && !time_for_rates(s, 99999999999)
+    update(mut s, .SetQuery("100 usd to eur"))
+    assert s.results[0].title == "Turn On Currency Conversion…" && s.results[0].note == "Gets rates from the European Central Bank once a day" && s.results[0].key == ""
+    assert shown_command(s.results[0]) == s.results[0].note
+    update(mut s, .ActivateSelected)
+    assert action_tag(s.action) == "page"
+    s.pane.page = .Search
+    assert form(s).contains("switch:currency\t0") && form(s).contains("What you type stays on this")
+    s.pane.page = .About
+    assert form(s).contains("This is the only time Bloodcast goes online")
+}
+
+test "turned on it asks at once, and turned off it forgets" {
+    let s = with_currency()
+    assert s.changed[0].0 == "currency" && s.changed[0].1 == "on" && time_for_rates(s, MONDAY) && rates_line(s) == "Getting the rates…"
+    update(mut s, .SetQuery("100 usd to eur"))
+    assert s.results[0].title == "No Exchange Rates Yet"
+    s.rates.asking = true
+    assert !time_for_rates(s, MONDAY)
+    heard_rates(mut s, SENT, MONDAY)
+    // The answer takes the place of the row.
+    assert s.results[0].title == "€93.50" && rates_line(s) == "Rates of the European Central Bank from December 24, 2026"
+    s.pane.page = .About
+    assert form(s).contains("only for this and for exchange rates")
+    update(mut s, .Pane(.Flip(.Currency)))
+    assert s.rates.each.len() == 0u64 && !s.rates.settled && !time_for_rates(s, MONDAY) && s.results[0].title == "Turn On Currency Conversion…"
+}
+
+test "the next question comes once there are newer rates, and never twice on one day" {
+    // Monday at 15:42 in Frankfurt with the rates of Thursday: not again today, but after midnight.
+    assert next_rates(nth_day(2026, 12, 24), MONDAY) == nth_day(2026, 12, 29) * 86400 - 3600
+    // Monday at 17:10 with those of Monday: Tuesday at 17:00.
+    assert next_rates(nth_day(2026, 12, 28), nth_day(2026, 12, 28) * 86400 + 58200) == nth_day(2026, 12, 29) * 86400 + 57600
+    // Friday's last until Monday, those of Maundy Thursday until Tuesday, and those of Christmas Eve until the 28th.
+    assert next_rates(nth_day(2027, 1, 8), nth_day(2027, 1, 8) * 86400 + 58200) == nth_day(2027, 1, 11) * 86400 + 57600
+    assert next_rates(nth_day(2027, 3, 25), nth_day(2027, 3, 25) * 86400 + 58200) == nth_day(2027, 3, 30) * 86400 + 54000
+    assert next_rates(nth_day(2026, 12, 24), nth_day(2026, 12, 24) * 86400 + 58200) == nth_day(2026, 12, 28) * 86400 + 57600
+    // Over ten years, whenever it is asked, the time between two answers is at least the rest of the day, and at most a week.
+    let now = MONDAY
+    let last = 0
+    for i in 0..3000i64 {
+        let today = floor_div(now, 86400)
+        let next = next_rates(today - i % 4, now)
+        assert next > now && next - now <= LONGEST_WAIT_S && floor_div(next + 7200, 86400) > last
+        last = floor_div(now + 3600, 86400)
+        now = next + i * 977 % 90000
+    }
+}
+
+test "a clock that was set back does not stop it" {
+    let s = with_rates()
+    assert !time_for_rates(s, MONDAY + 60) && time_for_rates(s, MONDAY - 86400 * 400) && time_for_rates(s, MONDAY + 86400)
+}
+
+test "a failure is quiet, keeps the rates, and is tried again later each time" {
+    let s = with_rates()
+    let waits: Vec<i64> = [3600, 7200, 14400, 14400]
+    for w in waits {
+        s.rates.asking = true
+        heard_rates(mut s, "", MONDAY)
+        assert !s.rates.asking && s.rates.next == MONDAY + w && s.status == "" && s.notice == ""
+    }
+    assert rates_line(s).ends_with("No newer ones came yet") && s.rates.each.len() == 5u64
+    heard_rates(mut s, SENT, MONDAY)
+    assert s.rates.failed == 0
+    let empty = with_currency()
+    heard_rates(mut empty, "<html>Sorry</html>", MONDAY)
+    assert rates_line(empty) == "Could not reach the European Central Bank. Trying again later"
+}
+
+test "only the bank's file is read" {
+    let .Some(got) = parse_rates(SENT) else { assert false }
+    assert got.0 == (day_of(2026, 12, 24) ?? 0) && got.1.len() == 5u64 && got.1[1].0 == "JPY" && got.1[1].1 == 173.21
+    // The other kind of quotes, and all in one line
+    assert parse_rates(SENT.replace("'", "\"").replace("\n", " ")) is .Some(_)
+    for bad in ["", "404", "<html></html>", "{\"USD\": 1.07}", "</gesmes:Envelope>"] { assert parse_rates(bad) is .None }
+    assert parse_rates(SENT.replace("2026-12-24", "2026-13-24")) is .None && parse_rates(SENT.replace("2026-12-24", "24.12.2026")) is .None
+    // Without the dollar something is wrong.
+    assert parse_rates(SENT.replace("USD", "US")) is .None && parse_rates(SENT.replace("1.0695", "0")) is .None
+}
+
+test "a file that was cut off anywhere is not used" {
+    let whole = SENT.trim()
+    for i in 0..whole.len() { assert parse_rates(whole[0u64..whole.floor_char_boundary(i)]) is .None }
+}
+
+test "one bad rate leaves out that currency alone" {
+    for bad in ["N/A", "", "-1", "0", "1e5", "1.2.3", "nan", "inf", "1,5", "99999999999999999999999999"] {
+        let .Some(got) = parse_rates(SENT.replace("173.21", bad)) else { assert false }
+        assert got.1.len() == 4u64 && got.1.find_index(|e| e.0 == "JPY") is .None
+    }
+    let s = with_currency()
+    heard_rates(mut s, SENT.replace("JPY", "XXX"), MONDAY)
+    update(mut s, .SetQuery("100 usd to jpy"))
+    for r in s.results { assert !(r.kind is .Calculator) && !(r.action is .OpenPage(_)) }
+}
+
+test "of several days the first counts, and of two rates too" {
+    let two_days = SENT.replace("\t</Cube>\n</gesmes", "\t\t<Cube time='2026-12-23'><Cube currency='USD' rate='9'/><Cube currency='NOK' rate='9'/></Cube>\n\t</Cube>\n</gesmes")
+    let .Some(got) = parse_rates(two_days) else { assert false }
+    assert got.1.len() == 5u64 && got.1[0].1 == 1.0695
+    let .Some(twice) = parse_rates(SENT.replace("currency='CHF'", "currency='USD'")) else { assert false }
+    assert twice.1.len() == 4u64 && twice.1[0].1 == 1.0695
+}
+
+test "a very large file is refused, and one that is full of currencies is read quickly" {
+    let long = SENT.replace("<Cube>", "<Cube>${" ".repeat(70000u64)}")
+    assert parse_rates(long) is .None
+    let many = ""
+    for _ in 0..1500 { many.push("<Cube currency='CHF' rate='1'/>") }
+    assert parse_rates(SENT.replace("<Cube currency='CHF' rate='0.9249'/>", many)) is .Some(_)
+}
+
+test "the saved rates read back as they were, and a damaged file is as good as none" {
+    let s = with_rates()
+    s.rates.failed = 2
+    let text = write_rates(s.rates)
+    let .Some(k) = read_rates(text) else { assert false }
+    assert k.day == s.rates.day && k.next == s.rates.next && k.failed == 2 && k.each.len() == 5u64
+    for i in 0..5u64 { assert k.each[i].0 == s.rates.each[i].0 && k.each[i].1 == s.rates.each[i].1 }
+    // Before the first answer there is only when to ask.
+    let .Some(none) = read_rates(write_rates(Rates { next: 5, failed: 1 })) else { assert false }
+    assert none.each.len() == 0u64 && none.next == 5
+    for bad in ["next\tsoon", "next\t-5", "next\t99999999999999999999", "USD\t1.07", "day\t2026-02-30", "day\t2026-12-24\nUSD\t-1", "day\t2026-12-24\nusd\t1", "hello", "a\tb\tc"] { assert read_rates(bad) is .None }
+    assert read_rates("#${"x".repeat(70000u64)}") is .None && read_rates("") is .Some(_)
+}
+
+test "the file is kept while it is on, and gone once it is off" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        std.sys.Env.Test.set("HOME", "/home/tester")
+        let path = "${tester()}/rates.tsv"
+        let s = with_rates()
+        assert save_rates(s.rates) && save_rates(s.rates) && std.sys.Fs.exists(path)? && !std.sys.Fs.exists("$path.half")?
+        // The next start reads it, and so has no reason to ask.
+        let later = fixture()
+        later.prefs.currency = true
+        settle_rates(mut later)
+        assert later.rates.settled && later.rates.each.len() == 5u64 && !time_for_rates(later, MONDAY + 60)
+        update(mut later, .Pane(.Flip(.Currency)))
+        settle_rates(mut later)
+        assert later.rates.settled && !std.sys.Fs.exists(path)?
+        // Turned off in the file while Bloodcast was not running
+        assert save_rates(s.rates)
+        let off = fixture()
+        settle_rates(mut off)
+        assert !std.sys.Fs.exists(path)? && off.rates.each.len() == 0u64
+        // A damaged one is written anew.
+        std.sys.write_text(path, "day\tnever\n")?
+        let hurt = fixture()
+        hurt.prefs.currency = true
+        settle_rates(mut hurt)
+        assert hurt.rates.each.len() == 0u64 && time_for_rates(hurt, MONDAY) && save_rates(s.rates)
+    }
+}
+
+test "only the user can read the file" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.new()?
+        let home = tmp.path().clone()
+        let closed = false
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("HOME", home)
+            // One from elsewhere that everyone can read, and one that was left half written
+            let _ = try std.sys.Fs.make_dir_all(config_dir())
+            let _ = try std.sys.write_text(own_path("rates.tsv"), "")
+            let _ = try std.sys.write_text("${own_path("rates.tsv")}.half", "")
+            closed = save_rates(with_rates().rates) && (try std.sys.Fs.stat(own_path("rates.tsv"))) is .Ok(f) && f.mode % 512u16 == 384u16
+        }
+        tmp.close_quiet()
+        assert closed
+    }
+}

@@ -15,6 +15,7 @@ pub enum Kind {
     /// A line that a command printed.
     Printed
     Emoji
+    Window
     MenuItem
 }
 
@@ -57,8 +58,15 @@ pub enum Action {
     /// Ask a running app, given by its bundle path, to quit.
     QuitApp(str)
     LockScreen
+    /// Move the window in front.
+    Arrange(Spot)
+    /// Go to an open window, by its number.
+    Raise(u64)
+    Carry(Deed)
     Reload
     OpenSettings
+    /// The settings window, on that page.
+    OpenPage(Page)
     /// Choose a menu item of the app in front, by its number.
     ChooseMenu(u64)
     /// Open a view of the palette.
@@ -248,6 +256,7 @@ priv fn view_named(kind: str) -> Option<Mode> {
         "screenshots" => .Some(.Screenshots)
         "snippets" => .Some(.Snippets)
         "emoji" => .Some(.Emoji)
+        "windows" => .Some(.Windows)
         "menus" => .Some(.Menus)
         _ => .None
     }
@@ -257,6 +266,7 @@ priv fn add_builtin(mut out: Vec<ResultItem>, s: State, f: Search) {
     for c in builtin_commands() {
         // What is made would not be found.
         if (c.kind == "new-snippet" && !s.prefs.snippets) || (c.kind == "new-link" && !s.prefs.commands) { continue }
+        if c.kind == "windows" && s.windows.powers & CAN_LIST == 0u64 { continue }
         // Few apps on Linux let others see their menus.
         if c.kind == "menus" && s.os is .Linux { continue }
         // Only the views are worth remembering: the rest is housekeeping.
@@ -291,12 +301,34 @@ priv fn add_system(mut out: Vec<ResultItem>, s: State, f: Search) {
     for en in s.system {
         // Never guess at something that ends the session.
         if f.guess && en.confirm { continue }
+        if en.deed is .Some(d) { if !d.is_possible(s.windows.powers) { continue } }
         let key = "sys:${en.name}"
         let .Some(score) = rank(f, fit_score(f, en.name, ""), -30, key) else { continue }
         add(mut out, ResultItem {
             kind: .System, title: en.name.clone(), payload: en.symbol.clone(), confirm: en.confirm
-            action: if en.command == LOCK_COMMAND { .LockScreen } else { .RunShell(Shell { name: en.name.clone(), command: en.command.clone(), users: false }) }
+            action: if en.deed is .Some(d) { .Carry(d) } else if en.command == LOCK_COMMAND { .LockScreen } else { .RunShell(Shell { name: en.name.clone(), command: en.command.clone(), users: false }) }
             score, key, section: "System actions"
+        })
+    }
+    for c in window_commands() {
+        if !c.0.is_possible(s.windows.powers) { continue }
+        let key = "sys:${c.1}"
+        let .Some(score) = rank(f, fit_score(f, c.1, "Window"), -30, key) else { continue }
+        add(mut out, ResultItem { kind: .System, title: c.1.clone(), note: "Window", payload: c.2.clone(), action: .Arrange(c.0), score, key, section: "Windows" })
+    }
+}
+
+/// The open windows, in the order in which they lie on top of each other.
+priv fn add_windows(mut out: Vec<ResultItem>, s: State, f: Search) {
+    if s.windows.powers & MUST_ASK != 0u64 {
+        add(mut out, ResultItem { kind: .Command, title: "Allow Bloodcast to See Windows…", payload: "windows", action: .AllowPaste, section: "Windows" })
+        return
+    }
+    for w in s.windows.open {
+        let .Some(score) = rank(f, fit_score(f, w.title, w.app), 0, "") else { continue }
+        add(mut out, ResultItem {
+            kind: .Window, title: w.title.clone(), note: if w.title == w.app { "" } else { w.app.clone() }, payload: w.path.clone()
+            action: .Raise(w.id), score, section: if f.q.len() > 0u64 { "Results" } else if w.minimized { "Minimized" } else { "Open" }
         })
     }
 }
@@ -457,20 +489,24 @@ pub fn rebuild(mut s: State) {
             } else {
                 add_aliased(mut out, s, typed)
                 let sum = answer(typed, Moment { now: s.now, offset: s.utc_offset, zone: s.zone.clone(), style: s.style })
-                if out.len() == 0u64 && sum is .None {
+                let row: Option<ResultItem> = if sum is .Some(a) {
+                    .Some(ResultItem { kind: .Calculator, title: a.text.clone(), note: a.note.clone(), payload: "equals", action: .Copy(if a.copy.len() > 0u64 { a.copy.clone() } else { a.text.clone() }), score: SUM_SCORE, section: "Answer" })
+                } else { money_row(s, typed, SUM_SCORE) }
+                if out.len() == 0u64 && row is .None {
                     f.guess = true
                     add_all(mut out, s, f, false)
                 }
                 for r in mut out { r.section = if f.guess { "Did you mean" } else { "Results" } }
-                if sum is .Some(a) {
+                if row is .Some(r) {
                     // Whoever types 8x8 and has an app of that name means the app.
-                    for r in mut out { if r.kind is .App && find_ci(f.q, plain(r.title), 0u64) == .Some(0u64) { r.score += SUM_SCORE } }
-                    out.push(ResultItem { kind: .Calculator, title: a.text.clone(), note: a.note.clone(), payload: "equals", action: .Copy(if a.copy.len() > 0u64 { a.copy.clone() } else { a.text.clone() }), score: SUM_SCORE, section: "Answer" })
+                    for o in mut out { if o.kind is .App && find_ci(f.q, plain(o.title), 0u64) == .Some(0u64) { o.score += SUM_SCORE } }
+                    out.push(r.clone())
                 }
             }
         }
         .Clipboard => add_clipboard(mut out, s, f),
         .Files | .Screenshots => add_files(mut out, s, f.q),
+        .Windows => add_windows(mut out, s, f),
         .Snippets => {
             add_snippets(mut out, s, f)
             if !empty { for r in mut out { r.section = "Results" } }

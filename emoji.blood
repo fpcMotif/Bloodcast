@@ -6,6 +6,7 @@ namespace bloodcast
 pub const EMOJI_BOX: f32 = 38.0
 pub const EMOJI_PT: f32 = 32.0
 priv const SYMBOL_PT: f32 = 23.0
+priv const SYMBOL_H: f32 = 46.0
 /// How many lines are kept drawn beyond each edge of the list. Every emoji is an image, and Blood holds only so many.
 pub const EMOJI_LINES_BEYOND: f32 = 2.0
 /// The most emoji under Recently Used: two lines.
@@ -305,7 +306,12 @@ fn draw_emoji_line(s: State, mut v: ui.View<Msg>, i: u64, quiet: f32) {
             v.row_ix(k, ui.Box { w: .Fixed { pt: g.w }, h: .Fill, align: .Center, justify: .Center, style: if on { on_st } else { tile_st } }) { mut v =>
                 v.on_click(.Activate(k))
                 v.describe(if on { ui.SELECTED } else { 0u8 }, item.title)
-                if emoji_art(s, item) is .Some(art) { icon(mut v, s, "ic", art, ui.StyleId.none()) } else { v.text("sign", item.payload, if on { sign_on_st } else { sign_st }) }
+                if emoji_art(s, item) is .Some(art) {
+                    icon(mut v, s, "ic", art, ui.StyleId.none())
+                } else {
+                    // Letters end where their box does, and some signs are taller than a line.
+                    v.text_box("sign", item.payload, .Fill, .Fixed { pt: SYMBOL_H }, if on { sign_on_st } else { sign_st })
+                }
             }
         }
     }

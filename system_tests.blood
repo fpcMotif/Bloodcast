@@ -1,0 +1,61 @@
+namespace bloodcast
+
+priv fn command_of(entries: Vec<SystemEntry>, name: str) -> str { if entries.find_index(|e| e.name == name) is .Some(i) { entries[i].command.clone() } else { "" } }
+
+test "every action has a name of its own and a symbol, on every desktop" {
+    for names in ["", "gnome", "ubuntu:gnome", "kde", "xfce", "x-cinnamon", "mate", "lxqt", "sway", "hyprland", "niri", "labwc", "i3", "cosmic"] {
+        for wayland in [false, true] {
+            let all = builtin_system(.Linux, Desk { names: names.clone(), wayland, tools: TOOLS.clone() })
+            let seen: Set<str> = Set.new<str>()
+            for e in all {
+                assert seen.insert(e.name.clone())
+                assert e.symbol.len() > 0u64
+                assert e.command.len() > 0u64 || e.deed is .Some(_)
+            }
+            for must in ["Lock Screen", "Sleep", "Log Out", "Restart", "Shut Down", "Empty Trash", "Open Trash"] { assert seen.contains(must) }
+        }
+    }
+}
+
+test "a desktop is asked in its own words" {
+    let kde = linux_system(Desk { names: "kde", wayland: true, tools: TOOLS.clone() })
+    assert command_of(kde, "Restart") == "dbus-send --session --print-reply --dest=org.kde.Shutdown /Shutdown org.kde.Shutdown.logoutAndReboot"
+    assert command_of(kde, "Lock Screen") == "loginctl lock-session"
+    let ubuntu = linux_system(Desk { names: "ubuntu:gnome", wayland: true, tools: TOOLS.clone() })
+    assert command_of(ubuntu, "Shut Down") == "gnome-session-quit --power-off"
+    assert command_of(ubuntu, "Log Out") == "gnome-session-quit --logout"
+    let sway = linux_system(Desk { names: "sway", wayland: true, tools: ["loginctl", "swaylock", "swaymsg", "systemctl"] })
+    assert command_of(sway, "Lock Screen") == "swaylock -f"
+    assert command_of(sway, "Log Out") == "swaymsg exit"
+    assert command_of(sway, "Restart") == "systemctl reboot"
+}
+
+test "what can't work is left out" {
+    let bare = linux_system(Desk { names: "sway", wayland: true, tools: ["loginctl"] })
+    for gone in ["Toggle Wi-Fi", "Sleep Displays", "Toggle Dark Mode", "Eject All Disks", "Open Trash", "Empty Trash"] { assert command_of(bare, gone) == "" }
+    // Without systemd, elogind has the same words.
+    assert command_of(bare, "Sleep") == "loginctl suspend"
+    // Nothing would wake the displays again.
+    assert command_of(linux_system(Desk { names: "sway", wayland: true, tools: TOOLS.clone() }), "Sleep Displays") == ""
+    assert command_of(linux_system(Desk { names: "i3", tools: TOOLS.clone() }), "Sleep Displays").len() > 0u64
+}
+
+test "whatever ends a session or deletes something is asked about once" {
+    for names in ["kde", "xfce", "sway", "", "ubuntu:gnome", "mate", "x-cinnamon"] {
+        for e in linux_system(Desk { names: names.clone(), wayland: true, tools: TOOLS.clone() }) {
+            let ends = e.name == "Log Out" || e.name == "Restart" || e.name == "Shut Down"
+            // These desktops ask themselves.
+            let asks = names == "ubuntu:gnome" || names == "mate" || names == "x-cinnamon"
+            assert e.confirm == (e.name == "Empty Trash" || ends && !asks)
+        }
+    }
+    for e in deed_entries() { assert e.confirm == (e.deed is .Some(.QuitAll) || e.deed is .Some(.QuitOthers)) }
+    for e in mac_system() { if e.name == "Log Out" || e.name == "Restart" || e.name == "Shut Down" || e.name == "Empty Trash" { assert e.confirm } }
+}
+
+test "every tool that a command needs is looked for" {
+    for names in ["gnome", "kde", "xfce", "x-cinnamon", "mate", "lxqt", "sway", "hyprland", "niri", "labwc", "i3"] {
+        for t in TOOLS { for e in linux_system(Desk { names: names.clone(), tools: [t.clone()] }) { assert e.command.len() == 0u64 || e.command.contains(t) } }
+    }
+}
+

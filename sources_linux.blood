@@ -3,6 +3,4 @@ namespace bloodcast
 
 pub fn linux_apps() -> Vec<AppEntry> { [] }
 
-pub fn linux_system() -> Vec<SystemEntry> { [] }
-
 pub fn linux_panes() -> Vec<SystemEntry> { [] }

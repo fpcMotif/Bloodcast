@@ -25,9 +25,11 @@ With a mouse, the highlight follows the pointer. Click to open. The button at th
 - **An alias.** A short name of your own, such as `dc` for Discord. It puts that result first.
 - **A sum.** `1,000 x 3`, `100 + 10%`, `sqrt(81)`, `255 in hex`. Start with `=` when it could be something else, as in `=24/7`.
 - **A conversion.** `500 km to mi`, `5'11" in cm`, `100 c to f`, `100 Mbps to MB/s`.
+- **A currency.** `100 usd to eur`, `$20 + 15% in pounds`, once you turn it on in Settings, Search. The rates are for information: a bank or a card uses its own.
 - **A date or a time.** `days until march 3`, `3 weeks from today`, `9am to 5:30pm`, `time in tokyo`, `3pm london in new york`.
 - **A bill.** `20% tip on $45`, `$120 split 4 ways`, `15% off $80`.
-- **A system action or a settings pane.** Lock, sleep, dark mode, mute, Empty Trash, restart and more. The ones you can't undo ask first.
+- **A window command,** such as `left half` or its initials, `lh`.
+- **A system action or a settings pane.** Volume, media keys, Wi-Fi, lock, sleep, dark mode, Hide All Other Apps, Empty Trash, restart and more. The ones that could cost you work ask first.
 - **A file name,** from three letters on.
 - **Anything else.** Search the web for it, in your browser, or look a word up in Dictionary.
 
@@ -42,6 +44,20 @@ Press Cmd+, or click Settings. Changes apply at once.
 In Settings, Shortcuts, find an app, a command, a view, a snippet, a settings pane or a system action. Then type an alias, or click Record and press the keys. To take a shortcut away, click it and press Delete.
 
 A shortcut works from any app and does what Return does. A view opens in Bloodcast, and the same keys hide it again. Actions you can't undo still ask first. You can have 31 shortcuts besides the one for Bloodcast.
+
+## Windows
+
+These move the window you came from. Give the ones you use a shortcut in Settings, Shortcuts, and they work without opening Bloodcast.
+
+- **Halves, thirds, fourths and quarters.** On an upright display, thirds and fourths lie on top of each other.
+- **Maximize, Almost Maximize, Center, Make Larger, Make Smaller,** or only the full height or width.
+- **Next Display and Previous Display.** A window that fills half of one display fills half of the other.
+- **Restore** puts it back where it was before the first of these.
+- **Toggle Full Screen and Minimize.**
+
+Open Windows lists every window, minimized ones last. Type part of a title or an app, then press Return to go there.
+
+macOS wants the same permission for this as for [pasting](#pasting-into-other-apps), and Bloodcast asks for it the first time. On Linux, your desktop decides what works, and Bloodcast leaves out the rest. GNOME on Wayland lets no app move the windows of others.
 
 ## Menu bar
 
@@ -71,7 +87,7 @@ Search for Menu Items, or give it a shortcut in Settings, Shortcuts. It lists wh
 
 ## Pasting into other apps
 
-macOS needs your permission. Turn on "Paste into other apps" in Settings, General: System Settings opens on the right page, and the switch turns on by itself once you have allowed it. Without it, Return and a snippet's shortcut copy instead.
+macOS needs your permission, which also covers window commands and media keys. Turn on "Paste into other apps" in Settings, General: System Settings opens on the right page, and the switch turns on by itself once you have allowed it. Without it, Return and a snippet's shortcut copy instead.
 
 - **macOS 27.3 and later:** on the System & App Protection Override page, click +, choose Bloodcast under Recently Requested, and allow every app or only the ones you pick. For those, choose Always.
 - **Before that:** turn on Bloodcast under Accessibility.
@@ -88,6 +104,7 @@ Everything is in `~/.bloodcast/`, created on first run. Type `New Snippet` or `N
 | `commands.tsv` | One `name<TAB>kind<TAB>value` per line. `kind` is `url`, `shell` or `app` |
 | `bindings.tsv` | Your aliases and shortcuts, one `target<TAB>alias<TAB>shortcut` per line. Made by your first change in Settings |
 | `snippets/` | One `.md` or `.txt` file per snippet |
+| `rates.tsv` | Exchange rates, while Convert currencies is on |
 | `import-undo.json` | What your imports from Raycast changed, so that you can undo them |
 | `favorites.txt`, `habits.tsv` | Written by Bloodcast. To start fresh, quit it and delete them |
 
@@ -150,7 +167,11 @@ When a newer version is out, a pill at the bottom left of the palette says so. C
 
 ## Privacy
 
-Bloodcast goes online for one thing: it asks GitHub for the number of the latest release, when it starts, then every four hours, or hourly until it gets an answer. Check Now in Settings, About asks right away. GitHub sees your IP address, as with any visit, and Bloodcast sends nothing else about you. Turn it off in Settings, About. What you copy stays in memory and is never written to disk, unless you save it as a snippet. The text in your screenshots is read on this Mac and kept in a file only your account can open, `~/Library/Caches/io.github.chloevpin.bloodcast/screenshots.tsv`. Turning it off in Settings, Files deletes that file. Anything a password manager marks as secret is never read, or is removed if the mark comes late. A password copied from an app that doesn't mark it stays in the history until you delete it or quit.
+Bloodcast goes online for one thing, and for a second one if you turn that on. It asks GitHub for the number of the latest release, when it starts, then every four hours, or hourly until it gets an answer. Check Now in Settings, About asks right away. GitHub sees your IP address, as with any visit, and Bloodcast sends nothing else about you. Turn it off in Settings, About.
+
+Convert currencies in Settings, Search is off at first. While it is on, Bloodcast gets one public file with [exchange rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) from the European Central Bank, once a day at most, and less often when no new ones are due. When none come, it tries again after one, two and then every four hours. The bank sees your IP address and nothing of what you type: the converting is done here, through the euro where neither currency is one. The rates are kept in `rates.tsv` in your folder, readable only by your account. Turning it off deletes that file.
+
+What you copy stays in memory and is never written to disk, unless you save it as a snippet. The text in your screenshots is read on this Mac and kept in a file only your account can open, `~/Library/Caches/io.github.chloevpin.bloodcast/screenshots.tsv`. Turning it off in Settings, Files deletes that file. Anything a password manager marks as secret is never read, or is removed if the mark comes late. A password copied from an app that doesn't mark it stays in the history until you delete it or quit.
 
 ## If something doesn't work
 
@@ -160,6 +181,6 @@ Bloodcast goes online for one thing: it asks GitHub for the number of the latest
 
 ## Limits
 
-- No currency conversion.
+- Currencies: the 29 that the European Central Bank has rates for, and the euro. The rates are from the last working day.
 - Files are found by name, not by what is in them.
 - Lock Screen uses a private macOS call, because there is no public one.

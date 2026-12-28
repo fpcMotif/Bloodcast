@@ -50,7 +50,11 @@ pub fn mac_system() -> Vec<SystemEntry> {
         SystemEntry { name: "Sleep Displays", command: "/usr/bin/pmset displaysleepnow", symbol: "monitor" }
         SystemEntry { name: "Start Screen Saver", command: "/usr/bin/open -a ScreenSaverEngine", symbol: "sparkles" }
         SystemEntry { name: "Toggle Dark Mode", command: "/usr/bin/osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode'", symbol: "contrast" }
-        SystemEntry { name: "Toggle Mute", command: "/usr/bin/osascript -e 'set volume output muted (not (output muted of (get volume settings)))'", symbol: "volume-off" }
+        SystemEntry { name: "Toggle Wi-Fi", command: "d=$$(/usr/sbin/networksetup -listallhardwareports | /usr/bin/awk '/Wi-Fi/ { getline; print $$2; exit }'); if /usr/sbin/networksetup -getairportpower \"$$d\" | /usr/bin/grep -q 'On$$'; then s=off; else s=on; fi; /usr/sbin/networksetup -setairportpower \"$$d\" $$s", symbol: "wifi" }
+        SystemEntry { name: "Toggle Stage Manager", command: "if [ \"$$(/usr/bin/defaults read com.apple.WindowManager GloballyEnabled 2>/dev/null)\" = 1 ]; then s=false; else s=true; fi; /usr/bin/defaults write com.apple.WindowManager GloballyEnabled -bool $$s", symbol: "stage" }
+        SystemEntry { name: "Show Desktop", command: "/usr/bin/open -a 'Mission Control' --args 1", symbol: "monitor" }
+        SystemEntry { name: "Eject All Disks", command: "/usr/bin/osascript -e 'tell application \"Finder\" to if (count of (disks whose ejectable is true)) > 0 then eject (disks whose ejectable is true)'", symbol: "eject" }
+        SystemEntry { name: "Open Trash", command: "/usr/bin/open ~/.Trash", symbol: "trash" }
         SystemEntry { name: "Empty Trash", command: "/usr/bin/osascript -e 'tell application \"Finder\" to if (count of items of trash) > 0 then empty trash'", symbol: "trash", confirm: true }
         SystemEntry { name: "Log Out", command: "/usr/bin/osascript -e 'tell application \"System Events\" to log out'", symbol: "log-out", confirm: true }
         SystemEntry { name: "Restart", command: "/usr/bin/osascript -e 'tell application \"System Events\" to restart'", symbol: "refresh", confirm: true }

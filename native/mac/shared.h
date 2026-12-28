@@ -15,6 +15,8 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
 NSWindow *bloodcast_palette_window(void);
 NSWindow *bloodcast_settings_window(void);
 NSScreen *bloodcast_pointed_screen(void);
+// The process the palette was opened over, or 0.
+int64_t bloodcast_target(void);
 // Copied pictures, for the hand-over to a fresh Bloodcast.
 NSData *bloodcast_pictures_packed(void);
 void bloodcast_pictures_unpack(const uint8_t *bytes, size_t len);

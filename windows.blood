@@ -1,0 +1,493 @@
+/// Windows of other apps: where each command puts the one in front, and the list of all that are open.
+///
+/// Everything is in whole points, counted down and to the right from the top left corner of the main display.
+/// What only the system can do is in `native/mac/windows.m` and `native/linux/windows.c`.
+namespace bloodcast
+
+@derive(Copy, Eq, Show)
+pub struct Frame {
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub w: i64 = 0
+    pub h: i64 = 0
+}
+
+/// What a command does to the window in front.
+@derive(Copy, Eq, Show)
+pub enum Spot {
+    LeftHalf
+    RightHalf
+    TopHalf
+    BottomHalf
+    CenterHalf
+    FirstThird
+    CenterThird
+    LastThird
+    FirstTwoThirds
+    CenterTwoThirds
+    LastTwoThirds
+    FirstFourth
+    SecondFourth
+    ThirdFourth
+    LastFourth
+    TopLeft
+    TopRight
+    BottomLeft
+    BottomRight
+    Maximize
+    AlmostMaximize
+    MaximizeHeight
+    MaximizeWidth
+    Center
+    Larger
+    Smaller
+    Restore
+    NextDisplay
+    PreviousDisplay
+    FullScreen
+    Minimize
+}
+
+/// The window in front, as the system tells of it.
+@derive(Copy, Eq)
+pub struct Front {
+    pub id: u64 = 0
+    pub frame: Frame = Frame {}
+    /// Its size can't be changed.
+    pub fixed: bool = false
+    pub full_screen: bool = false
+}
+
+/// Where a window was before the first command moved it, and where the last one left it. When it is somewhere
+/// else by now, the user has moved it, and that is the place to go back to.
+@derive(Eq)
+pub struct Moved {
+    pub id: u64
+    pub before: Frame
+    pub after: Frame
+}
+
+/// An open window in the list.
+pub struct OpenWindow {
+    pub id: u64
+    pub title: str
+    pub app: str
+    /// What its icon is drawn from.
+    pub path: str
+    pub minimized: bool = false
+}
+
+/// What the desktop lets Bloodcast do with other windows, as `Native.window_powers` tells it.
+pub const CAN_MOVE: u64 = 1
+pub const CAN_LIST: u64 = 2
+/// Both need a permission that the user has not given yet.
+pub const MUST_ASK: u64 = 4
+pub const CAN_MINIMIZE: u64 = 8
+pub const CAN_QUIT: u64 = 16
+/// Only asked for on Linux.
+pub const CAN_CLEAR: u64 = 32
+/// All of them, as on a Mac that has given the permission.
+const CAN_ALL: u64 = 27
+
+pub struct Windows {
+    pub powers: u64 = CAN_ALL
+    pub open: Vec<OpenWindow> = []
+    /// The list was asked for, for the view that is open now, and is not there yet.
+    pub waiting: bool = false
+    pub asked: bool = false
+    pub moved: Vec<Moved> = []
+}
+
+/// Whether the desktop lets Bloodcast do this. Some only take the orders that a window's own buttons give.
+pub fn Spot.is_possible(s: Spot, powers: u64) -> bool {
+    match s {
+        .Minimize => powers & CAN_MINIMIZE != 0u64
+        .Maximize | .FullScreen | .Restore => powers & (CAN_MOVE | CAN_MINIMIZE) != 0u64
+        _ => powers & CAN_MOVE != 0u64
+    }
+}
+
+/// More windows than anyone goes back to.
+priv const MAX_MOVED: u64 = 32
+/// The parts a display is cut into, on each side: halves, thirds, fourths and a margin of a twentieth all fit.
+priv const PARTS: i64 = 60
+/// How far a window may be from a spot and still count as being there. Terminals stop at whole letters.
+priv const NEAR: i64 = 24
+/// The least that Make Smaller leaves.
+priv const LEAST_W: i64 = 320
+priv const LEAST_H: i64 = 200
+
+/// Every command: what it does, its name and its symbol.
+pub fn window_commands() -> Vec<(Spot, str, str)> {
+    [
+        (.LeftHalf, "Left Half", "win-left")
+        (.RightHalf, "Right Half", "win-right")
+        (.TopHalf, "Top Half", "win-top")
+        (.BottomHalf, "Bottom Half", "win-bottom")
+        (.CenterHalf, "Center Half", "win-middle")
+        (.Maximize, "Maximize", "win-full")
+        (.AlmostMaximize, "Almost Maximize", "win-almost")
+        (.MaximizeHeight, "Maximize Height", "win-height")
+        (.MaximizeWidth, "Maximize Width", "win-width")
+        (.Center, "Center", "win-center")
+        (.Restore, "Restore", "win-restore")
+        (.Larger, "Make Larger", "win-larger")
+        (.Smaller, "Make Smaller", "win-smaller")
+        (.NextDisplay, "Next Display", "win-next")
+        (.PreviousDisplay, "Previous Display", "win-previous")
+        (.TopLeft, "Top Left Quarter", "win-top-left")
+        (.TopRight, "Top Right Quarter", "win-top-right")
+        (.BottomLeft, "Bottom Left Quarter", "win-bottom-left")
+        (.BottomRight, "Bottom Right Quarter", "win-bottom-right")
+        (.FirstThird, "First Third", "win-third-1")
+        (.CenterThird, "Center Third", "win-third-2")
+        (.LastThird, "Last Third", "win-third-3")
+        (.FirstTwoThirds, "First Two Thirds", "win-thirds-1")
+        (.CenterTwoThirds, "Center Two Thirds", "win-thirds-2")
+        (.LastTwoThirds, "Last Two Thirds", "win-thirds-3")
+        (.FirstFourth, "First Fourth", "win-fourth-1")
+        (.SecondFourth, "Second Fourth", "win-fourth-2")
+        (.ThirdFourth, "Third Fourth", "win-fourth-3")
+        (.LastFourth, "Last Fourth", "win-fourth-4")
+        (.FullScreen, "Toggle Full Screen", "win-expand")
+        (.Minimize, "Minimize", "win-minimize")
+    ]
+}
+
+/// The columns and rows that a spot covers, from and to, of the `PARTS` of a wide display.
+priv fn span_of(spot: Spot) -> Option<(i64, i64, i64, i64)> {
+    match spot {
+        .LeftHalf => .Some((0, 30, 0, 60))
+        .RightHalf => .Some((30, 60, 0, 60))
+        .TopHalf => .Some((0, 60, 0, 30))
+        .BottomHalf => .Some((0, 60, 30, 60))
+        .CenterHalf => .Some((15, 45, 0, 60))
+        .FirstThird => .Some((0, 20, 0, 60))
+        .CenterThird => .Some((20, 40, 0, 60))
+        .LastThird => .Some((40, 60, 0, 60))
+        .FirstTwoThirds => .Some((0, 40, 0, 60))
+        .CenterTwoThirds => .Some((10, 50, 0, 60))
+        .LastTwoThirds => .Some((20, 60, 0, 60))
+        .FirstFourth => .Some((0, 15, 0, 60))
+        .SecondFourth => .Some((15, 30, 0, 60))
+        .ThirdFourth => .Some((30, 45, 0, 60))
+        .LastFourth => .Some((45, 60, 0, 60))
+        .TopLeft => .Some((0, 30, 0, 30))
+        .TopRight => .Some((30, 60, 0, 30))
+        .BottomLeft => .Some((0, 30, 30, 60))
+        .BottomRight => .Some((30, 60, 30, 60))
+        .Maximize => .Some((0, 60, 0, 60))
+        .AlmostMaximize => .Some((3, 57, 3, 57))
+        _ => .None
+    }
+}
+
+/// Whether a spot is one of several strips side by side. On an upright display they lie on top of each other.
+priv fn is_strip(spot: Spot) -> bool {
+    spot is .CenterHalf | .FirstThird | .CenterThird | .LastThird | .FirstTwoThirds | .CenterTwoThirds | .LastTwoThirds | .FirstFourth | .SecondFourth | .ThirdFourth | .LastFourth
+}
+
+/// Where the first `n` of `PARTS` end on a side of `length`. Neighbours share this edge, so no gap opens
+/// between them.
+priv fn edge(length: i64, n: i64) -> i64 { (length * n * 2 + PARTS) / (PARTS * 2) }
+
+/// The place of a spot on a display, or `None` when it depends on the window.
+pub fn spot_frame(spot: Spot, area: Frame) -> Option<Frame> {
+    let .Some(s) = span_of(spot) else { return .None }
+    let turned = area.h > area.w && is_strip(spot)
+    let left = edge(area.w, if turned { s.2 } else { s.0 })
+    let right = edge(area.w, if turned { s.3 } else { s.1 })
+    let top = edge(area.h, if turned { s.0 } else { s.2 })
+    let bottom = edge(area.h, if turned { s.1 } else { s.3 })
+    .Some(Frame { x: area.x + left, y: area.y + top, w: right - left, h: bottom - top })
+}
+
+priv fn least(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+priv fn most(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+priv fn off_by(a: i64, b: i64) -> i64 { if a > b { a - b } else { b - a } }
+
+/// How much of `a` lies on `b`.
+priv fn shared_area(a: Frame, b: Frame) -> i64 {
+    let w = least(a.x + a.w, b.x + b.w) - most(a.x, b.x)
+    let h = least(a.y + a.h, b.y + b.h) - most(a.y, b.y)
+    if w > 0 && h > 0 { w * h } else { 0 }
+}
+
+/// The display that holds the most of a window, or the one nearest to it.
+pub fn display_of(frame: Frame, areas: Vec<Frame>) -> u64 {
+    let best: u64 = 0
+    let held: i64 = 0
+    let nearest: i64 = std.i64.MAX
+    for i in 0..areas.len() {
+        let here = shared_area(frame, areas[i])
+        let a = areas[i]
+        let away = off_by(frame.x + frame.w / 2, a.x + a.w / 2) + off_by(frame.y + frame.h / 2, a.y + a.h / 2)
+        if here > held || (held == 0 && here == 0 && away < nearest) {
+            best = i
+            held = here
+            nearest = away
+        }
+    }
+    best
+}
+
+/// The numbers of the displays from left to right, and from top to bottom where they are above each other.
+priv fn in_order(areas: Vec<Frame>) -> Vec<u64> {
+    let out: Vec<u64> = [i for i in 0..areas.len()]
+    out.sort_by { a, b =>
+        let p = areas[a]
+        let q = areas[b]
+        if p.x != q.x { p.x.cmp(q.x) } else { p.y.cmp(q.y) }
+    }
+    out
+}
+
+/// `frame` moved, and made smaller where it has to be, to lie on `area`.
+pub fn kept_on(frame: Frame, area: Frame) -> Frame {
+    let w = least(frame.w, area.w)
+    let h = least(frame.h, area.h)
+    Frame { x: most(area.x, least(frame.x, area.x + area.w - w)), y: most(area.y, least(frame.y, area.y + area.h - h)), w, h }
+}
+
+/// A frame of this size in the middle of `area`.
+priv fn centered(w: i64, h: i64, area: Frame) -> Frame {
+    kept_on(Frame { x: area.x + (area.w - w) / 2, y: area.y + (area.h - h) / 2, w, h }, area)
+}
+
+priv fn is_near(a: Frame, b: Frame) -> bool {
+    off_by(a.x, b.x) <= NEAR && off_by(a.y, b.y) <= NEAR && off_by(a.x + a.w, b.x + b.w) <= NEAR && off_by(a.y + a.h, b.y + b.h) <= NEAR
+}
+
+/// The spot that a window fills on `area`, if it does.
+pub fn spot_at(frame: Frame, area: Frame) -> Option<Spot> {
+    for c in window_commands() { if spot_frame(c.0, area) is .Some(f) { if is_near(frame, f) { return .Some(c.0) } } }
+    .None
+}
+
+/// A window that goes from one display to another. It fills the same spot there, or keeps its size and stands as
+/// far from the edges as before, in proportion.
+pub fn carried_over(frame: Frame, from: Frame, to: Frame) -> Frame {
+    if spot_at(frame, from) is .Some(spot) { if spot_frame(spot, to) is .Some(f) { return f } }
+    let w = least(frame.w, to.w)
+    let h = least(frame.h, to.h)
+    let room_x = from.w - frame.w
+    let room_y = from.h - frame.h
+    let x = if room_x > 0 { to.x + (frame.x - from.x) * (to.w - w) / room_x } else { to.x + (to.w - w) / 2 }
+    let y = if room_y > 0 { to.y + (frame.y - from.y) * (to.h - h) / room_y } else { to.y + (to.h - h) / 2 }
+    kept_on(Frame { x, y, w, h }, to)
+}
+
+/// One step larger or smaller around the same middle.
+priv fn resized(frame: Frame, area: Frame, grow: bool) -> Frame {
+    let dx = edge(area.w, 6)
+    let dy = edge(area.h, 6)
+    let w = if grow { frame.w + dx } else { most(frame.w - dx, least(frame.w, LEAST_W)) }
+    let h = if grow { frame.h + dy } else { most(frame.h - dy, least(frame.h, LEAST_H)) }
+    kept_on(Frame { x: frame.x + (frame.w - w) / 2, y: frame.y + (frame.h - h) / 2, w, h }, area)
+}
+
+/// What comes of a command: where the window goes, or why it stays.
+@derive(Eq)
+pub enum Going {
+    To(Frame)
+    Stays(str)
+}
+
+/// Where `spot` takes the window. `areas` are the usable parts of the displays, without the menu bar and the Dock.
+pub fn plan_move(spot: Spot, window: Front, areas: Vec<Frame>, moved: Vec<Moved>) -> Going {
+    if areas.len() == 0u64 { return .Stays("There is no display to put it on") }
+    if window.full_screen { return .Stays("This window is in full screen. Toggle Full Screen ends that") }
+    let at = display_of(window.frame, areas)
+    let area = areas[at]
+    let now = window.frame
+    if spot is .Restore {
+        let .Some(i) = moved.find_index(|m| m.id == window.id && is_near(m.after, now)) else { return .Stays("This window was not moved by Bloodcast") }
+        let back = moved[i].before
+        return .To(kept_on(back, areas[display_of(back, areas)]))
+    }
+    let goal = match spot {
+        .Center => centered(now.w, now.h, area)
+        .MaximizeHeight => Frame { y: area.y, h: area.h, ..now }
+        .MaximizeWidth => Frame { x: area.x, w: area.w, ..now }
+        .Larger => resized(now, area, true)
+        .Smaller => resized(now, area, false)
+        .NextDisplay | .PreviousDisplay => {
+            if areas.len() < 2u64 { return .Stays("There is only one display") }
+            let order = in_order(areas)
+            let here = order.find_index(|i| i == at) ?? 0u64
+            let next = (here + if spot is .NextDisplay { 1u64 } else { order.len() - 1u64 }) % order.len()
+            carried_over(now, area, areas[order[next]])
+        }
+        _ => spot_frame(spot, area) ?? now
+    }
+    .To(if window.fixed { fitted(goal, now, areas[display_of(goal, areas)]) } else { goal })
+}
+
+/// Where a window belongs whose size turned out other than `goal`, because the app has a least size or keeps it as
+/// it is. It stays at the edges of the display that `goal` touches, and else in the middle of `goal`.
+pub fn fitted(goal: Frame, got: Frame, area: Frame) -> Frame {
+    let left = goal.x == area.x
+    let right = goal.x + goal.w == area.x + area.w
+    let top = goal.y == area.y
+    let bottom = goal.y + goal.h == area.y + area.h
+    let x = if left && !right { goal.x } else if right && !left { goal.x + goal.w - got.w } else { goal.x + (goal.w - got.w) / 2 }
+    let y = if top && !bottom { goal.y } else if bottom && !top { goal.y + goal.h - got.h } else { goal.y + (goal.h - got.h) / 2 }
+    // The title bar has to stay in reach, whatever else does not fit.
+    Frame { x: most(area.x, least(x, area.x + area.w - got.w)), y: most(area.y, least(y, area.y + area.h - got.h)), w: got.w, h: got.h }
+}
+
+/// Whether a window that is at `got` has to be moved once more, because it has another size than asked for. One that
+/// is only a little smaller, as terminals are, stays: moving it would open a gap at the edge.
+pub fn needs_fitting(goal: Frame, got: Frame) -> bool { got.w > goal.w + 1 || got.h > goal.h + 1 || got.w < goal.w - NEAR || got.h < goal.h - NEAR }
+
+/// Remember where a window was, so that Restore finds the way back.
+pub fn note_move(mut moved: Vec<Moved>, id: u64, before: Frame, after: Frame, spot: Spot) {
+    let first = if moved.find_index(|m| m.id == id && is_near(m.after, before)) is .Some(i) { moved[i].before } else { before }
+    moved.retain(|m| m.id != id)
+    if spot is .Restore { return }
+    if moved.len() >= MAX_MOVED {
+        let oldest = moved[0].id
+        moved.retain(|m| m.id != oldest)
+    }
+    moved.push(Moved { id, before: first, after })
+}
+
+/// The list as text on one line, for the next start.
+pub fn moved_text(moved: Vec<Moved>) -> str {
+    std.text.join(["${m.id},${m.before.x},${m.before.y},${m.before.w},${m.before.h},${m.after.x},${m.after.y},${m.after.w},${m.after.h}" for m in moved], ",")
+}
+
+/// Read what `moved_text` wrote. Returns false when it is damaged.
+pub fn read_moved(text: str, mut out: Vec<Moved>) -> bool {
+    if text.len() == 0u64 { return true }
+    let p = text.split(",")
+    if p.len() % 9u64 != 0u64 { return false }
+    for i in 0..p.len() / 9u64 { out.push(Moved { id: whole(p[i * 9u64]).to_u64(), before: frame_at(p, i * 9u64 + 1u64), after: frame_at(p, i * 9u64 + 5u64) }) }
+    true
+}
+
+priv fn whole(text: str) -> i64 { try { std.text.parse_i64(text)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+
+priv fn frame_at(parts: Vec<str>, from: u64) -> Frame {
+    if parts.len() < from + 4u64 { return Frame {} }
+    Frame { x: whole(parts[from]), y: whole(parts[from + 1u64]), w: whole(parts[from + 2u64]), h: whole(parts[from + 3u64]) }
+}
+
+/// Read what `Native.window_front` tells: a line with the window's number, frame, and whether it has a fixed size
+/// and is in full screen, then a line with the frame of each display.
+pub fn read_front(told: str) -> (Option<Front>, Vec<Frame>) {
+    let lines = told.lines()
+    let areas: Vec<Frame> = []
+    for i in 1..lines.len() {
+        let area = frame_at(lines[i].split("\t"), 0u64)
+        if area.w > 0 && area.h > 0 { areas.push(area) }
+    }
+    if lines.len() == 0u64 { return (.None, move areas) }
+    let p = lines[0].split("\t")
+    if p.len() != 7u64 { return (.None, move areas) }
+    (.Some(Front { id: whole(p[0]).to_u64(), frame: frame_at(p, 1u64), fixed: p[5] == "1", full_screen: p[6] == "1" }), move areas)
+}
+
+/// Read the list of open windows: lines of a number, whether it is minimized, the path and name of its app, and its title.
+pub fn read_windows(told: str) -> Vec<OpenWindow> {
+    let out: Vec<OpenWindow> = []
+    for line in told.lines() {
+        let p = line.split("\t")
+        if p.len() != 5u64 { continue }
+        let title = one_line(p[4], 200u64)
+        out.push(OpenWindow { id: whole(p[0]).to_u64(), minimized: p[1] == "1", path: p[2].clone(), app: p[3].clone(), title: if title.len() > 0u64 { title } else { p[3].clone() } })
+    }
+    out
+}
+
+/// Move the window in front, or say why that can't be done.
+fn arrange(mut s: State, spot: Spot) needs { Native } {
+    s.windows.powers = Native.window_powers()
+    if s.windows.powers & MUST_ASK != 0u64 { return ask_rights(mut s, "Moving windows needs the permission that pasting needs") }
+    let told = front_window()
+    let .Some(window) = told.0 else {
+        let app = head_of(s.front_app, 60u64)
+        return finish(mut s, false, if app.len() > 0u64 { "$app has no window that can be moved" } else { "There is no window in front" })
+    }
+    let refused = "This window can’t be changed"
+    if spot is .FullScreen | .Minimize { return finish(mut s, Native.window_state(window.id, if spot is .FullScreen { 1u64 } else { 0u64 }) == 1u64, refused) }
+    // Where windows have a state for it, their own button undoes it too.
+    if spot is .Maximize && !window.full_screen && Native.window_state(window.id, 3u64) == 1u64 {
+        if front_window().0 is .Some(now) { note_move(mut s.windows.moved, window.id, window.frame, now.frame, spot) }
+        return finish(mut s, true, "")
+    }
+    let goal = match plan_move(spot, window, told.1, s.windows.moved) {
+        // The desktop may know better: one that arranges windows itself remembers which ones it had to let go of.
+        .Stays(why) => return finish(mut s, spot is .Restore && Native.window_state(window.id, 2u64) == 1u64, why)
+        .To(frame) => frame
+    }
+    let .Some(got) = put_window(window.id, goal) else { return finish(mut s, false, refused) }
+    if needs_fitting(goal, got) { got = put_window(window.id, fitted(goal, got, told.1[display_of(goal, told.1)])) ?? got }
+    if spot is .Restore { let _ = Native.window_state(window.id, 2u64) }
+    note_move(mut s.windows.moved, window.id, window.frame, got, spot)
+    finish(mut s, true, "")
+}
+
+priv fn front_window() -> (Option<Front>, Vec<Frame>) needs { Native } { read_front(text_from(4096u64) { mut out => Native.window_front(mut out) }) }
+
+/// Move a window, and return the frame it has then.
+priv fn put_window(id: u64, f: Frame) -> Option<Frame> needs { Native } {
+    let told = text_from(256u64) { mut out => Native.window_move(id, f.x, f.y, f.w, f.h, mut out) }
+    if told.len() == 0u64 { .None } else { .Some(frame_at(told.split("\t"), 0u64)) }
+}
+
+/// Ask for the open windows when their view opens, take them when they are there, and let go of them when it closes.
+fn poll_windows(mut s: State, visible: bool) needs { Native } {
+    let want = visible && s.mode is .Windows
+    if want != s.windows.asked {
+        s.windows.asked = want
+        s.windows.waiting = want && s.windows.powers & MUST_ASK == 0u64
+        if !want {
+            s.windows.open.clear()
+            Native.windows_forget()
+        } else if s.sandbox {
+            take_windows(mut s, "\n1\t0\t/System/Applications/Notes.app\tNotes\tShopping list\n2\t0\t/System/Applications/Calendar.app\tCalendar\tCalendar\n3\t0\t/System/Applications/Notes.app\tNotes\tIdeas for the garden\n4\t1\t/System/Applications/Preview.app\tPreview\tInvoice.pdf\n")
+        } else if s.windows.waiting { Native.windows_ask() }
+    }
+    if !want { return }
+    let nothing: Vec<u8> = []
+    let n = Native.windows_found(mut nothing)
+    if n > 0u64 { take_windows(mut s, text_from(n) { mut out => Native.windows_found(mut out) }) }
+}
+
+/// Linux only knows the word by which a program calls itself. Mostly that is the name of the file that starts it, or the
+/// end of that name, as in `org.gnome.Nautilus`.
+priv fn name_app(mut w: OpenWindow, apps: Vec<AppEntry>) {
+    let word = std.text.ascii_lower_str(w.path)
+    if word.len() == 0u64 { return }
+    let ending = ".$word"
+    let known: Option<u64> = .None
+    for i in 0..apps.len() {
+        let file = std.text.ascii_lower_str(file_name(apps[i].path))
+        let id = std.text.strip_suffix(file, ".desktop") ?? file
+        if id == word { known = .Some(i); break }
+        if known is .None && (id.ends_with(ending) || eq_ci(apps[i].name, word)) { known = .Some(i) }
+    }
+    let untitled = w.title == w.app
+    if known is .Some(i) {
+        w.app = apps[i].name.clone()
+        w.path = apps[i].path.clone()
+    } else {
+        let parts = w.app.split(".")
+        let last = parts[parts.len() - 1u64]
+        if last.len() > 0u64 && last.byte(0u64) < 128u8 {
+            let name = std.text.ascii_upper_str(last[0u64..1u64].clone())
+            name.push(last[1u64..])
+            w.app = move name
+        }
+    }
+    if untitled { w.title = w.app.clone() }
+}
+
+pub fn take_windows(mut s: State, told: str) {
+    s.windows.open = read_windows(told)
+    if s.os is .Linux { for w in mut s.windows.open { name_app(mut w, s.apps) } }
+    s.windows.waiting = false
+    s.dirty = true
+    if s.mode is .Windows { rebuild_around(mut s) }
+}

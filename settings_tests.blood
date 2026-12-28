@@ -62,7 +62,7 @@ test "turning the history off empties it" {
 
 test "the paste switch asks macOS first, then turns pasting off and on" {
     let s = opened()
-    assert !pastes(s) && paste_line(s) == "Return only copies until macOS allows it"
+    assert !pastes(s) && paste_line(s) == "Off until macOS allows it, like window commands and media keys"
     update(mut s, .Pane(.Flip(.Paste)))
     assert s.pane.want_paste && s.prefs.paste && s.changed.len() == 0u64
     s.pane.want_paste = false

@@ -28,7 +28,7 @@ fn load_fixture(mut s: State) needs { std.sys.Fs } {
     s.home = "/Users/you"
     add_apps_from(mut s.apps, "/System/Applications", 1u64)
     settle_apps(mut s.apps, s.home)
-    s.system = builtin_system(s.os)
+    s.system = builtin_system(s.os, Desk { tools: TOOLS.clone() })
     s.settings = settings_panes(s.os)
     let skipped: Vec<u64> = []
     s.commands = parse_commands(default_commands(s.os, s.os.own_folder()), mut skipped)
@@ -75,7 +75,8 @@ fn expect(mut c: SelfCheck, name: str, ok: bool) needs { Native, std.sys.Stdio }
 fn icons_complete() -> bool needs { Native } {
     let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "choose", "clipboard", "command", "equals", "external-link", "file-text", "globe", "info", "link", "more", "out", "return", "search", "sliders", "terminal"]
     for c in builtin_commands() { names.push(c.value.clone()) }
-    for e in builtin_system(this_os()) { names.push(e.symbol.clone()) }
+    for e in builtin_system(this_os(), Desk { tools: TOOLS.clone() }) { names.push(e.symbol.clone()) }
+    for c in window_commands() { names.push(c.2.clone()) }
     let bytes = Vec.filled<u8>(4096u64, 0u8)
     for n in names {
         if Native.draw_icon(1u64, 16.0, 16.0, 1.0, 0xFFFFFFu32, n, mut bytes) != 16u64 { return false }
@@ -162,6 +163,11 @@ fn check_first_shortcut(mut c: SelfCheck, mut p: PaletteWindow, mut s: State) ne
     s.toggle = false
 }
 
+/// What Settings shows of a recording, to tell a key that never came from one that was refused.
+fn recording_now(s: State) -> str needs { Native } {
+    "${if s.pane.recording { "recording" } else { "not recording" }}, state ${Native.form_state()}, says '${s.pane.note}'"
+}
+
 /// Run the next step once its wait has passed: check what the last input did, then post another.
 fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Stdio } {
     let now = std.sys.Clock.now()
@@ -171,8 +177,11 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
     // The main loop handles actions and hide requests after this check.
     if c.turns == 1u64 && (s.want_hide || !(s.action is .None)) { return }
     // Some things take a slow Mac a few seconds: to bring Settings to the front, to open the palette beside it,
-    // to make the first picture of a file, and to close Quick Look. They have to happen, but not by the next step.
+    // to make the first picture of a file, to hand over a key, and to close Quick Look. They have to happen, but not
+    // by the next step.
     let there = match c.step {
+        31 | 43 => s.pane.note_bad
+        32 => s.prefs.hotkey == "ctrl+option+k"
         49 => Native.form_state() == 31u64
         50 => p.visible
         51 => s.results.len() > 0u64 && shows_picture(s)
@@ -346,11 +355,11 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             Native.form_key(107u64, 40u64, 2u64)
         }
         31 => {
-            expect(mut c, "Shift alone is refused and recording goes on", s.pane.recording && s.pane.note_bad)
+            expect(mut c, "Shift alone is refused and recording goes on (${recording_now(s)})", s.pane.recording && s.pane.note_bad)
             Native.form_key(107u64, 40u64, 12u64)
         }
         32 => {
-            expect(mut c, "a good shortcut is taken", !s.pane.recording && s.prefs.hotkey == "ctrl+option+k")
+            expect(mut c, "a good shortcut is taken (${recording_now(s)})", !s.pane.recording && s.prefs.hotkey == "ctrl+option+k")
             let _ = Native.form_press("side:0")
             Native.form_key(50u64, 19u64, 1u64)
         }
@@ -405,7 +414,7 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             Native.form_key(107u64, 40u64, 12u64)
         }
         43 => {
-            expect(mut c, "the shortcut that opens Bloodcast is not given twice", !s.pane.recording && s.pane.note_bad && shortcut_of(s, "view:clipboard") == "shift+cmd+v")
+            expect(mut c, "the shortcut that opens Bloodcast is not given twice (${recording_now(s)})", !s.pane.recording && s.pane.note_bad && shortcut_of(s, "view:clipboard") == "shift+cmd+v")
             save_window(mut c, "18-shortcut-taken", true)
             Native.form_key(102u64, 3u64, 1u64)
             for ch in "calendar".chars() { Native.form_key(ch.to_u64(), 0u64, 0u64) }
@@ -636,36 +645,76 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         }
         82 => {
             expect(mut c, "Return on an emoji acts once", c.dropped == 5u64)
+            update(mut s, .SetMode(.Windows))
+        }
+        83 => {
+            expect(mut c, "open windows are listed, minimized ones last", s.mode is .Windows && s.results.len() == 4u64 && s.results[0].title == "Shopping list" && s.results[3].section == "Minimized")
+            save_palette(mut c, s, p, "40-windows")
+            update(mut s, .SetMode(.All))
+            post_text(p.sh, "bottom r")
+        }
+        84 => {
+            expect(mut c, "a window command is found by its name", s.results.len() > 0u64 && s.results[0].action is .Arrange(.BottomRight))
+            save_palette(mut c, s, p, "41-window-command")
+            post_key(p.sh, 13)
+        }
+        85 => {
+            expect(mut c, "and Return carries it out", c.dropped == 6u64)
+            update(mut s, .SetQuery("quit all apps"))
+            post_key(p.sh, 13)
+        }
+        86 => {
+            expect(mut c, "Quit All Apps asks first, with Cancel selected", s.menu.open && s.menu.sel == 0u64 && c.dropped == 6u64)
+            update(mut s, .CloseMenu)
+            update(mut s, .SetQuery("100 usd to eur"))
+            // Nothing answers there, and it is this computer.
+            Native.ask_rates("https://127.0.0.1:9/")
+            s.dirty = true
+        }
+        87 => {
+            expect(mut c, "currencies are off until they are turned on", !s.prefs.currency && s.results.len() > 0u64 && s.results[0].action is .OpenPage(_))
+            save_palette(mut c, s, p, "42-currency-off")
+            update(mut s, .Pane(.Flip(.Currency)))
+            heard_rates(mut s, "<Cube time='2026-12-24'><Cube currency='USD' rate='1.0695'/></Cube></Envelope>", s.now)
+            s.dirty = true
+        }
+        88 => {
+            expect(mut c, "and are converted with rates that are here", s.results.len() > 0u64 && s.results[0].title == "€93.50" && !s.rates.asking)
+            save_palette(mut c, s, p, "43-currency")
+            let bytes = Vec.filled<u8>(64u64, 0u8)
+            expect(mut c, "no rates come from where there are none", Native.rates(mut bytes) == 0)
+            update(mut s, .Pane(.Flip(.Currency)))
+            update(mut s, .SetMode(.Emoji))
             update(mut s, .SetQuery(""))
             s.only = ALL_SYMBOLS.clone()
             rebuild(mut s)
             s.dirty = true
         }
-        83 => {
+        89 => {
             expect(mut c, "the symbols stand alone", s.results.len() > 500u64 && s.results[0].payload == "→")
             save_palette(mut c, s, p, "39-symbols")
             update(mut s, .SetMode(.Menus))
             s.dirty = true
         }
-        84 => {
+        90 => {
             expect(mut c, "Menu Items lists what the app in front has", s.app_menus.state is .Read && s.results.len() == 7u64)
-            save_palette(mut c, s, p, "40-menus")
+            save_palette(mut c, s, p, "44-menus")
             post_text(p.sh, "folders")
         }
-        85 => {
+        91 => {
             expect(mut c, "typing finds a menu item", s.results.len() == 1u64 && s.results[0].title == "Show Folders")
             post_key(p.sh, 13)
         }
-        86 => {
-            expect(mut c, "Return chooses it once", c.dropped == 6u64)
+        92 => {
+            expect(mut c, "Return chooses it once", c.dropped == 7u64)
             update(mut s, .SetQuery(""))
             s.app_menus = AppMenus { state: .Denied }
             rebuild(mut s)
             s.dirty = true
         }
-        87 => {
+        93 => {
             expect(mut c, "without the permission one row asks for it", s.results.len() == 1u64 && s.results[0].action is .AllowPaste)
-            save_palette(mut c, s, p, "41-menus-not-allowed")
+            save_palette(mut c, s, p, "45-menus-not-allowed")
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

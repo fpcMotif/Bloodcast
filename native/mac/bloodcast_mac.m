@@ -844,6 +844,7 @@ static const struct { const char *name, *svg; } k_icons[] = {
     {"folder", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.25 11.25 V4.75 a1.5 1.5 0 0 1 1.5 -1.5 H6.1 L7.75 5.25 H12.25 a1.5 1.5 0 0 1 1.5 1.5 V11.25 a1.5 1.5 0 0 1 -1.5 1.5 H3.75 a1.5 1.5 0 0 1 -1.5 -1.5 Z\"/></svg>"},
     {"image", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.75 2.75 H12.25 a1.5 1.5 0 0 1 1.5 1.5 V11.75 a1.5 1.5 0 0 1 -1.5 1.5 H3.75 a1.5 1.5 0 0 1 -1.5 -1.5 V4.25 a1.5 1.5 0 0 1 1.5 -1.5 Z M4.5 13 L9.5 8 L13.5 11.5 M5.75 6.25 h0.01\"/></svg>"},
     {"book", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.75 10.75 H4.75 a1.5 1.5 0 0 0 0 3 H12.75 V2.25 H4.75 a1.5 1.5 0 0 0 -1.5 1.5 V12.25\"/></svg>"},
+    {"smile", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.25 8 a5.75 5.75 0 1 0 11.5 0 a5.75 5.75 0 1 0 -11.5 0 Z M5.5 9.5 a2.9 2.9 0 0 0 5 0 M6 6.25 h0.01 M10 6.25 h0.01\"/></svg>"},
     {"choose", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 6 L8 2.5 L11.5 6 M4.5 10 L8 13.5 L11.5 10\"/></svg>"},
     {"out", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.75 11.25L11.25 4.75M5.75 4.75H11.25V10.25\"/></svg>"},
     {"more", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"#000\"><circle cx=\"3\" cy=\"8\" r=\"1.4\"/><circle cx=\"8\" cy=\"8\" r=\"1.4\"/><circle cx=\"13\" cy=\"8\" r=\"1.4\"/></svg>"},
@@ -1444,6 +1445,7 @@ static NSData *file_icon(NSString *path, size_t side) {
 // side in pixels, 0 when `name` has no icon, or all ones while it is being made.
 //   kind 0: the icon of the app or file at path `name`, or of Bloodcast itself when `name` is empty
 //   kind 1: icon `name` in colour `ink`
+//   kind 2: the emoji `name`
 uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, uint32_t ink,
                              const uint8_t *name, size_t name_len, uint8_t *out, size_t cap) {
     @autoreleasepool {
@@ -1452,6 +1454,7 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
         memset(out, 0, side * side * 4);
         NSString *n = [[NSString alloc] initWithBytes:name length:name_len encoding:NSUTF8StringEncoding];
         if (!n) return 0;
+        if (kind == 2) return bloodcast_emoji_draw(n, box, pt, scale, out, cap);
         if (kind == 1) {
             NSData *mask = icon_coverage(n, pt, scale, side);
             if (!mask) return 0;

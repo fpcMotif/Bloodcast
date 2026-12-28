@@ -1,7 +1,7 @@
 namespace bloodcast
 
 priv fn right(q: str) -> str {
-    answer(q) ?? "none"
+    if answer(q, Moment {}) is .Some(a) { a.text.clone() } else { "none" }
 }
 
 test "unit conversions" {
@@ -60,4 +60,64 @@ test "every unit has its exact size" {
     assert right("128 fl oz to gal") == "1 gal" && right("1 tib to gib") == "1024 GiB" && right("1 mi to yd") == "1760 yd"
     assert right("16 oz to lb") == "1 lb" && right("10 kn to kmh") == "18.52 km/h"
     assert right("-459.67 f to k") == "0 K" && right("0 k to f") == "-459.67 °F"
+}
+
+test "amounts of several parts" {
+    for q in ["5 ft 11 in to cm", "5'11\" in cm", "5'11 in cm", "5ft11 to cm", "5 feet 11 inches in cm", "5’ 11” to cm"] { assert right(q) == "180.34 cm" }
+    assert right("6ft2 in cm") == "187.96 cm" && right("2h 30m in minutes") == "150 min" && right("5 km + 300 m") == "5.3 km" && right("1 kg + 500 g in lb") == "3.306933933 lb"
+    assert right("11 in 5 ft to cm") == "none" && right("5 km + 3 kg") == "none" && right("20 c + 5 c") == "none"
+    let a = answer("180 cm to ft", Moment {}) ?? Answer { text: "" }
+    assert a.text == "5.905511811 ft" && a.note == "5 ft 10.9 in"
+}
+
+test "conversions may be asked for in words" {
+    assert right("convert 5 km to m") == "5000 m" && right("how many ounces in a pound") == "16 oz" && right("how many feet are in 2 miles") == "10,560 ft"
+    assert right("two cups to tbsp") == "32 tbsp" && right("half a cup in tbsp") == "8 tbsp" && right("5 km = m") == "5000 m" && right("5 km -> m") == "5000 m"
+    assert right("how many people live in tokyo") == "none" && right("how many miles") == "none"
+}
+
+test "the same name counts in the family that is asked for" {
+    assert right("8 oz to ml") == "236.5882365 mL" && right("8 oz to g") == "226.796185 g" && right("12 pt to px") == "16 px" && right("2 pt to cups") == "4 cups"
+    assert right("100 Mbps to MB/s") == "12.5 MB/s" && right("8 Mb to MB") == "1 MB" && right("1 mb to kb") == "1000 kB"
+}
+
+test "area, energy, pressure, fuel and the rest" {
+    assert right("1 acre in sqft") == "43,560 ft²" && right("1 m3 to l") == "1000 L" && right("1 kwh to kj") == "3600 kJ" && right("1 atm to kpa") == "101.325 kPa"
+    assert right("180 degrees to rad") == "3.141592654 rad" && right("24px to rem") == "1.5 rem" && right("1 year to days") == "365 d" && right("12 months to years") == "1 year"
+    let there = right("30 mpg to l/100km")
+    assert there == "7.840486111 L/100 km" && right("7.840486111 l/100km to mpg") == "30 mpg" && right("0 mpg to l/100km") == "none"
+}
+
+test "every unit has a name to show, and can be converted to every other of its family" {
+    let all = units()
+    for i in 0..all.len() {
+        for j in 0..all.len() {
+            if i == j || all[i].family != all[j].family { continue }
+            if quantity(all, all[i].family, "1 ${all[i].names[0]}") is .Some(q) {
+                assert q.unit == i && converted(all, q, j) is .Some(_)
+            } else { assert false }
+        }
+    }
+}
+
+test "large numbers are shown in threes and copied without commas" {
+    let a = answer("1234567*2", Moment {}) ?? Answer { text: "" }
+    assert a.text == "2,469,134" && a.copy == "2469134" && right("1234*2") == "2468" && right("100000/7") == "14,285.7142857143"
+    assert grouped("-1234567.5 km") == "-1,234,567.5 km" && grouped("0xFFFFF") == "0xFFFFF" && grouped("12345e3") == "12345e3"
+}
+
+test "ordinary searches have no answer" {
+    let m = Moment { now: 1798468920, offset: -18000, zone: "America/New_York" }
+    for q in [
+        "may", "march", "sun", "10 in", "5 m", "3 d", "now", "today", "tomorrow", "time", "date", "calendar", "time zones", "screen time", "time in a bottle"
+        "next week", "last christmas", "monday", "black friday", "friday the 13th", "monday to friday", "march madness", "12 monkeys", "28 days later"
+        "two weeks notice", "9 to 5", "3:10 to yuma", "7-eleven", "one plus 7", "5 to 10", "1 to 1", "50 of 100", "7 out of 10", "log 2024", "round 2", "season 1 episode 2"
+        "version 1.2.3", "192.168.1.1", "16:9", "16:9 to 4:3", "9:41", "5pm", "in time", "in a minute", "windows 11", "iphone 15 pro max", "mp3 to wav", "utf-8", "sha-256", "7zip"
+        "4k video", "couch to 5k", "3d to 2d", "1st", "4th of july", "march 3", "2026-12-28", "invoice 2024-03", "taxes 2024", "2024 to 2025", "week 12", "day 1", "room 101", "c++17", "c 17"
+        "raspberry pi 4", "e-mail", "2x", "toy story 2 & 3", "km to miles", "c to f", "usd to eur", "$$HOME", "tip", "split view", "20% off", "tax return 2024", "age of empires 2", "born in 1990"
+        "week number 3 notes", "new york times", "flight london to new york", "in paris", "3 days in rome", "10 days in a madhouse", "7 years in tibet", "90 day fiance", "timer 5 min"
+        "remind me in 5 minutes", "meeting at 3pm", "how old is taylor swift", "what is love", "what time is it", "1/4 cup", "half life 2", "sum 41", "mean girls 2", "3 times a lady", "10 percent happier"
+        "50 first dates", "8 1/2", "git log -5", "kill -9 1234", "http 404", "error -50", "555 1234", "covid-19", "m3 max", "gpt-4", "python 3.12", "photo 1 (2)", "file (1)", "e=mc2", "notepad++"
+        "0 to 100", "two and a half men", "27 in monitor", "2 in 1", "1 in 5", "5 in c", "32 in tv", "5 feet apart"
+    ] { assert answer(q, m) is .None }
 }

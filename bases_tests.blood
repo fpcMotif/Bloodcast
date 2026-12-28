@@ -1,0 +1,23 @@
+namespace bloodcast
+
+priv fn based(q: str) -> str { if answer(q, Moment {}) is .Some(a) { a.text.clone() } else { "none" } }
+
+test "numbers change their base" {
+    assert based("255 in hex") == "0xFF" && based("0xff to decimal") == "255" && based("0b1010 to decimal") == "10" && based("255 to octal") == "0o377"
+    assert based("ff hex to decimal") == "255" && based("hex ff to binary") == "0b1111 1111" && based("10 to base 3") == "101" && based("-5 to binary") == "-0b101"
+    assert based("0xff + 1 in hex") == "0x100" && based("1/3 as a decimal") == "0.3333333333" && based("2026 in roman numerals") == "MMXXVI"
+}
+
+test "long numbers keep all their digits" {
+    assert based("0xffffffffffffffff to decimal") == "18,446,744,073,709,551,615" && based("0xffffffffffffffff") == "18,446,744,073,709,551,615"
+    assert based("18446744073709551615 to hex") == "0xFFFFFFFFFFFFFFFF"
+}
+
+test "binary is shown in fours and copied without spaces" {
+    let a = answer("255 to binary", Moment {}) ?? Answer { text: "" }
+    assert a.text == "0b1111 1111" && a.copy == "0b11111111" && a.note == "Hex 0xFF"
+}
+
+test "what is no number in a base has no answer" {
+    for q in ["hex to rgb", "binary to text", "10 to hex tiles", "25 in dec", "10 to oct", "1.5 in hex", "zz hex to decimal", "10 to base 1", "10 to base 99", "0 in roman", "hex ff", "255 to decimal"] { assert based(q) == "none" }
+}

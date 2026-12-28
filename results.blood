@@ -14,6 +14,7 @@ pub enum Kind {
     File
     /// A line that a command printed.
     Printed
+    Emoji
     MenuItem
 }
 
@@ -69,6 +70,8 @@ pub enum Action {
     /// Look up the time, the clipboard and the like, fill them in and use the text.
     Fill(Template)
     SaveSnippet { name: str, text: str }
+    /// Add a line to the user's commands.
+    SaveLink { name: str, link: str }
 }
 
 pub struct ResultItem {
@@ -112,6 +115,7 @@ pub fn action_of(s: State, item: ResultItem) -> Action {
     let text: Option<str> = match item.kind {
         .Clipboard => if s.clipboard.get_view(item.source) is .Some(c) { .Some(c.text.clone()) } else { .None }
         .Snippet => if s.snippets.get_view(item.source) is .Some(n) { .Some(n.body.clone()) } else { .None }
+        .Emoji => .Some(item.payload.clone())
         _ => return item.action.clone()
     }
     let .Some(t) = move text else { return .None }
@@ -243,6 +247,7 @@ priv fn view_named(kind: str) -> Option<Mode> {
         "files" => .Some(.Files)
         "screenshots" => .Some(.Screenshots)
         "snippets" => .Some(.Snippets)
+        "emoji" => .Some(.Emoji)
         "menus" => .Some(.Menus)
         _ => .None
     }
@@ -250,13 +255,22 @@ priv fn view_named(kind: str) -> Option<Mode> {
 
 priv fn add_builtin(mut out: Vec<ResultItem>, s: State, f: Search) {
     for c in builtin_commands() {
+        // What is made would not be found.
+        if (c.kind == "new-snippet" && !s.prefs.snippets) || (c.kind == "new-link" && !s.prefs.commands) { continue }
         // Few apps on Linux let others see their menus.
         if c.kind == "menus" && s.os is .Linux { continue }
         // Only the views are worth remembering: the rest is housekeeping.
         let view = view_named(c.kind) is .Some(_)
         let key = if view { "view:${c.kind}" } else { "" }
-        let .Some(score) = rank(f, fit_score(f, c.name, "Bloodcast"), if view { 5 } else { -10 }, key) else { continue }
-        let action: Action = if view_named(c.kind) is .Some(m) { .Go(m) } else if c.kind == "reload" { .Reload } else { .OpenSettings }
+        let .Some(score) = rank(f, fit_score(f, c.name, if c.kind.starts_with("new-") { "Create Add Save" } else { "Bloodcast" }), if view { 5 } else { -10 }, key) else { continue }
+        let action: Action = if view_named(c.kind) is .Some(m) { .Go(m) } else {
+            match c.kind {
+                "reload" => .Reload
+                "new-snippet" => ask_snippet()
+                "new-link" => ask_link("")
+                _ => .OpenSettings
+            }
+        }
         add(mut out, ResultItem {
             kind: .Command, title: c.name.clone(), payload: c.value.clone()
             action, score, key, section: "Commands"
@@ -442,16 +456,16 @@ pub fn rebuild(mut s: State) {
                 lead_with_habits(mut out, s, f)
             } else {
                 add_aliased(mut out, s, typed)
-                let sum = answer(typed)
+                let sum = answer(typed, Moment { now: s.now, offset: s.utc_offset, zone: s.zone.clone(), style: s.style })
                 if out.len() == 0u64 && sum is .None {
                     f.guess = true
                     add_all(mut out, s, f, false)
                 }
                 for r in mut out { r.section = if f.guess { "Did you mean" } else { "Results" } }
-                if sum is .Some(text) {
+                if sum is .Some(a) {
                     // Whoever types 8x8 and has an app of that name means the app.
                     for r in mut out { if r.kind is .App && find_ci(f.q, plain(r.title), 0u64) == .Some(0u64) { r.score += SUM_SCORE } }
-                    out.push(ResultItem { kind: .Calculator, title: text.clone(), payload: "equals", action: .Copy(text.clone()), score: SUM_SCORE, section: "Answer" })
+                    out.push(ResultItem { kind: .Calculator, title: a.text.clone(), note: a.note.clone(), payload: "equals", action: .Copy(if a.copy.len() > 0u64 { a.copy.clone() } else { a.text.clone() }), score: SUM_SCORE, section: "Answer" })
                 }
             }
         }
@@ -461,6 +475,14 @@ pub fn rebuild(mut s: State) {
             add_snippets(mut out, s, f)
             if !empty { for r in mut out { r.section = "Results" } }
         }
+        .Emoji => {
+            if s.emoji.list.len() == 0u64 { s.emoji.list = read_emoji(EMOJI_DATA) }
+            add_emoji(mut out, s, f, typed)
+            if out.len() == 0u64 && !empty {
+                f.guess = true
+                add_emoji(mut out, s, f, typed)
+            }
+        }
         .Menus => add_app_menus(mut out, s, f),
     }
     sort_results(mut out)
@@ -469,7 +491,7 @@ pub fn rebuild(mut s: State) {
         // Last, because they come a moment later: nothing above them moves.
         add_files(mut out, s, f.q)
     }
-    if s.mode.is_grid() { place_tiles(mut out) }
+    if s.mode.is_grid() { place_tiles(mut out, s.mode.grid().across) }
     s.results = out
     normalize(mut s)
 }

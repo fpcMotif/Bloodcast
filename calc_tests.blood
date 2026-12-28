@@ -94,7 +94,7 @@ test "nothing that nests can exhaust the stack" {
             text.push("1")
             let _ = try evaluate(text)
             let _ = quick(text)
-            let _ = answer(text)
+            let _ = answer(text, Moment {})
         }
     }
     assert rejects(repeated("-", 100000u64)) && rejects(repeated("(", 60u64))
@@ -127,7 +127,7 @@ test "very large and small results do not pretend to be exact" {
     assert format_value(999999999999999.0) == "999999999999999"
     assert format_value(1.0e15) == "1e15" && format_value(-2.5e20) == "-2.5e20"
     assert format_value(0.0000001) == "1e-7"
-    assert (quick("2^1000") ?? "").len() < 20u64 && (quick("99999999999*99999999999") ?? "").ends_with("e21")
+    assert (quick("2^1000") ?? "").len() < 20u64 && (quick("9999999999999.5*99999999999") ?? "").ends_with("e23")
     assert quick("10^400") is .None
 }
 
@@ -182,11 +182,45 @@ test "dates and phone numbers are not sums, unless asked" {
     }
     assert quick("=2026-12-26") is .Some { value: "1988" } && quick("2026 - 12 - 26") is .Some { value: "1988" }
     assert quick("100-20-30") is .Some { value: "50" } && quick("150-1200") is .Some { value: "-1050" }
-    assert quick("2000/10/5") is .Some { value: "40" } && quick("99999999999999999999999-1") is .Some { value: "1e23" }
+    assert quick("2000/10/5") is .Some { value: "40" } && quick("99999999999999999999999-1") is .Some { value: "99999999999999999999998" }
 }
 
 test "log is the decimal logarithm, and functions of constants need no digit" {
     assert val("log(100)") == 2.0 && val("ln(e^2)") == 2.0
     assert quick("sqrt(pi)") is .Some { value: "1.7724538509" }
     assert quick("rest(api)") is .None && quick("e-mail") is .None && quick("pi") is .None
+}
+
+test "whole numbers are exact beyond the digits of a float" {
+    assert quick("2^64") is .Some { value: "18446744073709551616" } && quick("2^53+1") is .Some { value: "9007199254740993" }
+    assert quick("20!") is .Some { value: "2432902008176640000" } && quick("-(10^18) - 1") is .Some { value: "-1000000000000000001" }
+    // Too long to read.
+    assert quick("2^100") is .Some { value: "1.2676506002e30" } && quick("9^9^9^9") is .None && quick("171!") is .None
+}
+
+test "remainders, factorials and bits" {
+    assert val("10 % 3") == 1.0 && val("17 mod 5") == 2.0 && val("-7 mod 3") == 2.0 && val("100+10%") == 110.0 && val("50% * 3") == 1.5
+    assert val("5!") == 120.0 && val("5!/3!") == 20.0 && val("2^3!") == 64.0 && rejects("(-1)!") && rejects("1.5!")
+    assert val("0xff & 0x0f") == 15.0 && val("5 xor 3") == 6.0 && val("1 | 6") == 7.0 && val("1 << 10") == 1024.0 && val("1024 >> 3") == 128.0
+    assert val("1 << 2 + 1") == 8.0 && val("0b1010 + 0o17") == 25.0 && rejects("1.5 & 1") && rejects("0b12") && rejects("1 << 2000")
+    assert quick("10 mod 0") is .Some { value: "Undefined" } && quick("1 & 2") is .None && quick("1 & 2 & 3") is .None
+}
+
+test "sums may be asked for in words" {
+    assert quick("what is 5+3?") is .Some { value: "8" } && quick("3 times 4") is .Some { value: "12" } && quick("100 divided by 8") is .Some { value: "12.5" }
+    assert quick("square root of 144") is .Some { value: "12" } && quick("2 to the power of 10") is .Some { value: "1024" } && quick("5 squared") is .Some { value: "25" }
+    assert quick("half of 90") is .Some { value: "45" } && quick("2/3 of 90") is .Some { value: "60" } && quick("15 percent of 80") is .Some { value: "12" }
+    assert quick("average of 3, 5 and 10") is .Some { value: "6" } && quick("sum of 1, 2 and 3") is .Some { value: "6" }
+    assert quick("5k + 3k") is .Some { value: "8000" } && quick("2 million / 4") is .Some { value: "500000" } && quick("5k") is .None && quick("=5k") is .Some { value: "5000" }
+}
+
+test "angles may be in degrees, and functions take what they can" {
+    assert val("sin(30°)") > 0.4999 && val("sin(30°)") < 0.5001 && val("cos(60 deg)") > 0.4999 && val("cbrt(27)") == 3.0 && val("sqrt 16 + 9") == 13.0
+    assert val("max(1,2,3)") == 3.0 && val("avg(1,2,3,4)") == 2.5 && val("log(8, 2)") == 3.0 && val("gcd(12, 18)") == 6.0 && val("lcm(4, 6)") == 12.0 && val("round(3.14159, 2)") == 3.14
+    assert rejects("sin()") && rejects("max()") && rejects("asin(2)")
+}
+
+test "what people write with the signs of a sum is not always one" {
+    for q in ["24/7", "9/11", "50/50", "2024-2025", "2024/25", "1996-99", "2026-12", "555-1234", "11/22/63", "(14)", "100%", "2 e", "2011-03-23."] { assert quick(q) is .None }
+    assert quick("=24/7") is .Some { value: "3.4285714286" } && quick("2025-2024") is .Some { value: "1" } && quick("3/4") is .Some { value: "0.75" }
 }

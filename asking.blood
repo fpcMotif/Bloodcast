@@ -9,8 +9,9 @@ pub enum Then {
     Paste
     Copy
     Run
-    /// Keep it as a snippet, under the name that was asked for.
+    /// Keep it as a snippet or as a link, under the name that was asked for.
     Save
+    SaveLink
 }
 
 @derive(Eq)
@@ -48,7 +49,8 @@ pub fn begin(t: Template, snippets: Vec<SnippetEntry>, home: str) -> Action {
 
 /// What to do with `t` when all its questions are answered.
 pub fn conclude(t: Template, snippets: Vec<SnippetEntry>, home: str) -> Action {
-    if t.then is .Save { return .SaveSnippet { name: if t.answers.len() > 0u64 { t.answers[0u64].1.clone() } else { "" }, text: t.text.clone() } }
+    if t.then is .Save { return .SaveSnippet { name: told(t, "name"), text: if t.text.len() > 0u64 { t.text.clone() } else { told(t, "text") } } }
+    if t.then is .SaveLink { return .SaveLink { name: told(t, "name"), link: if t.text.len() > 0u64 { t.text.clone() } else { told(t, "address") } } }
     let pieces = pieces_of(t.text, snippets)
     if needs_now(pieces) { return .Fill(t.clone()) }
     use_filled(t, fill_in(pieces, Given { answers: t.answers.clone() }, t.into).text, home)
@@ -61,9 +63,12 @@ pub fn use_filled(t: Template, text: str, home: str) -> Action {
         .Paste => .Paste(text.clone())
         .Copy => .Copy(if t.into is .Link | .Path { open_target(text, home) } else { text.clone() })
         .Run => .RunShell(Shell { name: t.name.clone(), command: text.clone(), users: true, printed: t.printed })
-        .Save => .None
+        .Save | .SaveLink => .None
     }
 }
+
+/// The answer to the question called `key`.
+priv fn told(t: Template, key: str) -> str { if t.answers.find_index(|a| a.0 == key) is .Some(at) { t.answers[at].1.clone() } else { "" } }
 
 /// The template of a line of `commands.tsv`.
 pub fn command_template(c: CommandEntry) -> Template {
@@ -73,9 +78,21 @@ pub fn command_template(c: CommandEntry) -> Template {
     Template { name: c.name.clone(), text: c.value.clone(), into: if path { .Path } else { .Link }, then: .Open, confirm }
 }
 
-/// Ask for a name for `text`, to keep it as a snippet.
+/// Ask for a name for `text`, to keep it as a snippet. What was copied is pasted as it is, even with {date} in it.
 pub fn ask_name(text: str) -> Action {
-    .Ask(Asking { what: Template { name: "Save as Snippet", text: text.clone(), into: .Text, then: .Save }, questions: [Question { key: "name", name: "name" }] })
+    .Ask(Asking { what: Template { name: "Save as Snippet", text: as_written(text), into: .Text, then: .Save }, questions: [Question { key: "name", name: "name" }] })
+}
+
+/// Ask for a new snippet's name and text.
+pub fn ask_snippet() -> Action {
+    .Ask(Asking { what: Template { name: "New Snippet", into: .Text, then: .Save }, questions: [Question { key: "name", name: "name" }, Question { key: "text", name: "text" }] })
+}
+
+/// Ask for a new link's name, and for its address unless it is `link`.
+pub fn ask_link(link: str) -> Action {
+    let questions: Vec<Question> = [Question { key: "name", name: "name" }]
+    if link.len() == 0u64 { questions.push(Question { key: "address", name: "address" }) }
+    .Ask(Asking { what: Template { name: if link.len() == 0u64 { "New Link" } else { "Save as Link" }, text: as_written(link), then: .SaveLink }, questions })
 }
 
 /// The same action, but copying what it would paste, open or run. `None` when there is nothing to copy.
@@ -111,12 +128,15 @@ pub fn ask_again(mut s: State) -> bool {
     true
 }
 
-/// `name` as that of a new snippet, with a number when another one has it.
+/// `name` as the files can hold it.
+priv fn fitting(s: State, name: str) -> str { if s.asking.what.then is .Save { file_name_of(name) } else { command_name_of(name) } }
+
+/// `name` as that of a new snippet or link, with a number when another one has it.
 priv fn free_name(s: State, name: str) -> str {
-    let base = file_name_of(name)
+    let base = fitting(s, name)
     let out = base.clone()
     let n: u64 = 2
-    while s.snippets.find_index(|x| same_alias(x.name, out)) is .Some(_) {
+    while (if s.asking.what.then is .Save { s.snippets.find_index(|x| same_alias(x.name, out)) } else { s.commands.find_index(|x| same_alias(x.name, out)) }) is .Some(_) {
         out = "$base $n"
         n += 1u64
     }
@@ -134,13 +154,22 @@ priv fn answers_for(s: State, typed: str) -> Vec<ResultItem> {
     let out: Vec<ResultItem> = []
     let q = question(s)
     let name = s.asking.what.name.clone()
-    if s.asking.what.then is .Save {
-        if typed.len() == 0u64 { return out }
-        let free = free_name(s, typed)
-        out.push(ResultItem { kind: .Fallback, title: "Save as “$free”", note: if free == file_name_of(typed) { "" } else { "“${file_name_of(typed)}” is there already" }, payload: "file-text", action: .Answer(free), section: name })
+    let section = if s.asking.questions.len() == 1u64 { name.clone() } else { "$name, ${s.asking.what.answers.len() + 1u64} of ${s.asking.questions.len()}" }
+    if s.asking.what.then is .Save | .SaveLink {
+        let icon = if s.asking.what.then is .Save { "file-text" } else { "link" }
+        if typed.len() == 0u64 {
+            // A long text is not for one line.
+            if q.key == "text" { out.push(ResultItem { kind: .Fallback, title: "Write it in your text editor", payload: icon, action: .Answer(""), section }) }
+            return out
+        }
+        if q.key == "name" {
+            let free = free_name(s, typed)
+            out.push(ResultItem { kind: .Fallback, title: if is_last(s) { "Save as “$free”" } else { free.clone() }, note: if free == fitting(s, typed) { "" } else { "“${fitting(s, typed)}” is there already" }, payload: icon, action: .Answer(free), section })
+        } else if q.key == "text" || own_address(typed).bad.len() == 0u64 {
+            out.push(ResultItem { kind: .Fallback, title: typed.clone(), payload: icon, action: .Answer(typed.clone()), section })
+        }
         return out
     }
-    let section = if s.asking.questions.len() == 1u64 { name.clone() } else { "$name, ${s.asking.what.answers.len() + 1u64} of ${s.asking.questions.len()}" }
     if q.choices.len() > 0u64 {
         for c in q.choices {
             if typed.len() > 0u64 && !has_words(plain(typed), c) { continue }
@@ -177,19 +206,25 @@ pub fn asking_hint(s: State) -> str {
 
 /// What to do while nothing is typed.
 pub fn asking_help(s: State) -> str {
-    if s.asking.what.then is .Save { return "Type a name for the snippet, then press Return" }
+    if s.asking.what.then is .Save | .SaveLink {
+        if question(s).key == "address" { return "Type a web address or a path. {query} in it asks each time" }
+        return "Type a name for the ${if s.asking.what.then is .Save { "snippet" } else { "link" }}, then press Return"
+    }
     let into = match s.asking.what.then { .Open => "link", .Run => "command", _ => "snippet" }
     "Type what to put into this $into, then press Return"
 }
 
-/// What Return does with an answer.
-pub fn answer_label(s: State) -> str {
+/// Why what is typed can't be an answer, or `""`.
+pub fn asking_problem(s: State) -> str { if is_asking(s) && s.asking.what.then is .SaveLink && question(s).key == "address" { own_address(s.query).bad } else { "" } }
+
+/// What Return does with `answer`.
+pub fn answer_label(s: State, answer: Action) -> str {
     if !is_last(s) { return "Next" }
     match s.asking.what.then {
         .Open => if question(s).name == "query" || question(s).name.len() == 0u64 { "Search" } else { "Open" }
         .Paste => paste_label(s)
         .Copy => "Copy"
         .Run => "Run"
-        .Save => "Save"
+        .Save | .SaveLink => if answer == Action.Answer("") { "Open Editor" } else { "Save" }
     }
 }

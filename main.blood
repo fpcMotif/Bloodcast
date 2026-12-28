@@ -338,6 +338,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
     if state.sandbox { load_fixture(mut state) } else { load_all(mut state) }
     show_names(mut state.apps, [], state.home)
     state.news.own = app_version()
+    if !state.sandbox { state.zone = local_zone() }
     rebuild(mut state)
     state.scanned_at = state.now
     if renewed {
@@ -365,6 +366,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
     let p = PaletteWindow { sh, w, ev: std.buf.filled<ui.engine.HostEvent>(32u64, no_event()) }
     let unregistered = false
     let reads = true
+    let styled = false
     let said = ""
     let expired_at = state.now
     apply_hotkeys(mut state, mut p.sh)
@@ -373,6 +375,8 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
     if !quiet { p.show(mut state) }
     sync_menus(state)
     let used_at = std.sys.Clock.now()
+    // The time the palette opened when the user's files were read again last.
+    let read_at = state.shows
     while p.sh.is_open() {
         Native.turn()
         if headless { Native.offscreen_turn() }
@@ -388,6 +392,16 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
                 pane_note(mut state, text, state.pane.importing.said_bad)
                 state.pane.importing.said = ""
             }
+            apply_hotkeys(mut state, mut p.sh)
+            sync_menus(state)
+            state.dirty = true
+        }
+        if state.edited && p.visible && state.shows != read_at {
+            // The user may have saved something in their editor since.
+            read_at = state.shows
+            reload_files(mut state)
+            let bad = problem_summary(state)
+            if bad.len() > 0u64 { complain(mut state, bad) }
             apply_hotkeys(mut state, mut p.sh)
             sync_menus(state)
             state.dirty = true
@@ -493,6 +507,15 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         poll_files(mut state, p.visible)
         poll_app_menus(mut state, p.visible)
         if p.visible { follow_file(mut state) }
+        if !state.sandbox && !styled && state.results.any(|r| r.kind is .Calculator) {
+            // Not at the start, because opening would wait for it.
+            styled = true
+            if date_words(text_from(4096u64) { mut out => Native.date_words("", mut out) }) is .Some(w) {
+                state.style = .Some(style_of(w.date, w.time))
+                rebuild(mut state)
+                state.dirty = true
+            }
+        }
         let now_said = if p.visible { spoken(state) } else { "" }
         if now_said != said {
             said = now_said.clone()

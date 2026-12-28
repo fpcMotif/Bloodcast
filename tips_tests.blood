@@ -1,0 +1,35 @@
+namespace bloodcast
+
+priv fn bill(q: str) -> str { if answer(q, Moment {}) is .Some(a) { a.text.clone() } else { "none" } }
+priv fn bill_note(q: str) -> str { if answer(q, Moment {}) is .Some(a) { a.note.clone() } else { "none" } }
+
+test "tips and tax" {
+    assert bill("20% tip on $45") == "$9" && bill_note("20% tip on $45") == "Total $54" && bill("tip on $45 at 20%") == "$9"
+    assert bill("$45 + 20% tip") == "$54" && bill_note("$45 + 20% tip") == "Tip $9" && bill("8.25% tax on $40") == "$3.30"
+    assert bill("$100 with 8% tax and 20% tip") == "$128" && bill("€80 + 19% vat") == "€95.20"
+}
+
+test "splitting a bill" {
+    assert bill("split $120 by 4") == "$30 each" && bill("$120 split 3 ways") == "$40 each" && bill("split 100 between 3 people") == "33.33 each"
+    assert bill("$45 with 18% tip split 3 ways") == "$17.70 each" && bill_note("$45 with 18% tip split 3 ways") == "Total $53.10 · Tip $8.10"
+    assert bill("$62.50 + 18% tip / 4") == "$18.44 each" && bill("$86.40 for 4 people with 20% tip") == "$25.92 each"
+    for q in ["2 for 1", "4 by 4", "split screen 2", "split 2 pdfs", "8 by 10", "split 3"] { assert bill(q) == "none" }
+}
+
+test "discounts" {
+    assert bill("15% off $80") == "$68" && bill_note("15% off $80") == "You save $12" && bill("$80 with 20% discount") == "$64" && bill("20% off 50") == "40"
+    assert bill("$80 - 20%") == "$64" && bill("$80 less 20%") == "$64" && bill("20% off") == "none" && bill("20% off coupon") == "none"
+}
+
+test "what percent something is" {
+    assert bill("15 is what percent of 60") == "25%" && bill("what percent of 60 is 15") == "25%" && bill("20 of 80 in percent") == "25%"
+    assert bill("percent change from 40 to 50") == "+25%" && bill("percent change from 50 to 40") == "-20%" && bill("30 is 20% of what") == "150"
+    assert bill("increase 50 by 10%") == "55" && bill("50 decreased by 10%") == "45" && bill("10% more than 50") == "55"
+    assert bill("what percent of 0 is 5") == "none" && bill("percent change from 0 to 5") == "none"
+}
+
+test "sums of money keep their sign, and are copied without commas" {
+    assert bill("$5 + $3") == "$8" && bill("20% of €50") == "€10" && bill("$1,200 / 9") == "$133.33" && bill("$10/$5") == "2" && bill("$3 - $5") == "-$2"
+    assert (answer("$1,000,000 * 5%", Moment {}) ?? Answer { text: "" }).copy == "$50000"
+    for q in ["$5", "$$HOME", "100 usd to eur", "$5 + €3", "$100"] { assert bill(q) == "none" }
+}

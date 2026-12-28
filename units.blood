@@ -1,93 +1,215 @@
-/// Unit conversion ("500 km to mi").
+/// Unit conversion ("500 km to mi"), and what a query is answered with.
 namespace bloodcast
 
 /// One unit: `names` are its accepted spellings, the first one shown. A value in the family's base
-/// unit is `value * factor + offset`.
+/// unit is `value * factor + offset`, or `factor / value` for one that counts the other way round.
 priv struct Unit {
     names: Vec<str>
     family: str
     factor: f64
     offset: f64 = 0.0
+    inverse: bool = false
 }
 
+/// A name can be in several families: `pt` is a pint or a point, and what it is converted to tells.
 priv fn units() -> Vec<Unit> {
     [
         Unit { names: ["mm", "millimeter", "millimeters", "millimetre", "millimetres"], family: "length", factor: 0.001 }
         Unit { names: ["cm", "centimeter", "centimeters", "centimetre", "centimetres"], family: "length", factor: 0.01 }
+        Unit { names: ["dm", "decimeter", "decimeters", "decimetre", "decimetres"], family: "length", factor: 0.1 }
         Unit { names: ["m", "meter", "meters", "metre", "metres"], family: "length", factor: 1.0 }
         Unit { names: ["km", "kilometer", "kilometers", "kilometre", "kilometres", "kms"], family: "length", factor: 1000.0 }
-        Unit { names: ["in", "inch", "inches"], family: "length", factor: 0.0254 }
-        Unit { names: ["ft", "foot", "feet"], family: "length", factor: 0.3048 }
-        Unit { names: ["yd", "yard", "yards"], family: "length", factor: 0.9144 }
+        Unit { names: ["in", "inch", "inches", "\"", "''"], family: "length", factor: 0.0254 }
+        Unit { names: ["ft", "foot", "feet", "'"], family: "length", factor: 0.3048 }
+        Unit { names: ["yd", "yard", "yards", "yds"], family: "length", factor: 0.9144 }
         Unit { names: ["mi", "mile", "miles"], family: "length", factor: 1609.344 }
+        Unit { names: ["nmi", "nautical mile", "nautical miles"], family: "length", factor: 1852.0 }
+        Unit { names: ["µm", "um", "micrometer", "micrometers", "micrometre", "micrometres", "micron", "microns"], family: "length", factor: 1.0e-6 }
+        Unit { names: ["nm", "nanometer", "nanometers", "nanometre", "nanometres"], family: "length", factor: 1.0e-9 }
+        Unit { names: ["mil", "mils", "thou"], family: "length", factor: 0.0000254 }
+        Unit { names: ["fathom", "fathoms"], family: "length", factor: 1.8288 }
+        Unit { names: ["furlong", "furlongs"], family: "length", factor: 201.168 }
+        Unit { names: ["au", "astronomical unit", "astronomical units"], family: "length", factor: 149597870700.0 }
+        Unit { names: ["ly", "light year", "light years", "lightyear", "lightyears", "light-year", "light-years"], family: "length", factor: 9460730472580800.0 }
+        Unit { names: ["pc", "parsec", "parsecs"], family: "length", factor: 3.0856775814913673e16 }
+        Unit { names: ["µg", "ug", "mcg", "microgram", "micrograms"], family: "mass", factor: 1.0e-6 }
         Unit { names: ["mg", "milligram", "milligrams"], family: "mass", factor: 0.001 }
-        Unit { names: ["g", "gram", "grams"], family: "mass", factor: 1.0 }
-        Unit { names: ["kg", "kilogram", "kilograms", "kilo", "kilos"], family: "mass", factor: 1000.0 }
+        Unit { names: ["g", "gram", "grams", "gramme", "grammes"], family: "mass", factor: 1.0 }
+        Unit { names: ["kg", "kilogram", "kilograms", "kilo", "kilos", "kgs"], family: "mass", factor: 1000.0 }
         Unit { names: ["oz", "ounce", "ounces"], family: "mass", factor: 28.349523125 }
         Unit { names: ["lb", "lbs", "pound", "pounds"], family: "mass", factor: 453.59237 }
         Unit { names: ["st", "stone", "stones"], family: "mass", factor: 6350.29318 }
-        Unit { names: ["t", "tonne", "tonnes"], family: "mass", factor: 1000000.0 }
-        Unit { names: ["mL", "milliliter", "milliliters", "millilitre", "millilitres"], family: "volume", factor: 0.001 }
-        Unit { names: ["L", "liter", "liters", "litre", "litres"], family: "volume", factor: 1.0 }
-        Unit { names: ["fl oz", "floz", "fluid ounce", "fluid ounces"], family: "volume", factor: 0.0295735295625 }
+        Unit { names: ["t", "tonne", "tonnes", "metric ton", "metric tons"], family: "mass", factor: 1000000.0 }
+        Unit { names: ["short ton", "short tons", "ton", "tons", "us ton", "us tons"], family: "mass", factor: 907184.74 }
+        Unit { names: ["long ton", "long tons", "uk ton", "uk tons", "imperial ton", "imperial tons"], family: "mass", factor: 1016046.9088 }
+        Unit { names: ["ct", "carat", "carats"], family: "mass", factor: 0.2 }
+        Unit { names: ["gr", "grain", "grains"], family: "mass", factor: 0.06479891 }
+        Unit { names: ["ozt", "troy ounce", "troy ounces", "oz t"], family: "mass", factor: 31.1034768 }
+        Unit { names: ["mL", "milliliter", "milliliters", "millilitre", "millilitres", "cc", "cm³", "cm3", "cm^3", "cubic centimeter", "cubic centimeters", "cubic centimetre", "cubic centimetres"], family: "volume", factor: 0.001 }
+        Unit { names: ["cL", "centiliter", "centiliters", "centilitre", "centilitres"], family: "volume", factor: 0.01 }
+        Unit { names: ["dL", "deciliter", "deciliters", "decilitre", "decilitres"], family: "volume", factor: 0.1 }
+        Unit { names: ["L", "liter", "liters", "litre", "litres", "dm³", "dm3", "dm^3"], family: "volume", factor: 1.0 }
+        Unit { names: ["m³", "m3", "m^3", "cubic meter", "cubic meters", "cubic metre", "cubic metres"], family: "volume", factor: 1000.0 }
+        Unit { names: ["fl oz", "floz", "fluid ounce", "fluid ounces", "oz", "ounce", "ounces"], family: "volume", factor: 0.0295735295625 }
         Unit { names: ["tsp", "teaspoon", "teaspoons"], family: "volume", factor: 0.00492892159375 }
-        Unit { names: ["tbsp", "tablespoon", "tablespoons"], family: "volume", factor: 0.01478676478125 }
-        Unit { names: ["cup", "cups"], family: "volume", factor: 0.2365882365 }
-        Unit { names: ["pt", "pint", "pints"], family: "volume", factor: 0.473176473 }
+        Unit { names: ["tbsp", "tablespoon", "tablespoons", "tbs"], family: "volume", factor: 0.01478676478125 }
+        Unit { names: ["cups", "cup"], family: "volume", factor: 0.2365882365 }
+        Unit { names: ["pt", "pint", "pints", "us pint", "us pints"], family: "volume", factor: 0.473176473 }
         Unit { names: ["qt", "quart", "quarts"], family: "volume", factor: 0.946352946 }
-        Unit { names: ["gal", "gallon", "gallons"], family: "volume", factor: 3.785411784 }
+        Unit { names: ["gal", "gallon", "gallons", "us gallon", "us gallons"], family: "volume", factor: 3.785411784 }
+        Unit { names: ["UK pt", "uk pint", "uk pints", "imperial pint", "imperial pints", "british pint", "british pints"], family: "volume", factor: 0.56826125 }
+        Unit { names: ["UK gal", "uk gallon", "uk gallons", "imperial gallon", "imperial gallons"], family: "volume", factor: 4.54609 }
+        Unit { names: ["UK fl oz", "imperial fl oz", "imperial fluid ounce", "imperial fluid ounces"], family: "volume", factor: 0.0284130625 }
+        Unit { names: ["in³", "in3", "in^3", "cu in", "cubic inch", "cubic inches"], family: "volume", factor: 0.016387064 }
+        Unit { names: ["ft³", "ft3", "ft^3", "cu ft", "cubic foot", "cubic feet"], family: "volume", factor: 28.316846592 }
+        Unit { names: ["yd³", "yd3", "yd^3", "cu yd", "cubic yard", "cubic yards"], family: "volume", factor: 764.554857984 }
+        Unit { names: ["bbl", "barrel", "barrels", "oil barrel", "oil barrels"], family: "volume", factor: 158.987294928 }
+        Unit { names: ["mm²", "mm2", "mm^2", "sq mm", "square millimeter", "square millimeters", "square millimetre", "square millimetres"], family: "area", factor: 0.000001 }
+        Unit { names: ["cm²", "cm2", "cm^2", "sq cm", "square centimeter", "square centimeters", "square centimetre", "square centimetres"], family: "area", factor: 0.0001 }
+        Unit { names: ["m²", "m2", "m^2", "sqm", "sq m", "square meter", "square meters", "square metre", "square metres"], family: "area", factor: 1.0 }
+        Unit { names: ["ha", "hectare", "hectares"], family: "area", factor: 10000.0 }
+        Unit { names: ["km²", "km2", "km^2", "sq km", "square kilometer", "square kilometers", "square kilometre", "square kilometres"], family: "area", factor: 1000000.0 }
+        Unit { names: ["in²", "in2", "in^2", "sq in", "square inch", "square inches"], family: "area", factor: 0.00064516 }
+        Unit { names: ["ft²", "ft2", "ft^2", "sqft", "sq ft", "square foot", "square feet"], family: "area", factor: 0.09290304 }
+        Unit { names: ["yd²", "yd2", "yd^2", "sq yd", "square yard", "square yards"], family: "area", factor: 0.83612736 }
+        Unit { names: ["ac", "acre", "acres"], family: "area", factor: 4046.8564224 }
+        Unit { names: ["mi²", "mi2", "mi^2", "sq mi", "square mile", "square miles"], family: "area", factor: 2589988.110336 }
+        Unit { names: ["ns", "nanosecond", "nanoseconds"], family: "time", factor: 1.0e-9 }
+        Unit { names: ["µs", "us", "microsecond", "microseconds"], family: "time", factor: 0.000001 }
         Unit { names: ["ms", "millisecond", "milliseconds"], family: "time", factor: 0.001 }
-        Unit { names: ["s", "sec", "second", "seconds"], family: "time", factor: 1.0 }
-        Unit { names: ["min", "mins", "minute", "minutes"], family: "time", factor: 60.0 }
+        Unit { names: ["s", "sec", "secs", "second", "seconds"], family: "time", factor: 1.0 }
+        Unit { names: ["min", "mins", "minute", "minutes", "m"], family: "time", factor: 60.0 }
         Unit { names: ["h", "hr", "hrs", "hour", "hours"], family: "time", factor: 3600.0 }
         Unit { names: ["d", "day", "days"], family: "time", factor: 86400.0 }
-        Unit { names: ["wk", "week", "weeks"], family: "time", factor: 604800.0 }
+        Unit { names: ["wk", "week", "weeks", "wks"], family: "time", factor: 604800.0 }
+        Unit { names: ["months", "month", "mo"], family: "time", factor: 2628000.0 }
+        Unit { names: ["years", "year", "yr", "yrs"], family: "time", factor: 31536000.0 }
+        Unit { names: ["decades", "decade"], family: "time", factor: 315360000.0 }
+        Unit { names: ["centuries", "century"], family: "time", factor: 3153600000.0 }
         Unit { names: ["B", "byte", "bytes"], family: "data", factor: 1.0 }
         Unit { names: ["kB", "kilobyte", "kilobytes"], family: "data", factor: 1000.0 }
         Unit { names: ["MB", "megabyte", "megabytes"], family: "data", factor: 1000000.0 }
-        Unit { names: ["GB", "gigabyte", "gigabytes"], family: "data", factor: 1000000000.0 }
+        Unit { names: ["GB", "gigabyte", "gigabytes", "gigs", "gig"], family: "data", factor: 1000000000.0 }
         Unit { names: ["TB", "terabyte", "terabytes"], family: "data", factor: 1000000000000.0 }
-        Unit { names: ["KiB"], family: "data", factor: 1024.0 }
-        Unit { names: ["MiB"], family: "data", factor: 1048576.0 }
-        Unit { names: ["GiB"], family: "data", factor: 1073741824.0 }
-        Unit { names: ["TiB"], family: "data", factor: 1099511627776.0 }
-        Unit { names: ["km/h", "kmh", "kph"], family: "speed", factor: 1.0 }
-        Unit { names: ["mph"], family: "speed", factor: 1.609344 }
-        Unit { names: ["m/s"], family: "speed", factor: 3.6 }
-        Unit { names: ["kn", "knot", "knots"], family: "speed", factor: 1.852 }
-        Unit { names: ["°C", "c", "celsius"], family: "temperature", factor: 1.0 }
-        Unit { names: ["°F", "f", "fahrenheit"], family: "temperature", factor: 0.5555555555555556, offset: -17.77777777777778 }
-        Unit { names: ["K", "kelvin"], family: "temperature", factor: 1.0, offset: -273.15 }
+        Unit { names: ["PB", "petabyte", "petabytes"], family: "data", factor: 1.0e15 }
+        Unit { names: ["KiB", "kibibyte", "kibibytes"], family: "data", factor: 1024.0 }
+        Unit { names: ["MiB", "mebibyte", "mebibytes"], family: "data", factor: 1048576.0 }
+        Unit { names: ["GiB", "gibibyte", "gibibytes"], family: "data", factor: 1073741824.0 }
+        Unit { names: ["TiB", "tebibyte", "tebibytes"], family: "data", factor: 1099511627776.0 }
+        Unit { names: ["bit", "bits"], family: "data", factor: 0.125 }
+        Unit { names: ["kbit", "Kb", "kilobit", "kilobits"], family: "data", factor: 125.0 }
+        Unit { names: ["Mbit", "Mb", "megabit", "megabits"], family: "data", factor: 125000.0 }
+        Unit { names: ["Gbit", "Gb", "gigabit", "gigabits"], family: "data", factor: 125000000.0 }
+        Unit { names: ["Tbit", "Tb", "terabit", "terabits"], family: "data", factor: 125000000000.0 }
+        Unit { names: ["kB/s", "KBps", "kilobytes per second"], family: "rate", factor: 1000.0 }
+        Unit { names: ["MB/s", "MBps", "megabytes per second"], family: "rate", factor: 1000000.0 }
+        Unit { names: ["GB/s", "GBps", "gigabytes per second"], family: "rate", factor: 1000000000.0 }
+        Unit { names: ["MiB/s"], family: "rate", factor: 1048576.0 }
+        Unit { names: ["kbit/s", "kbps", "Kb/s", "kilobits per second"], family: "rate", factor: 125.0 }
+        Unit { names: ["Mbit/s", "Mbps", "mbps", "Mb/s", "megabits per second"], family: "rate", factor: 125000.0 }
+        Unit { names: ["Gbit/s", "Gbps", "gbps", "Gb/s", "gigabits per second"], family: "rate", factor: 125000000.0 }
+        Unit { names: ["km/h", "kmh", "kph", "kmph", "kilometers per hour", "kilometres per hour"], family: "speed", factor: 1.0 }
+        Unit { names: ["mph", "mi/h", "miles per hour"], family: "speed", factor: 1.609344 }
+        Unit { names: ["m/s", "mps", "meters per second", "metres per second"], family: "speed", factor: 3.6 }
+        Unit { names: ["ft/s", "fps", "feet per second"], family: "speed", factor: 1.09728 }
+        Unit { names: ["kn", "knot", "knots", "kt", "kts"], family: "speed", factor: 1.852 }
+        Unit { names: ["°C", "c", "celsius", "degrees c", "degrees celsius", "degree celsius", "deg c", "centigrade"], family: "temperature", factor: 1.0 }
+        Unit { names: ["°F", "f", "fahrenheit", "degrees f", "degrees fahrenheit", "degree fahrenheit", "deg f"], family: "temperature", factor: 0.5555555555555556, offset: -17.77777777777778 }
+        Unit { names: ["K", "kelvin", "kelvins", "degrees kelvin"], family: "temperature", factor: 1.0, offset: -273.15 }
+        Unit { names: ["J", "joule", "joules"], family: "energy", factor: 1.0 }
+        Unit { names: ["kJ", "kilojoule", "kilojoules"], family: "energy", factor: 1000.0 }
+        Unit { names: ["MJ", "megajoule", "megajoules"], family: "energy", factor: 1000000.0 }
+        Unit { names: ["cal", "calorie"], family: "energy", factor: 4.184 }
+        // What is called calories on food.
+        Unit { names: ["kcal", "Cal", "calories", "kilocalorie", "kilocalories"], family: "energy", factor: 4184.0 }
+        Unit { names: ["Wh", "watt hour", "watt hours"], family: "energy", factor: 3600.0 }
+        Unit { names: ["kWh", "kilowatt hour", "kilowatt hours"], family: "energy", factor: 3600000.0 }
+        Unit { names: ["MWh", "megawatt hour", "megawatt hours"], family: "energy", factor: 3600000000.0 }
+        Unit { names: ["BTU", "btus"], family: "energy", factor: 1055.05585262 }
+        Unit { names: ["eV", "electronvolt", "electronvolts"], family: "energy", factor: 1.602176634e-19 }
+        Unit { names: ["ft lb", "ft-lb", "ftlb", "foot pound", "foot pounds"], family: "energy", factor: 1.3558179483314004 }
+        Unit { names: ["mW", "milliwatt", "milliwatts"], family: "power", factor: 0.001 }
+        Unit { names: ["W", "watt", "watts"], family: "power", factor: 1.0 }
+        Unit { names: ["kW", "kilowatt", "kilowatts"], family: "power", factor: 1000.0 }
+        Unit { names: ["MW", "megawatt", "megawatts"], family: "power", factor: 1000000.0 }
+        Unit { names: ["GW", "gigawatt", "gigawatts"], family: "power", factor: 1.0e9 }
+        Unit { names: ["hp", "horsepower"], family: "power", factor: 745.6998715822702 }
+        Unit { names: ["PS", "metric horsepower"], family: "power", factor: 735.49875 }
+        Unit { names: ["Pa", "pascal", "pascals"], family: "pressure", factor: 1.0 }
+        Unit { names: ["hPa", "hectopascal", "hectopascals", "mbar", "millibar", "millibars"], family: "pressure", factor: 100.0 }
+        Unit { names: ["kPa", "kilopascal", "kilopascals"], family: "pressure", factor: 1000.0 }
+        Unit { names: ["MPa", "megapascal", "megapascals"], family: "pressure", factor: 1000000.0 }
+        Unit { names: ["bar", "bars"], family: "pressure", factor: 100000.0 }
+        Unit { names: ["psi", "pounds per square inch"], family: "pressure", factor: 6894.757293168361 }
+        Unit { names: ["atm", "atmosphere", "atmospheres"], family: "pressure", factor: 101325.0 }
+        Unit { names: ["mmHg", "mm hg", "torr"], family: "pressure", factor: 133.322387415 }
+        Unit { names: ["inHg", "in hg"], family: "pressure", factor: 3386.389 }
+        Unit { names: ["N", "newton", "newtons"], family: "force", factor: 1.0 }
+        Unit { names: ["kN", "kilonewton", "kilonewtons"], family: "force", factor: 1000.0 }
+        Unit { names: ["lbf", "pound force", "pounds force"], family: "force", factor: 4.4482216152605 }
+        Unit { names: ["kgf", "kilogram force"], family: "force", factor: 9.80665 }
+        Unit { names: ["Hz", "hertz"], family: "frequency", factor: 1.0 }
+        Unit { names: ["kHz", "kilohertz"], family: "frequency", factor: 1000.0 }
+        Unit { names: ["MHz", "megahertz"], family: "frequency", factor: 1000000.0 }
+        Unit { names: ["GHz", "gigahertz"], family: "frequency", factor: 1.0e9 }
+        Unit { names: ["rpm"], family: "frequency", factor: 0.016666666666666666 }
+        Unit { names: ["°", "deg", "degree", "degrees"], family: "angle", factor: 1.0 }
+        Unit { names: ["rad", "radian", "radians"], family: "angle", factor: 57.29577951308232 }
+        Unit { names: ["grad", "gradian", "gradians", "gon"], family: "angle", factor: 0.9 }
+        Unit { names: ["turns", "turn", "revolution", "revolutions"], family: "angle", factor: 360.0 }
+        Unit { names: ["arcmin", "arcminute", "arcminutes"], family: "angle", factor: 0.016666666666666666 }
+        Unit { names: ["arcsec", "arcsecond", "arcseconds"], family: "angle", factor: 0.0002777777777777778 }
+        Unit { names: ["L/100 km", "l/100km", "l per 100 km", "l per 100km", "liters per 100 km", "litres per 100 km"], family: "fuel", factor: 1.0 }
+        Unit { names: ["mpg", "miles per gallon", "us mpg"], family: "fuel", factor: 235.21458333333334, inverse: true }
+        Unit { names: ["UK mpg", "imperial mpg"], family: "fuel", factor: 282.4809363318222, inverse: true }
+        Unit { names: ["km/L", "kpl", "kilometers per liter", "kilometres per litre"], family: "fuel", factor: 100.0, inverse: true }
+        // As in CSS, with 16 pixels to a rem.
+        Unit { names: ["px", "pixel", "pixels"], family: "css", factor: 1.0 }
+        Unit { names: ["rem", "rems"], family: "css", factor: 16.0 }
+        Unit { names: ["em", "ems"], family: "css", factor: 16.0 }
+        Unit { names: ["pt", "point", "points"], family: "css", factor: 1.3333333333333333 }
+        Unit { names: ["in", "inch", "inches"], family: "css", factor: 96.0 }
+        Unit { names: ["cm"], family: "css", factor: 37.79527559055118 }
+        Unit { names: ["mm"], family: "css", factor: 3.7795275590551185 }
     ]
 }
 
-priv fn find_unit(all: Vec<Unit>, name: str) -> Option<u64> {
-    let want = name.trim()
-    for i in 0..all.len() {
-        for n in all[i].names {
-            if eq_ci(n, want) { return .Some(i) }
+/// How well a unit name fits: written as it is, or in other letters. `Mb` is a megabit, and `mb` a megabyte.
+priv fn fits(name: str, text: str) -> u64 { if name == text { 2u64 } else if eq_ci(name, text) { 1u64 } else { 0u64 } }
+
+/// The units called `name`, the best ones of each family first.
+priv fn named(all: Vec<Unit>, name: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for want in [2u64, 1u64] {
+        for i in 0..all.len() {
+            for n in all[i].names {
+                if fits(n, name) != want { continue }
+                let known = for j in out { if all[j].family == all[i].family { break true } } else { false }
+                if !known { out.push(i) }
+                break
+            }
         }
     }
-    .None
+    out
 }
 
 priv fn digit_at(s: str, i: u64) -> bool { i < s.len() && s.byte(i) >= 48u8 && s.byte(i) <= 57u8 }
 
-/// Where the number part of `s` ends: at the first letter, degree sign or other non-math byte. The `e` in
+/// Where the number that starts at `from` ends: at the first letter, degree sign or other non-math byte. The `e` in
 /// `1e3` or `1e-3` is part of the number.
-priv fn number_end(s: str) -> u64 {
-    for i in 0..s.len() {
+priv fn number_end(s: str, from: u64) -> u64 {
+    for i in from..s.len() {
         let b = s.byte(i)
         let math = (b >= 40u8 && b <= 57u8) || b == 32u8 || b == 94u8
         let signed = i + 1u64 < s.len() && (s.byte(i + 1u64) == 43u8 || s.byte(i + 1u64) == 45u8)
-        let power = i > 0u64 && ascii_lower(b) == 101u8 && digit_at(s, i - 1u64) && digit_at(s, i + if signed { 2u64 } else { 1u64 })
+        let power = i > from && ascii_lower(b) == 101u8 && digit_at(s, i - 1u64) && digit_at(s, i + if signed { 2u64 } else { 1u64 })
         if !math && !power { return i }
     }
     s.len()
 }
 
 /// Round away float noise, keeping ten significant digits for small and large values alike.
-priv fn tidy(v: f64) -> f64 {
+pub fn tidy(v: f64) -> f64 {
     if v == 0.0 { return v }
     let size = std.f64.abs(v)
     // Shown with an exponent, and so with few digits already.
@@ -97,38 +219,249 @@ priv fn tidy(v: f64) -> f64 {
     std.f64.round(v * scale) / scale
 }
 
+/// An amount in units of one family: `5 km`, `5 ft 11 in`, `2 h + 30 min`.
+@derive(Copy)
+priv struct Quantity {
+    /// In the family's base unit.
+    value: f64
+    /// The largest number in it, for telling what rounding left.
+    size: f64
+    /// The unit of its first part, and how many parts there are.
+    unit: u64
+    parts: u64
+    signed: bool
+}
+
+/// The unit whose name starts at `at`, the longest one that fits, and where it ends.
+priv fn unit_at(all: Vec<Unit>, family: str, s: str, at: u64) -> Option<(u64, u64)> {
+    let best: Option<(u64, u64)> = .None
+    let score: u64 = 0
+    for i in 0..all.len() {
+        if all[i].family != family { continue }
+        for n in all[i].names {
+            let end = at + n.len()
+            if end > s.len() || !s.is_char_boundary(end) { continue }
+            let fit = fits(n, s[at..end])
+            if fit == 0u64 || (end < s.len() && is_alpha(n.byte(n.len() - 1u64)) && is_letter(s.byte(end))) { continue }
+            if n.len() * 2u64 + fit > score {
+                score = n.len() * 2u64 + fit
+                best = .Some((i, end))
+            }
+        }
+    }
+    best
+}
+
+/// The unit that a number without one counts in after `unit`: 5 ft 11, 6 lb 4, 2 h 30.
+priv fn follower(name: str) -> str {
+    match name {
+        "ft" => "in"
+        "lb" => "oz"
+        "st" => "lb"
+        "h" => "min"
+        "min" => "s"
+        _ => ""
+    }
+}
+
+/// `three` as a number, or 0.
+priv fn number_word(word: str) -> u64 {
+    let n: u64 = 0
+    for known in COUNT_WORDS.split(" ") {
+        if eq_ci(known, word) { return n }
+        n += 1
+    }
+    0
+}
+
+priv fn quantity(all: Vec<Unit>, family: str, text: str) -> Option<Quantity> {
+    let s = text.trim()
+    let q = Quantity { value: 0.0, size: 0.0, unit: 0u64, parts: 0u64, signed: false }
+    let at: u64 = 0
+    let last = ""
+    while at < s.len() {
+        let end = number_end(s, at)
+        let number = s[at..end].trim()
+        let v: f64 = 1.0
+        if number.len() == 0u64 {
+            // A mile, an hour
+            let word = if find_ci(" ", s, at) is .Some(gap) { s[at..gap].clone() } else { "" }
+            let spelled = number_word(word)
+            if q.parts > 0u64 && eq_ci(word, "and") {
+                at += 4u64
+                continue
+            }
+            if q.parts > 0u64 || !(eq_ci(word, "a") || eq_ci(word, "an") || eq_ci(word, "half") || spelled > 0u64) { return .None }
+            if eq_ci(word, "half") {
+                v = 0.5
+                at += 5u64
+                for article in ["a ", "an "] { if at + article.len() < s.len() && s.is_char_boundary(at + article.len()) { if eq_ci(s[at..at + article.len()], article) { at += article.len() } } }
+            } else {
+                if spelled > 0u64 { v = spelled.to_f64() }
+                at += word.len() + 1u64
+            }
+        } else {
+            if q.parts > 0u64 && (number.starts_with("+") || number.starts_with("-")) { q.signed = true }
+            let .Ok(got) = try evaluate(number) else { return .None }
+            v = got
+            at = end
+        }
+        let unit: u64 = 0
+        if at >= s.len() {
+            let next = follower(last)
+            if q.parts == 0u64 || q.signed || next.len() == 0u64 { return .None }
+            for i in 0..all.len() { if all[i].names[0] == next && all[i].family == family { unit = i } }
+        } else {
+            let .Some(found) = unit_at(all, family, s, at) else { return .None }
+            unit = found.0
+            at = found.1
+        }
+        // Degrees and miles per gallon don't add up.
+        if q.parts > 0u64 && (all[unit].offset != 0.0 || all[unit].inverse || all[unit].family == "temperature" || all[unit].family == "fuel") { return .None }
+        // Without a sign between them, the parts get smaller: 5 ft 11 in.
+        if q.parts > 0u64 && !q.signed && all[unit].factor >= all[q.unit].factor { return .None }
+        if q.parts == 0u64 { q.unit = unit }
+        let part = if all[unit].inverse { all[unit].factor / v } else { v * all[unit].factor }
+        // Minus five feet three inches is all below zero.
+        if q.parts > 0u64 && q.value < 0.0 && !q.signed { part = -part }
+        q.value += part
+        q.size = std.f64.max(q.size, std.f64.abs(part))
+        q.parts += 1
+        last = all[unit].names[0].clone()
+        while at < s.len() && (is_space(s.byte(at)) || (s.byte(at) == 44u8 && at + 1u64 < s.len() && is_space(s.byte(at + 1u64)))) { at += 1 }
+    }
+    if q.parts > 0u64 && std.f64.is_finite(q.value) { .Some(q) } else { .None }
+}
+
+/// `q` in the unit `to`, or `None` when it is too large for one.
+priv fn converted(all: Vec<Unit>, q: Quantity, to: u64) -> Option<Answer> {
+    let shift = all[q.unit].offset - all[to].offset
+    let base = settled(q.value + shift, std.f64.max(q.size, std.f64.abs(shift)))
+    let out = tidy(if all[to].inverse { all[to].factor / base } else { base / all[to].factor })
+    if !std.f64.is_finite(out) { return .None }
+    let name = all[to].names[0].clone()
+    // Units that are words are counted: 1 year, 2 years.
+    if name.len() >= 4u64 && name.ends_with("s") && !name.contains("/") && out == 1.0 { name = all[to].names[1].clone() }
+    let text = "${format_value(out)} $name"
+    let shown = grouped(text)
+    .Some(Answer { text: shown.clone(), note: in_parts(all, out, to), copy: if shown == text { "" } else { text } })
+}
+
+/// What a fraction of a foot, a pound or an hour is in the unit below.
+priv fn in_parts(all: Vec<Unit>, v: f64, unit: u64) -> str {
+    let size = std.f64.abs(v)
+    if size == std.f64.trunc(size) || size < 1.0 || size > 1.0e7 { return "" }
+    if all[unit].family == "time" {
+        let secs = std.f64.round(size * all[unit].factor)
+        return if all[unit].factor >= 60.0 && all[unit].factor <= 604800.0 { length_text(secs.to_i64()) } else { "" }
+    }
+    let per: f64 = match all[unit].names[0] {
+        "ft" => 12.0
+        "lb" => 16.0
+        "st" => 14.0
+        _ => return ""
+    }
+    let whole = std.f64.trunc(size)
+    let rest = std.f64.round((size - whole) * per * 10.0) / 10.0
+    if rest >= per {
+        whole += 1.0
+        rest = 0.0
+    }
+    "${format_value(whole)} ${all[unit].names[0]} ${format_value(rest)} ${follower(all[unit].names[0])}"
+}
+
 /// Answer `<number> <unit> to|in|as <unit>`, or `None` when `query` is anything else.
-pub fn convert(query: str) -> Option<str> {
-    let q = plain_signs(query.trim())
+priv fn convert_all(query: str) -> Option<Answer> {
+    let q = plain_words(query)
     // No conversion is this long, and pasted text should not be searched for one.
-    if q.len() > 200u64 { return .None }
-    let seps: Vec<str> = [" to ", " in ", " as "]
-    let all = units()
-    for sep in seps {
+    if q.len() == 0u64 || q.len() > 200u64 { return .None }
+    let all: Vec<Unit> = []
+    // How many feet are in 2 miles
+    if q.len() > 9u64 && eq_ci(q[0u64..q.floor_char_boundary(9u64)], "how many ") {
+        let rest = q[9u64..].clone()
+        for sep in [" are there in ", " are in ", " is in ", " in ", " are ", " is "] {
+            let .Some(at) = find_ci(sep, rest, 0u64) else { continue }
+            all = units()
+            return pair(all, rest[at + sep.len()..].trim(), rest[0u64..at].trim())
+        }
+        return .None
+    }
+    for sep in [" to ", " in ", " as ", " into "] {
         let from = 0u64
         // Every one of them, because an inch is an `in` too: 10 in in cm.
         while find_ci(sep, q, from) is .Some(at) {
             from = at + 1u64
             let lhs = q[0u64..at].trim()
-            let split = number_end(lhs)
-            if split == 0u64 || split == lhs.len() { continue }
-            let .Some(fi) = find_unit(all, lhs[split..]) else { continue }
-            let .Some(ti) = find_unit(all, q[at + sep.len()..]) else { continue }
-            if all[fi].family != all[ti].family { return .None }
-            let .Ok(v) = try evaluate(lhs[0u64..split]) else { return .None }
-            let a = v * all[fi].factor
-            let shift = all[fi].offset - all[ti].offset
-            let out = tidy(settled(a + shift, std.f64.max(std.f64.abs(a), std.f64.abs(shift))) / all[ti].factor)
-            if !std.f64.is_finite(out) { return .None }
-            return .Some("${format_value(out)} ${all[ti].names[0u64]}")
+            let numbered = for i in 0..lhs.len() { if digit_at(lhs, i) { break true } } else { false }
+            let first = lhs[0u64..find_ci(" ", lhs, 0u64) ?? 0u64].clone()
+            if !numbered && number_word(first) == 0u64 && !eq_ci(first, "a") && !eq_ci(first, "an") && !eq_ci(first, "half") { continue }
+            if all.len() == 0u64 { all = units() }
+            let a = pair(all, lhs, q[at + sep.len()..].trim())
+            if a is .Some(_) { return a }
         }
+    }
+    sum_up(q)
+}
+
+priv fn pair(all: Vec<Unit>, amount: str, unit: str) -> Option<Answer> {
+    for to in named(all, unit) {
+        if quantity(all, all[to].family, amount) is .Some(q) { return if q.unit == to && q.parts == 1u64 { .None } else { converted(all, q, to) } }
     }
     .None
 }
 
-/// The answer to `query`: a conversion, or arithmetic.
-pub fn answer(query: str) -> Option<str> {
-    let c = convert(query)
+/// `5 km + 300 m`, in the unit it starts with.
+priv fn sum_up(q: str) -> Option<Answer> {
+    if !q.contains("+") && !q.contains("-") { return .None }
+    let end = number_end(q, 0u64)
+    if end == 0u64 || end == q.len() { return .None }
+    let all = units()
+    let tried: Vec<str> = []
+    for u in all {
+        // Times are added up as such, see `lengths`.
+        if u.family == "time" || tried.contains(u.family) { continue }
+        tried.push(u.family.clone())
+        if quantity(all, u.family, q) is .Some(got) { if got.signed { return converted(all, got, got.unit) } }
+    }
+    .None
+}
+
+/// The query with arrows and equal signs as words, and without what only asks.
+priv fn plain_words(query: str) -> str {
+    let q = unasked(plain_marks(query))
+    if q.ends_with("=") { q = q[0u64..q.len() - 1u64].trim() }
+    if q.starts_with("=") { q = q[1u64..].trim() }
+    q.replace("->", " to ").replace("→", " to ").replace("=", " to ").replace("  ", " ").replace("  ", " ")
+}
+
+/// Signs as `plain_signs` has them, but with what belongs to units left alone.
+priv fn plain_marks(text: str) -> str { text.replace("×", "*").replace("÷", "/").replace("−", "-").replace("–", "-").replace("’", "'").replace("′", "'").replace("″", "\"").replace("“", "\"").replace("”", "\"").replace("μ", "µ") }
+
+/// The text of a conversion.
+pub fn convert(query: str) -> Option<str> { convert_all(query).map { move a => if a.copy.len() > 0u64 { a.copy.clone() } else { a.text.clone() } } }
+
+/// The answer to `query`: a conversion, a number in another base, a day, a time, a share, or a sum.
+pub fn answer(query: str, m: Moment) -> Option<Answer> {
+    let c = convert_all(query)
     if c is .Some(_) { return c }
-    quick(query)
+    let b = ask_base(query)
+    if b is .Some(_) { return b }
+    // After an equal sign it is a sum, whatever it looks like.
+    if !query.trim_start().starts_with("=") {
+        let r = read(query)
+        if r.tokens.len() > 1u64 {
+            let d = ask_dates(mut r, m)
+            if d is .Some(_) { return d }
+            let z = ask_zones(mut r, m)
+            if z is .Some(_) { return z }
+            let t = ask_shares(mut r)
+            if t is .Some(_) { return t }
+        }
+    }
+    let paid = money_sum(query)
+    if paid is .Some(_) { return paid }
+    quick(query).map { move text =>
+        let shown = grouped(text)
+        Answer { text: shown.clone(), copy: if shown == text { "" } else { text.clone() } }
+    }
 }

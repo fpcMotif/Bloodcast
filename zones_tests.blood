@@ -1,0 +1,70 @@
+namespace bloodcast
+
+/// Monday, December 28, 2026, 9:42 in New York.
+priv fn at_home() -> Moment { Moment { now: 1798468920, offset: -18000, zone: "America/New_York" } }
+priv fn there(q: str) -> str { if answer(q, at_home()) is .Some(a) { a.text.clone() } else { "none" } }
+priv fn there_note(q: str) -> str { if answer(q, at_home()) is .Some(a) { a.note.clone() } else { "none" } }
+
+test "the time somewhere, by city, country, short name or offset" {
+    assert there("time in tokyo") == "11:42 PM" && there_note("time in tokyo") == "Tokyo · Monday, December 28, 2026 · 14 hours ahead"
+    for q in ["what time is it in london?", "london time", "time in the uk", "current time in london right now", "time in utc", "what's the time in london"] { assert there(q) == "2:42 PM" }
+    assert there("time in são paulo") == "11:42 AM" && there("time in la") == "6:42 AM" && there("time in sydney") == "1:42 AM Tuesday"
+    assert there("time in utc+5:30") == there("time in india") && there("eastern time") == "9:42 AM"
+}
+
+test "a time moves from one place to another" {
+    assert there("3pm london in new york") == "10:00 AM" && there("3pm london") == "10:00 AM" && there("15:00 utc to pst") == "07:00"
+    assert there("3pm in tokyo") == "5:00 AM Tuesday" && there_note("3pm in tokyo") == "In Tokyo, when it is 3:00 PM here"
+    assert there("friday 3pm london in sydney") == "2:00 AM Saturday" && there("5pm et to pt") == "2:00 PM"
+    assert there("what time is it in tokyo when its 3pm in london") == "12:00 AM Tuesday" && there("when its 3pm in tokyo what time is it here") == "1:00 AM"
+    // For two weeks in March, America has summer time and Europe not yet.
+    assert there("3pm march 20 2027 new york in london") == "7:00 PM" && there("3pm april 20 2027 new york in london") == "8:00 PM"
+    // What rules were in force long ago is not known.
+    assert there("3pm march 20 1980 new york in london") == "none"
+}
+
+test "how far two places are apart" {
+    assert there("time difference between london and tokyo") == "9 hours" && there_note("time difference between london and tokyo") == "Tokyo is ahead of London now"
+    assert there("time difference tokyo") == "14 hours" && there("new york to london time difference") == "5 hours" && there("time difference berlin paris") == "No difference"
+}
+
+test "places whose names are ordinary words need the word in" {
+    assert there("nice time") == "none" && there("reading time") == "none" && there("time in nice") == "3:42 PM"
+    for q in ["tokyo", "london bridge", "wake time", "easter time", "time machine", "pst", "midnight in paris", "3pm meeting", "time to kill", "paris"] { assert there(q) == "none" }
+}
+
+test "summer time starts and ends to the minute" {
+    let z = zone_named("Europe/Berlin") ?? Zone {}
+    // March 28, 2027, 1:00 UTC and October 31, 2027, 1:00 UTC
+    assert z.ahead(1806195599) == 3600 && z.ahead(1806195600) == 7200 && z.ahead(1824944399) == 7200 && z.ahead(1824944400) == 3600
+    let s = zone_named("Australia/Sydney") ?? Zone {}
+    assert s.ahead(1798468920) == 39600 && s.ahead(1812000000) == 36000
+    assert zone_named("Berlin") is .None && zone_named("Mars/Base") is .None && zone_named("") is .None
+}
+
+test "a zone that is not where the clock is does not count" {
+    // The clock was set to another zone since the name was read.
+    let m = Moment { now: 1798468920, offset: 32400, zone: "America/New_York" }
+    assert (answer("3pm utc", m) ?? Answer { text: "" }).text == "12:00 AM Tuesday"
+}
+
+test "every line of the table can be read" {
+    let n: u64 = 0
+    for line in ZONES.lines() {
+        if line.len() == 0u64 { continue }
+        let z = zone_of(line)
+        assert z.rule.len() == 1u64 || z.rule.len() == 10u64
+        assert z.before.len() == 0u64 || z.before.len() == 2u64
+        for m in z.rule { assert m >= -720 && m <= 4000 }
+        n += 1
+    }
+    assert n > 50u64
+    for name in ["Tokyo", "New York", "UK", "Berlin", "Mumbai", "Sao Paulo", "Buenos Aires", "Ho Chi Minh City", "The Hague", "UAE"] { assert find_place(name, false) is .Some(_) }
+}
+
+test "the system tells its time zone" {
+    provide { std.sys.Host } {
+        let zone = local_zone()
+        assert zone.len() == 0u64 || !zone.starts_with("/")
+    }
+}

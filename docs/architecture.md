@@ -19,6 +19,7 @@
 | `asking.blood` | The questions that a snippet, link or command asks before it is used |
 | `printed.blood` | What a command prints, line by line |
 | `look.blood` | Files and screenshots: what is asked for, what came back, the grid |
+| `emoji.blood`, `emoji_data.blood` | Emoji and symbols: the grid, the search, skin tones, and the list that `scripts/fetch-emoji.py` writes |
 | `menusearch.blood`, `native/mac/menusearch.m` | The menus of the app in front: reading them, finding an item, choosing it |
 | `updates.blood` | Asking GitHub for the latest version, and telling of a newer one |
 | `bindings.blood` | Aliases, and global shortcuts for what the search finds |
@@ -29,9 +30,13 @@
 | `files.blood` | Reading and writing the user's own folder without ever losing a file |
 | `prefs.blood` | `settings.txt` and hotkey parsing |
 | `search.blood` | Fuzzy matching |
-| `calc.blood`, `units.blood` | Arithmetic; percentages and units |
+| `units.blood` | Units, and which part of the calculator answers a query |
+| `calc.blood`, `tips.blood`, `bases.blood` | Arithmetic; percentages, tips and bills; hex, binary and the like |
+| `dates.blood`, `zones.blood`, `zone_rules.blood` | Days and times; time zones; their rules, which `scripts/make-zones.py` writes |
+| `words.blood` | Reading a question word by word, for these |
 | `native.blood`, `native/mac/bloodcast_mac.m` | Glass, menus, right clicks, opening, running commands, pasting, clipboard marks, login item, screen lock, the request to GitHub |
 | `native/mac/files_mac.m` | Spotlight, the text in screenshots, copied images, thumbnails, Quick Look |
+| `native/mac/emoji.m` | Drawing emoji, and which ones this macOS has |
 | `native/mac/settings_mac.m` | The settings window, in AppKit |
 | `art.blood` | Which icons a frame needs, and keeping them ready |
 | `selfcheck.blood` | The live self-check |
@@ -60,12 +65,14 @@ a release with the changelog section as its text. Nothing is public until you pu
 After that, put the new `version` and the zip's `sha256` in `Casks/bloodcast.rb` in
 [homebrew-tap](https://github.com/ChloeVPin/homebrew-tap), or Homebrew keeps installing the old version.
 
+Now and then, run `scripts/make-zones.py` on a system with current time zone data: countries change their rules.
+
 Actions are pinned to commits, and Blood to a checksum in `scripts/get-blood.sh`.
 
 ## Icons
 
 Interface icons come from [iconmcp.com](https://iconmcp.com) and are bundled in `native/icons.inc`. To
-use another one, add its name to `scripts/fetch-icons.py` and run it. `folder`, `image` and `book` are our own.
+use another one, add its name to `scripts/fetch-icons.py` and run it. `folder`, `image`, `book` and `smile` are our own.
 
 `native/mac/bloodcast_mac.m` draws every icon at its exact pixel size, and `art.blood` uploads it as an
 image. Keep icons on whole points: on a 1x display anything else blurs. Don't use Blood's `v.icon`; it

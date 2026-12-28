@@ -104,22 +104,49 @@ fn fill_and_use(mut s: State, mut sh: ui.Window, t: Template) needs { ui.WindowH
     }
 }
 
-/// Keep `text` as a snippet and show it among the others.
-fn save_snippet(mut s: State, name: str, text: str) needs { std.sys.Fs, std.sys.Env } {
-    // What was copied is pasted as it is, even with {date} in it.
-    let body = as_written(text)
+/// Keep `text` as a snippet and show it among the others, or without a text, open its file to write one.
+fn save_snippet(mut s: State, name: str, text: str) needs { Native, std.sys.Fs, std.sys.Env } {
     let made = try std.sys.Fs.make_dir_all(own_path("snippets"))
-    if made is .Err || !make_file("snippets/$name.md", body) {
+    if made is .Err || !make_file("snippets/$name.md", text) {
         complain(mut s, "Could not save it in ${own_folder(s)}/snippets")
         s.dirty = true
         return
     }
-    s.snippets.push(SnippetEntry { name: name.clone(), preview: preview_of(body), body })
+    if text.trim().len() == 0u64 {
+        update(mut s, .SetMode(.All))
+        s.edited = true
+        open_thing(mut s, own_path("snippets/$name.md"), true)
+        return
+    }
+    s.snippets.push(SnippetEntry { name: name.clone(), preview: preview_of(text), body: text.clone(), file: "$name.md" })
     settle_snippets(mut s.snippets)
     show_snippet(mut s, name)
     say(mut s, "Saved as “$name”")
     s.dirty = true
 }
+
+/// Keep `link` as a line of the user's commands and show it.
+fn save_link(mut s: State, name: str, link: str) needs { std.sys.Fs, std.sys.Env } {
+    let to = own_address(link)
+    let made = CommandEntry { name: name.clone(), kind: to.kind, value: to.value }
+    let saved = match load_own("commands.tsv") {
+        .Ready(text) => write_own("commands.tsv", with_command(text, made))
+        .Missing => write_own("commands.tsv", with_command("", made))
+        .Unreadable => false
+    }
+    s.dirty = true
+    if !saved {
+        complain(mut s, "Could not write commands.tsv. Check that file in ${own_folder(s)}")
+        return
+    }
+    let problems: Vec<str> = []
+    s.commands = load_commands(mut problems)
+    show_command(mut s, name)
+    say(mut s, "Saved as “$name”")
+}
+
+/// Whether `path` is one of the user's own files, or their folder.
+fn is_own(s: State, path: str) -> bool { s.own_dir.len() > 0u64 && path.starts_with(s.own_dir) }
 
 fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Random } {
     match move act {
@@ -127,6 +154,7 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
         .None | .Go(_) | .Ask(_) | .Answer(_) => {}
         .Fill(t) => fill_and_use(mut s, mut sh, t),
         .SaveSnippet { name, text } => save_snippet(mut s, name, text),
+        .SaveLink { name, link } => save_link(mut s, name, link),
         .Copy(text) => put_on_clipboard(mut s, mut sh, text),
         .Paste(text) => {
             put_on_clipboard(mut s, mut sh, text)
@@ -146,6 +174,8 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
         .Trash(path) => {
             if Native.trash(path) == 1u64 {
                 s.look.found.retain(|f| f.path != path)
+                let gone: Vec<str> = [n.file.clone() for n in s.snippets if snippet_file(s, n) == path]
+                s.snippets.retain(|n| !gone.contains(n.file))
                 rebuild(mut s)
                 say(mut s, "Moved to the Trash")
             } else {
@@ -159,8 +189,14 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
             s.pane.show = true
             s.pane.want_paste = true
         }
-        .Open(what) => open_thing(mut s, what, false),
-        .Edit(path) => open_thing(mut s, path, true),
+        .Open(what) => {
+            if is_own(s, what) { s.edited = true }
+            open_thing(mut s, what, false)
+        }
+        .Edit(path) => {
+            if is_own(s, path) { s.edited = true }
+            open_thing(mut s, path, true)
+        }
         .RunShell(cmd) => {
             // Copied is what it says, and not what it complains of.
             let run = Native.run(if cmd.users { 1u64 } else { 0u64 }, match cmd.printed { .Dropped => 0u64, .Copied => 1u64, .Shown => 2u64 }, cmd.command)

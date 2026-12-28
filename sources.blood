@@ -31,6 +31,8 @@ pub struct SnippetEntry {
     /// What is filled in when it is used, in words, and whether that has to be asked for. See `settle_snippets`.
     pub fills: str = ""
     pub asks: bool = false
+    /// The name of its file, or `""` when it has none.
+    pub file: str = ""
 }
 
 pub struct SystemEntry {
@@ -246,7 +248,7 @@ pub fn load_snippets(mut problems: Vec<str>) -> Vec<SnippetEntry> needs { std.sy
         let text: Option<str> = if small { (try std.sys.Fs.read_text(real)).ok() } else { .None }
         if text is .Some(raw) {
             let body = without_mark(raw)
-            if body.trim().len() > 0u64 { out.push(SnippetEntry { name, preview: preview_of(body), body: body.clone() }) }
+            if body.trim().len() > 0u64 { out.push(SnippetEntry { name, preview: preview_of(body), body: body.clone(), file: e.name.clone() }) }
         } else {
             bad.push(e.name.clone())
         }
@@ -269,6 +271,25 @@ pub fn settle_snippets(mut list: Vec<SnippetEntry>) {
         list[i].fills = marks_in_words(pieces)
         list[i].asks = questions_of(pieces).len() > 0u64
     }
+}
+
+/// What the user typed as the address of a link, or why it is none: a web address, any other link, or a path. It may
+/// have placeholders in it.
+pub fn own_address(typed: str) -> Mapped {
+    let v = typed.trim()
+    if v == "~" || v.starts_with("~/") || v.starts_with("/") { return Mapped { kind: "app", value: v.clone() } }
+    let mark = unknown_mark(v)
+    if mark.len() > 0u64 { return Mapped { bad: "Bloodcast can’t fill in $mark" } }
+    let own = ""
+    for p in read_pieces(v) { if p is .Plain(t) { own.push(t) } }
+    if own.contains(" ") || !(own.contains(".") || own.contains(":") || v.starts_with("{")) { return Mapped { bad: "Type a web address, such as example.com, or a path" } }
+    Mapped { value: v.clone() }
+}
+
+/// `text`, the user's commands, with a line for `c` at its end.
+pub fn with_command(text: str, c: CommandEntry) -> str {
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    "$text${if text.len() == 0u64 || text.ends_with("\n") { "" } else { end }}${c.name}\t${c.column()}\t${c.value}$end"
 }
 
 /// Percent-encode `text` for use inside a URL query.
@@ -296,7 +317,10 @@ pub fn builtin_commands() -> Vec<CommandEntry> {
         CommandEntry { name: "Files", kind: "files", value: "folder" }
         CommandEntry { name: "Screenshots", kind: "screenshots", value: "image" }
         CommandEntry { name: "Snippets", kind: "snippets", value: "file-text" }
+        CommandEntry { name: "Emoji & Symbols", kind: "emoji", value: "smile" }
         CommandEntry { name: "Menu Items", kind: "menus", value: "command" }
+        CommandEntry { name: "New Snippet", kind: "new-snippet", value: "file-text" }
+        CommandEntry { name: "New Link", kind: "new-link", value: "link" }
         CommandEntry { name: "Bloodcast Settings", kind: "settings", value: "sliders" }
         CommandEntry { name: "Reload Commands and Snippets", kind: "reload", value: "refresh" }
     ]

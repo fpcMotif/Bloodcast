@@ -1,0 +1,385 @@
+/// Places and their time zones: "time in tokyo", "3pm london in new york".
+namespace bloodcast
+
+/// When clocks somewhere show what.
+pub struct Zone {
+    /// Minutes ahead of UTC, and where there is summer time those then, and the month, week, weekday and
+    /// minute of the two changes.
+    rule: Vec<i64> = [0]
+    /// The hour since 1970 until which another number of minutes holds, and that number.
+    before: Vec<i64> = []
+}
+
+pub struct Place {
+    /// As it is shown.
+    pub name: str
+    pub zone: Zone
+    /// It is where the user is.
+    pub here: bool = false
+}
+
+/// Names of time zones that stay the same all year, in minutes ahead of UTC. IST is the one of India.
+priv const FIXED: str = "UTC 0 GMT 0 BST 60 CET 60 CEST 120 EET 120 EEST 180 WEST 60 MSK 180 TRT 180 GST 240 PKT 300 IST 330 ICT 420 WIB 420 SGT 480 HKT 480 AWST 480 JST 540 KST 540 ACST 570 ACDT 630 AEST 600 AEDT 660 NZST 720 NZDT 780 SAST 120 BRT -180 AST -240 ADT -180 EST -300 EDT -240 CST -360 CDT -300 MST -420 MDT -360 PST -480 PDT -420 AKST -540 AKDT -480 HST -600"
+
+const DAY_S: i64 = 86400
+
+/// Division and remainder that go down for negative numbers too.
+pub fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if a % b != 0 && (a < 0) != (b < 0) { q - 1 } else { q }
+}
+pub fn floor_mod(a: i64, b: i64) -> i64 { a - floor_div(a, b) * b }
+pub fn whole_abs(n: i64) -> i64 { if n < 0 { -n } else { n } }
+
+priv fn numbers(text: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for part in text.split(" ") { if part.len() > 0u64 { out.push(std.num.parse_i64(part) ?? 0) } }
+    out
+}
+
+/// The day of a change of the clock: weekday `d`, with Sunday as 0, in week `w` of a month, where 5 is the last.
+priv fn change_day(year: i64, rule: Vec<i64>, at: u64) -> i64 {
+    let first = day_of(year, rule[at], 1) ?? 0
+    let day = first + floor_mod(rule[at + 2u64] - floor_mod(first + 4, 7), 7) + (rule[at + 1u64] - 1) * 7
+    if day - first >= month_length(year, rule[at]) { day - 7 } else { day }
+}
+
+/// How far clocks in the zone are ahead of UTC at `utc`, in seconds.
+pub fn Zone.ahead(z: Zone, utc: i64) -> i64 {
+    if z.before.len() == 2u64 && utc < z.before[0] * 3600 { return z.before[1] * 60 }
+    let standard = z.rule[0] * 60
+    if z.rule.len() < 10u64 { return standard }
+    let year = civil(floor_div(utc + standard, DAY_S)).year
+    let starts = change_day(year, z.rule, 2u64) * DAY_S + z.rule[5] * 60 - standard
+    let ends = change_day(year, z.rule, 6u64) * DAY_S + z.rule[9] * 60 - z.rule[1] * 60
+    // South of the equator, summer time goes over the new year.
+    let summer = if starts < ends { utc >= starts && utc < ends } else { utc >= starts || utc < ends }
+    if summer { z.rule[1] * 60 } else { standard }
+}
+
+/// The moment at which clocks in the zone show `day` and `secs`.
+pub fn Zone.utc(z: Zone, day: i64, secs: i64) -> i64 {
+    let shown = day * DAY_S + secs
+    // The offset before a change is not the one after it, so look again from nearby.
+    let first = shown - z.ahead(shown - z.rule[0] * 60)
+    shown - z.ahead(first)
+}
+
+priv fn is_edge(b: u8) -> bool { b == 124u8 || b == 44u8 || b == 61u8 || b == 10u8 || b == 42u8 }
+
+/// The start and the end of the line of `ZONES` around `at`.
+priv fn line_at(at: u64) -> str {
+    let from = at
+    while from > 0u64 && ZONES.byte(from - 1u64) != 10u8 { from -= 1 }
+    let to = at
+    while to < ZONES.len() && ZONES.byte(to) != 10u8 { to += 1 }
+    ZONES[from..to].clone()
+}
+
+priv fn zone_of(line: str) -> Zone {
+    let parts = line.split("|")
+    Zone { rule: numbers(parts[0]), before: numbers(parts[1]) }
+}
+
+/// The zone called `id`, such as `Europe/Berlin`.
+pub fn zone_named(id: str) -> Option<Zone> {
+    if !id.contains("/") { return .None }
+    let from: u64 = 0
+    while find_ci(id, ZONES, from) is .Some(at) {
+        from = at + 1u64
+        let before = if at > 0u64 { ZONES.byte(at - 1u64) } else { 0u8 }
+        let after = if at + id.len() < ZONES.len() { ZONES.byte(at + id.len()) } else { 0u8 }
+        if (before == 124u8 || before == 32u8 || before == 126u8) && (after == 124u8 || after == 32u8) { return .Some(zone_of(line_at(at))) }
+    }
+    .None
+}
+
+/// The place called `name`. Names that are ordinary words count only with `sure`.
+pub fn find_place(name: str, sure: bool) -> Option<Place> {
+    if name.len() < 2u64 { return .None }
+    let parts = FIXED.split(" ")
+    for i in 0..parts.len() / 2u64 {
+        if eq_ci(parts[i * 2u64], name) { return .Some(Place { name: parts[i * 2u64].clone(), zone: Zone { rule: numbers(parts[i * 2u64 + 1u64]) } }) }
+    }
+    let from: u64 = 0
+    while find_ci(name, ZONES, from) is .Some(at) {
+        from = at + 1u64
+        let end = at + name.len()
+        if at == 0u64 || !is_edge(ZONES.byte(at - 1u64)) || (end < ZONES.len() && !is_edge(ZONES.byte(end))) { continue }
+        let start = at
+        while ZONES.byte(start - 1u64) != 44u8 && ZONES.byte(start - 1u64) != 124u8 { start -= 1 }
+        let ordinary = ZONES.byte(start) == 42u8
+        if ordinary && !sure { continue }
+        if ordinary { start += 1 }
+        let stop = start
+        while stop < ZONES.len() && !is_edge(ZONES.byte(stop)) { stop += 1 }
+        return .Some(Place { name: ZONES[start..stop].clone(), zone: zone_of(line_at(at)) })
+    }
+    let id = name.replace(" ", "_")
+    from = 0
+    while find_ci(id, ZONES, from) is .Some(at) {
+        from = at + 1u64
+        let end = at + id.len()
+        if at == 0u64 || ZONES.byte(at - 1u64) != 47u8 || end >= ZONES.len() || (ZONES.byte(end) != 124u8 && ZONES.byte(end) != 32u8) { continue }
+        let start = at
+        while start > 0u64 && ZONES.byte(start - 1u64) != 124u8 && ZONES.byte(start - 1u64) != 32u8 { start -= 1 }
+        if ZONES.byte(start) == 126u8 { continue }
+        return .Some(Place { name: ZONES[at..end].replace("_", " "), zone: zone_of(line_at(at)) })
+    }
+    .None
+}
+
+/// Where the user is. Without a known zone, clocks are taken to stay as far from UTC as they are now.
+pub fn here(m: Moment) -> Place {
+    if zone_named(m.zone) is .Some(zone) { if zone.ahead(m.now) == m.offset { return Place { name: "here", zone, here: true } } }
+    Place { name: "here", zone: Zone { rule: [floor_div(m.offset, 60)] }, here: true }
+}
+
+/// Read a place, or an offset such as `UTC+5:30`. With `sure`, something before it said that a place comes.
+pub fn Reader.place(mut r: Reader, m: Moment, sure: bool) -> Option<Place> {
+    let start = r.at
+    if sure && r.any("my time zone|my timezone|my time|local time|here") { return .Some(here(m)) }
+    if (r.peek(0u64) == "utc" || r.peek(0u64) == "gmt") && (r.peek(1u64) == "+" || r.peek(1u64) == "-") {
+        if r.digits(2u64) is .Some(hours) {
+            let name = "UTC${r.peek(1u64)}${r.peek(2u64)}"
+            let minutes = hours * 60
+            let back = r.peek(1u64) == "-"
+            r.at += 3
+            if r.peek(0u64) == ":" { if r.digits(1u64) is .Some(more) {
+                minutes += more
+                name.push(":${r.peek(1u64)}")
+                r.at += 2
+            } }
+            if minutes <= 14 * 60 { return .Some(Place { name, zone: Zone { rule: [if back { -minutes } else { minutes }] } }) }
+            r.at = start
+            return .None
+        }
+    }
+    // The UK, but The Hague and the Netherlands have it in their names.
+    if sure && r.peek(0u64) == "the" && find_place("the ${r.peek(1u64)}", true) is .None { r.at += 1 }
+    let most = std.num.min(4u64, r.left())
+    for less in 0..most {
+        let n = most - less
+        let name = ""
+        for i in 0..n {
+            if !(r.tokens[r.at + i].sort is .Word) { name = "" }
+            if name.len() > 0u64 || i == 0u64 {
+                if i > 0u64 { name.push(" ") }
+                name.push(r.tokens[r.at + i].text)
+            }
+        }
+        if !(r.tokens[r.at].sort is .Word) { break }
+        if name.split(" ").len() != n { continue }
+        if find_place(name, sure) is .Some(p) {
+            r.at += n
+            return .Some(p)
+        }
+    }
+    r.at = start
+    .None
+}
+
+/// Whether times are written with am and pm where the user is, as far as the time zone tells.
+priv const TWELVE_HOUR: str = "Toronto Vancouver Winnipeg Edmonton Halifax Regina St_Johns Sydney Melbourne Brisbane Perth Adelaide Hobart Darwin Auckland Kolkata Calcutta Manila Karachi Dhaka Cairo Riyadh Kuala_Lumpur Mexico_City Bogota Seoul"
+/// Where the month comes before the day, and hours go to twelve as well.
+priv const MONTH_FIRST: str = "New_York Detroit Chicago Denver Boise Phoenix Los_Angeles Anchorage Juneau Sitka Nome Honolulu Puerto_Rico Menominee Louisville Indianapolis"
+
+priv fn is_among(zone: str, list: str) -> bool {
+    let parts = zone.split("/")
+    for name in list.split(" ") { if name == parts[parts.len() - 1u64] { return true } }
+    false
+}
+
+pub fn month_first(m: Moment) -> bool {
+    if m.style is .Some(style) { return style.month_first }
+    !m.zone.contains("/") || m.zone.starts_with("US/") || m.zone.starts_with("America/Indiana/") || is_among(m.zone, MONTH_FIRST)
+}
+
+/// Whether to answer with am and pm: as in the question, or else as is usual where the user is.
+pub fn Reader.twelve(r: Reader, m: Moment) -> bool {
+    let colon = false
+    for i in 0..r.tokens.len() {
+        let t = r.tokens[i].text.clone()
+        if t == "am" || t == "pm" { return true }
+        // Not the one in UTC+5:30.
+        if t == ":" && !(i > 1u64 && (r.tokens[i - 2u64].text == "+" || r.tokens[i - 2u64].text == "-")) { colon = true }
+    }
+    if colon { return false }
+    if m.style is .Some(style) { return style.twelve }
+    month_first(m) || is_among(m.zone, TWELVE_HOUR)
+}
+
+/// `9 hours`, `5 hours 30 minutes`, of minutes that may be negative.
+priv fn gap_text(minutes: i64) -> str { length_text(whole_abs(minutes) * 60) }
+
+priv fn time_there(m: Moment, p: Place, twelve: bool) -> Answer {
+    let at = m.now + p.zone.ahead(m.now)
+    let day = floor_div(at, DAY_S)
+    let gap = floor_div(p.zone.ahead(m.now) - m.offset, 60)
+    let note = "${p.name} · ${day_text(day, m)}"
+    note.push(if gap == 0 { " · same time as here" } else { " · ${gap_text(gap)} ${if gap > 0 { "ahead" } else { "behind" }}" })
+    let time = clock_text(floor_mod(at, DAY_S) / 60 * 60, twelve)
+    Answer { text: if day == local_day(m) { time } else { "$time ${weekday_name(day)}" }, note }
+}
+
+const TIME_IN: str = "what time is it right now in|what time is it now in|what time is it in|what time is it at|what is the current time in|what is the time in|whats the current time in|whats the time in|what is the time at|whats the time at|current time in|local time in|time right now in|time now in|time in|time at|now in"
+
+priv fn now_there(mut r: Reader, m: Moment) -> Option<Answer> {
+    let found: Option<Place> = .None
+    if r.any(TIME_IN) {
+        found = r.place(m, true)
+    } else if r.any("what time is it|current time|time") {
+        found = r.place(m, false)
+    } else {
+        found = r.place(m, false)
+        // The name of a zone may end in the word itself: Eastern Time.
+        if !r.phrase("time") && (r.at == 0u64 || r.tokens[r.at - 1u64].text != "time") { return .None }
+    }
+    let _ = r.any("time")
+    let _ = r.any("right now|now")
+    let .Some(p) = found else { return .None }
+    if !r.done() || p.here { return .None }
+    .Some(time_there(m, p, r.twelve(m)))
+}
+
+/// A time of day, the day if it was said, and where that is.
+priv struct Said {
+    time: i64
+    day: Option<i64>
+    place: Place
+    placed: bool
+}
+
+/// Read `3pm`, `3pm tomorrow london` or `3pm in london`.
+priv fn read_said(mut r: Reader, m: Moment, tail: bool) -> Option<Said> {
+    let at = here(m)
+    let day: Option<i64> = .None
+    let time: i64 = 0
+    if r.clock() is .Some(t) {
+        time = t
+        let _ = r.phrase("on")
+        day = r.day(m, .Ahead, local_day(m)).map { move d => d.day }
+    } else {
+        let .Some(d) = r.day(m, .Ahead, local_day(m)) else { return .None }
+        day = .Some(d.day)
+        let _ = r.any("at|,")
+        let .Some(t) = r.clock() else { return .None }
+        time = t
+    }
+    let placed = false
+    let _ = r.phrase("here")
+    let before = r.at
+    let word = r.any("in|at")
+    if r.place(m, word) is .Some(p) {
+        // In `3pm in tokyo` it is where to look, not where it is 3pm.
+        let _ = r.phrase("time")
+        if !word || tail || !r.done() {
+            at = p
+            placed = true
+            if day is .None { day = r.day(m, .Ahead, local_day(m)).map { move d => d.day } }
+        } else { r.at = before }
+    } else { r.at = before }
+    .Some(Said { time, day, place: at, placed })
+}
+
+priv fn place_words(p: Place) -> str { if p.here { "here" } else { "in ${p.name}" } }
+
+priv fn time_moved(r: Reader, m: Moment, s: Said, to: Place) -> Option<Answer> {
+    let today = floor_div(m.now + s.place.zone.ahead(m.now), DAY_S)
+    let day = s.day ?? today
+    // The rules are those of now on. How it was before them is not known here.
+    if day < today - 31 { return .None }
+    let utc = s.place.zone.utc(day, s.time)
+    let at = utc + to.zone.ahead(utc)
+    let there = floor_div(at, DAY_S)
+    let twelve = r.twelve(m)
+    let text = clock_text(floor_mod(at, DAY_S), twelve)
+    if there != day { text = "$text ${weekday_name(there)}" }
+    let where_to = if to.here { "Here" } else { "In ${to.name}" }
+    let when = if s.day is .Some(d) { " on ${short_day(d, m)}" } else { "" }
+    .Some(Answer { text, note: "$where_to, when it is ${clock_text(s.time, twelve)}$when ${place_words(s.place)}" })
+}
+
+priv fn move_time(mut r: Reader, m: Moment) -> Option<Answer> {
+    let start = r.at
+    // What time is it in Tokyo when it is 3pm in London
+    if r.any(TIME_IN) {
+        if r.place(m, true) is .Some(to) {
+            if r.any("when its|when it is|if its|if it is|when|if|at") {
+                if read_said(mut r, m, true) is .Some(s) { if r.done() { return time_moved(r, m, s, to) } }
+            }
+        }
+        r.at = start
+    }
+    let _ = r.any("what time is|what is|whats|convert|if its|if it is|when its|when it is")
+    let .Some(s) = read_said(mut r, m, false) else { return .None }
+    // When it is 3pm in Tokyo what time is it here
+    if r.any("what time is it|whats the time|what is the time") && !r.done() {
+        let _ = r.any("in|at")
+        let .Some(to) = r.place(m, true) else { return .None }
+        return if r.done() { time_moved(r, m, s, to) } else { .None }
+    }
+    if s.placed && r.done() { return time_moved(r, m, s, here(m)) }
+    // Films and books begin like that.
+    if !s.placed && r.tokens[0].text == "midnight" && r.peek(0u64) == "in" { return .None }
+    if !r.any("in|to|for|at|=") { return .None }
+    let .Some(to) = r.place(m, true) else { return .None }
+    let _ = r.phrase("time")
+    if !r.done() || (to.here && s.place.here) { return .None }
+    time_moved(r, m, s, to)
+}
+
+priv fn difference(mut r: Reader, m: Moment) -> Option<Answer> {
+    let asked = r.any("what is the time difference|whats the time difference|time zone difference|timezone difference|time difference|hour difference|hours")
+    let from: Option<Place> = .None
+    let to: Option<Place> = .None
+    if asked {
+        let _ = r.any("between|from|to|with|in")
+        from = r.place(m, true)
+        if r.done() {
+            to = move from
+            from = .Some(here(m))
+        }
+    } else if r.any("how far ahead is|how far behind is|how many hours ahead is|how many hours behind is") {
+        to = r.place(m, true)
+        from = if r.any("of|from") { r.place(m, true) } else { .Some(here(m)) }
+        asked = true
+    } else { from = r.place(m, false) }
+    if to is .None {
+        if !r.any("and|to|vs|from|-") && !asked { return .None }
+        to = r.place(m, true)
+        if !asked && !r.any("time zone difference|timezone difference|time difference|hour difference") { return .None }
+    }
+    let .Some(a) = move from else { return .None }
+    let .Some(b) = move to else { return .None }
+    if !r.done() || (a.here && b.here) { return .None }
+    let gap = floor_div(b.zone.ahead(m.now) - a.zone.ahead(m.now), 60)
+    let first = b.name.clone()
+    if b.here { first = "Here" }
+    if gap == 0 { return .Some(Answer { text: "No difference", note: "$first has the same time as ${if a.here { "here" } else { a.name.clone() }}" }) }
+    let way = if gap > 0 { "ahead of" } else { "behind" }
+    .Some(Answer { text: gap_text(gap), note: if b.here { "Here is $way ${a.name} now" } else { "$first is $way ${a.name} now" } })
+}
+
+/// Answer a question about the time somewhere.
+pub fn ask_zones(mut r: Reader, m: Moment) -> Option<Answer> {
+    for i in 0..3i64 {
+        r.at = 0
+        let a = match i {
+            0 => now_there(mut r, m)
+            1 => move_time(mut r, m)
+            _ => difference(mut r, m)
+        }
+        if a is .Some(_) { return a }
+    }
+    .None
+}
+
+/// The local time zone, from where the system keeps it, or `""`.
+pub fn local_zone() -> str needs { std.sys.Fs, std.sys.Env } {
+    let named = std.sys.Env.var("TZ") ?? ""
+    if named.contains("/") && zone_named(named) is .Some(_) { return named }
+    let path = std.path.resolve("/etc/localtime") ?? ""
+    let at = find_ci("zoneinfo/", path, 0u64) ?? path.len()
+    if at < path.len() { path[at + 9u64..].clone() } else { "" }
+}

@@ -57,6 +57,18 @@ test "a snippet asks one thing after another and pastes the whole" {
     assert s.action == Action.Paste("Dear Ann,\na kind answer. ")
 }
 
+test "an answer is not searched for in the view that is opened instead" {
+    let s = desk()
+    choose(mut s, "wiki")
+    update(mut s, .SetQuery("blood"))
+    update(mut s, .SetMode(.Snippets))
+    assert !is_asking(s) && s.query == "" && s.results.len() == 4u64
+    // A search goes along.
+    update(mut s, .SetQuery("plain"))
+    update(mut s, .SetMode(.All))
+    assert s.query == "plain"
+}
+
 test "one step back is one question back, and leaving forgets the answers" {
     let s = desk()
     choose(mut s, "reply")
@@ -170,12 +182,83 @@ test "a copy becomes a snippet under a name that is free" {
     update(mut s, .SetQuery("a/b"))
     assert titles_now(s) == "Save as “a-b”" && s.results[0u64].note == ""
     update(mut s, .ActivateSelected)
-    assert s.action == Action.SaveSnippet { name: "a-b", text: "copied {date}" }
+    assert s.action == Action.SaveSnippet { name: "a-b", text: "copied \\{date}" }
     // A picture is no text.
     update(mut s, .SetMode(.Clipboard))
     update(mut s, .Move(1))
     update(mut s, .OpenActions)
     assert s.menu.items.find_index(|m| m.label == "Save as Snippet…") is .None
+}
+
+test "a snippet is made from its name and text, or in the text editor" {
+    let s = desk()
+    choose(mut s, "new snippet")
+    assert is_asking(s) && field_hint(s) == "New Snippet: name (1 of 2)…" && empty_subtitle(s) == "Type a name for the snippet, then press Return"
+    update(mut s, .SetQuery("plain"))
+    assert titles_now(s) == "plain 2" && s.results[0u64].note == "“plain” is there already" && primary_label(s, s.results[0u64]) == "Next"
+    choose(mut s, "Hi")
+    assert field_hint(s) == "New Snippet: text (2 of 2)…" && titles_now(s) == "Write it in your text editor" && primary_label(s, s.results[0u64]) == "Open Editor"
+    update(mut s, .ActivateSelected)
+    assert s.action == Action.SaveSnippet { name: "Hi", text: "" }
+    update(mut s, .SetMode(.All))
+    choose(mut s, "new snippet")
+    choose(mut s, "Hi")
+    // What is typed here is meant, so its placeholders work.
+    choose(mut s, "Hello {argument name=\"who\"}")
+    assert s.action == Action.SaveSnippet { name: "Hi", text: "Hello {argument name=\"who\"}" }
+}
+
+test "a link is made from its name and address" {
+    let s = desk()
+    choose(mut s, "new link")
+    assert field_hint(s) == "New Link: name (1 of 2)…" && primary_label(s, ResultItem { kind: .Command, title: "New Link", payload: "", action: ask_link("") }) == "Next"
+    update(mut s, .SetQuery("wiki"))
+    assert titles_now(s) == "wiki 2"
+    choose(mut s, "# Blood")
+    assert empty_subtitle(s).starts_with("Type a web address or a path")
+    update(mut s, .SetQuery("blood"))
+    assert s.results.len() == 0u64 && empty_title(s) == "Not an address yet" && empty_subtitle(s) == "Type a web address, such as example.com, or a path"
+    update(mut s, .ActivateSelected)
+    assert is_asking(s) && s.action is .None
+    update(mut s, .SetQuery("https://b.example/{selection}"))
+    assert s.results.len() == 0u64 && empty_subtitle(s) == "Bloodcast can’t fill in {selection}"
+    update(mut s, .SetQuery("b.example/{query}"))
+    assert primary_label(s, s.results[0u64]) == "Save"
+    update(mut s, .ActivateSelected)
+    assert s.action == Action.SaveLink { name: "Blood", link: "b.example/{query}" }
+}
+
+test "a copied link becomes a link of its own" {
+    let s = desk()
+    s.clipboard = [Clip { text: " https://a.example/{date} " }]
+    update(mut s, .SetMode(.Clipboard))
+    update(mut s, .OpenActions)
+    let .Some(at) = s.menu.items.find_index(|m| m.label == "Save as Link…") else { return assert false }
+    update(mut s, .Pick(at))
+    assert field_hint(s) == "Save as Link: name…" && empty_subtitle(s) == "Type a name for the link, then press Return"
+    choose(mut s, "A")
+    // It goes where it went, and fills nothing in.
+    assert s.action == Action.SaveLink { name: "A", link: "https://a.example/\\{date}" }
+}
+
+test "a snippet and a command lead to their files" {
+    let s = desk()
+    update(mut s, .SetMode(.Snippets))
+    update(mut s, .OpenActions)
+    assert s.menu.items.find_index(|m| m.label == "Edit") is .None
+    update(mut s, .SetMode(.All))
+    s.own_dir = "/Users/me/.bloodcast"
+    s.snippets[0u64].file = "${s.snippets[0u64].name}.md"
+    update(mut s, .SetMode(.Snippets))
+    update(mut s, .OpenActions)
+    let path = "/Users/me/.bloodcast/snippets/${s.snippets[0u64].name}.md"
+    let does: Vec<Action> = []
+    for m in s.menu.items { if m.act is .Run(a) { does.push(a.clone()) } }
+    assert does.contains(Action.Edit(path.clone())) && does.contains(Action.Reveal(path.clone())) && does.contains(Action.Trash(path))
+    update(mut s, .SetMode(.All))
+    update(mut s, .SetQuery("wiki"))
+    update(mut s, .OpenActions)
+    assert s.menu.items.find_index(|m| m.label == "Edit commands.tsv") is .Some(_)
 }
 
 test "copies are counted on from what is on the clipboard now" {

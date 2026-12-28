@@ -49,6 +49,23 @@ test "strip_suffix removes app and snippet extensions" {
     assert (std.text.strip_suffix("plain", ".txt") ?? "none") == "none"
 }
 
+test "an address is a web address, another link or a path" {
+    for t in ["example.com", "https://a.example/{query}", "mailto:a@b.example", "localhost:3000", "{clipboard}", "https://a.example/{argument name=\"a b\" options=\"x, y\"}"] {
+        let m = own_address(" $t ")
+        assert m.bad == "" && m.kind == "url" && m.value == t
+    }
+    for t in ["~", "~/My Folder", "/Applications"] { assert own_address(t).kind == "app" && own_address(t).bad == "" }
+    for t in ["", "github", "two words", "see example.com"] { assert own_address(t).bad.starts_with("Type a web address") }
+    assert own_address("https://a.example/{selection}").bad == "Bloodcast can’t fill in {selection}"
+}
+
+test "a new link gets a line of its own, whatever the file ends with" {
+    let a = CommandEntry { name: "A", kind: "url", value: "a.example" }
+    assert with_command("", a) == "A\turl\ta.example\n"
+    assert with_command("# mine\nB\turl\tb.example", a) == "# mine\nB\turl\tb.example\nA\turl\ta.example\n"
+    assert with_command("# mine\r\n", a) == "# mine\r\nA\turl\ta.example\r\n"
+}
+
 test "built-in sources are complete" {
     let sys = builtin_system(.Mac)
     assert sys.len() == 10u64
@@ -58,7 +75,7 @@ test "built-in sources are complete" {
         assert sys[i].symbol.len() > 0u64
     }
     let cmds = builtin_commands()
-    assert cmds.len() == 7u64 && cmds[0u64].kind == "clipboard" && cmds[3u64].kind == "snippets" && cmds[4u64].kind == "menus" && cmds[5u64].kind == "settings" && cmds[6u64].kind == "reload"
+    assert std.text.join([c.kind.clone() for c in cmds], " ") == "clipboard files screenshots snippets emoji menus new-snippet new-link settings reload"
     for en in sys {
         let ends = en.name == "Restart" || en.name == "Shut Down" || en.name == "Log Out" || en.name == "Empty Trash"
         assert en.confirm == ends

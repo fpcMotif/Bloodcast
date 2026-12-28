@@ -225,7 +225,7 @@ pub fn file_name_of(name: str) -> str {
 }
 
 /// A quicklink's name as the first column of `commands.tsv`, where `#` starts a comment.
-priv fn command_name_of(name: str) -> str {
+pub fn command_name_of(name: str) -> str {
     let out = clean_name(name)
     while out.starts_with("#") { out = out[1u64..].trim() }
     if out.len() == 0u64 { "Link" } else { out }

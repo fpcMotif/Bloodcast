@@ -10,8 +10,8 @@
 | Cmd+1 to Cmd+9 | Run that result |
 | Cmd+K | What else you can do with the item. Type to pick a line of the menu |
 | Cmd+F | Add to or remove from favorites, or pin a copy |
-| Tab, Shift+Tab | Search, Clipboard History, Files, Screenshots, Snippets, or the rows of an open menu |
-| Cmd+P | Narrow the clipboard history or the files to one kind |
+| Tab, Shift+Tab | Search, Clipboard History, Files, Screenshots, Snippets, Emoji & Symbols, or the rows of an open menu |
+| Cmd+P | Narrow the clipboard history, the files or the emoji to one kind |
 | Cmd+Y | Quick Look at a file or a screenshot |
 | Esc | One step back: the menu, the text, the question, the view, then hide |
 | Cmd+, | Settings |
@@ -23,7 +23,10 @@ With a mouse, the highlight follows the pointer. Click to open. The button at th
 
 - **An app name.** Favorites and what you use most come first. A dot marks what is running.
 - **An alias.** A short name of your own, such as `dc` for Discord. It puts that result first.
-- **A sum or a conversion.** `1,000 x 3`, `100 + 10%`, `sqrt(81)`, `500 km to mi`, `100 c to f`.
+- **A sum.** `1,000 x 3`, `100 + 10%`, `sqrt(81)`, `255 in hex`. Start with `=` when it could be something else, as in `=24/7`.
+- **A conversion.** `500 km to mi`, `5'11" in cm`, `100 c to f`, `100 Mbps to MB/s`.
+- **A date or a time.** `days until march 3`, `3 weeks from today`, `9am to 5:30pm`, `time in tokyo`, `3pm london in new york`.
+- **A bill.** `20% tip on $45`, `$120 split 4 ways`, `15% off $80`.
 - **A system action or a settings pane.** Lock, sleep, dark mode, mute, Empty Trash, restart and more. The ones you can't undo ask first.
 - **A file name,** from three letters on.
 - **Anything else.** Search the web for it, in your browser, or look a word up in Dictionary.
@@ -48,7 +51,7 @@ The bolt in the menu bar opens Bloodcast, a view or Settings. It can also pause 
 
 The last 60 copies, with a preview and the app each came from. Images count too, the newest ones up to 16 MB together. In Settings you can turn it off, leave out images or some apps, or have it forget each copy after an hour, 8 hours, a day or a week.
 
-Cmd+F pins a copy, up to 40. Pinned ones stay on top and don't expire, until Bloodcast quits. To keep a text for good, choose Save as Snippet in Cmd+K.
+Cmd+F pins a copy, up to 40. Pinned ones stay on top and don't expire, until Bloodcast quits. To keep a copy for good, choose Save as Snippet or Save as Link in Cmd+K.
 
 <img src="clipboard.png" alt="Clipboard history with a preview" width="480">
 
@@ -57,6 +60,10 @@ Cmd+F pins a copy, up to 40. Pinned ones stay on top and don't expire, until Blo
 Files finds what Spotlight knows, by name. Choose where to look in Settings, Files. Screenshots shows those taken with macOS, and finds them by name, by day such as `yesterday`, or by the text in them. The first time, macOS needs about a minute to get ready for that.
 
 Return opens a file, and pastes or copies a screenshot. Cmd+K has the rest, such as Open With and Move to Trash.
+
+## Emoji and symbols
+
+Type a name, a meaning or a face such as `:)`: `tada` finds 🎉, `lol` finds 😂 and `not equal` finds ≠. Return pastes. What you used last stands first, and Cmd+F keeps one at the very top. Cmd+K sets the skin tone and copies the name or the Unicode number.
 
 ## Menu items
 
@@ -73,7 +80,7 @@ Bloodcast is signed ad hoc, so macOS forgets this after each update and you have
 
 ## Your files
 
-Everything is in `~/.bloodcast/`, created on first run. Press Cmd+R after an edit. A file or line that Bloodcast can't read is named in Settings, Search, and never written over.
+Everything is in `~/.bloodcast/`, created on first run. Type `New Snippet` or `New Link` in the search to add one. To change one, choose Edit in Cmd+K. If you open a file yourself, press Cmd+R after an edit. A file or line that Bloodcast can't read is named in Settings, Search, and never written over.
 
 | File | Holds |
 |---|---|

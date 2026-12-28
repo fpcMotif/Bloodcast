@@ -1,0 +1,316 @@
+namespace bloodcast
+
+priv fn emoji_view() -> State {
+    let s = State { now: 1000 }
+    s.can_paste = true
+    s.front_app = "Notes"
+    update(mut s, .SetMode(.Emoji))
+    s
+}
+
+priv fn first_for(mut s: State, query: str) -> str {
+    update(mut s, .SetQuery(query.clone()))
+    if s.results.get_view(0u64) is .Some(r) { r.payload.clone() } else { "" }
+}
+
+priv fn emoji_drawn(s: State) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w
+}
+
+test "the list is whole, and every entry has a name of its own text" {
+    let all = read_emoji(EMOJI_DATA)
+    let seen: Set<str> = Set.new<str>()
+    let groups: Set<str> = Set.new<str>()
+    for e in all {
+        assert e.text.len() > 0u64 && e.name.len() > 1u64 && e.group.len() > 0u64
+        assert !e.name.contains("\t") && !e.words.contains("\t")
+        assert seen.insert(e.text.clone())
+        let _ = groups.insert(e.group.clone())
+        assert !e.symbol || (e.tones.len() == 0u64 && !e.doubt)
+    }
+    assert all.len() > 2500u64
+    // Every section can be chosen, and nothing can be chosen that is empty.
+    for f in emoji_filters() { assert f.0 == "" || f.0 == ALL_SYMBOLS || groups.contains(f.0) }
+    for g in SYMBOL_GROUPS { assert groups.contains(g) }
+    assert groups.len() == emoji_filters().len() - 2u64 + SYMBOL_GROUPS.len()
+}
+
+test "nothing is loaded before the view opens or after the palette hides" {
+    let s = State {}
+    rebuild(mut s)
+    assert s.emoji.list.len() == 0u64
+    update(mut s, .SetMode(.Emoji))
+    assert s.emoji.list.len() > 2500u64 && s.results.len() == s.emoji.list.len()
+    reset_after_hide(mut s)
+    assert s.emoji.list.len() == 0u64 && !s.emoji.checked && s.mode is .All
+}
+
+test "people find what they mean" {
+    let s = emoji_view()
+    let ok = true
+    for t in [
+        ("fire", "🔥"), ("heart", "❤️"), ("red heart", "❤️"), ("lol", "😂"), ("thumbs up", "👍"), ("+1", "👍"), ("tada", "🎉"), (":tada:", "🎉"), (":thumbs_up:", "👍"), ("shrug", "🤷")
+        ("cat", "🐈"), ("rocket", "🚀"), ("Fran", "🇫🇷"), ("germany", "🇩🇪"), ("usa", "🇺🇸"), ("uk", "🇬🇧"), ("facepalm", "🤦"), ("pray", "🙏"), ("cry", "😭"), ("poo", "💩"), ("100", "💯")
+        ("<3", "❤️"), (":)", "🙂"), (":D", "😃"), ("-_-", "😑"), (":'(", "😢"), ("\\o/", "🙌"), ("cote d'ivoire", "🇨🇮"), ("pinata", "🪅")
+        ("infinity", "♾️"), ("not equal", "≠"), ("approximately", "≈"), ("em dash", "—"), ("euro", "€"), ("cmd", "⌘"), ("alpha", "α"), ("half", "½"), ("degree", "°"), ("sum", "∑")
+    ] {
+        let got = first_for(mut s, t.0)
+        if got != t.1 { dbg("${t.0} finds $got, not ${t.1}") }
+        ok = ok && got == t.1
+    }
+    assert ok
+}
+
+test "a pasted emoji finds itself, whatever its skin tone" {
+    let s = emoji_view()
+    assert first_for(mut s, "🔥") == "🔥" && s.results.len() == 1u64
+    assert first_for(mut s, "👍🏽") == "👍" && s.results.len() == 1u64
+    assert first_for(mut s, "❤") == "❤️"
+    assert first_for(mut s, "→") == "→"
+}
+
+test "a wrong letter is forgiven only when nothing fits" {
+    let s = emoji_view()
+    assert first_for(mut s, "rokcet") == "🚀" && s.results[0].section == "Did you mean"
+    update(mut s, .SetQuery("zzqx"))
+    assert s.results.len() == 0u64 && empty_title(s) == "No results"
+}
+
+test "a skin tone goes to everyone in the picture, and nowhere else" {
+    let all = read_emoji(EMOJI_DATA)
+    let toned = 0u64
+    for e in all {
+        assert e.with_tone(0u64) == e.text
+        if e.tones.len() == 0u64 {
+            assert e.with_tone(3u64) == e.text
+            continue
+        }
+        toned += 1u64
+        for n in 1..TONES.len() {
+            let t = e.with_tone(n)
+            let place = std.text.from_scalar(FIRST_TONE + (n - 1u64).to_u32())
+            assert t != e.text && t.contains(place) && !t.contains("\u{FE0F}$place")
+            assert plain(t.replace(place, "")) == plain(e.text)
+        }
+    }
+    assert toned > 300u64
+    for t in [("Thumbs up", "👍🏿"), ("Detective", "🕵🏿"), ("Woman detective", "🕵🏿‍♀️"), ("People holding hands", "🧑🏿‍🤝‍🧑🏿")] {
+        let at = all.find_index(|e| e.name == t.0) ?? 0u64
+        assert all[at].with_tone(5u64) == t.1
+    }
+}
+
+test "the skin tone is chosen in the actions, saved, and shown at once" {
+    let s = emoji_view()
+    update(mut s, .SetQuery("thumbs up"))
+    update(mut s, .OpenActions)
+    let labels = [m.label.clone() for m in s.menu.items]
+    assert labels.contains("Paste into Notes") && labels.contains("Copy") && labels.contains("Copy Name") && labels.contains("Copy Unicode") && labels.contains("Add to Favorites")
+    let at = (labels.find_index(|l| l == "Skin Tone…") ?? 99u64)
+    update(mut s, .Pick(at))
+    assert s.menu.open && s.menu.title == "Skin Tone" && s.menu.sel == 0u64 && s.menu.items.len() == 6u64
+    update(mut s, .Pick(4u64))
+    assert !s.menu.open && s.prefs.skin_tone == 4u64 && s.results[s.sel].payload == "👍🏾"
+    assert s.changed.len() == 1u64 && s.changed[0].0 == "skin_tone" && s.changed[0].1 == "4"
+    update(mut s, .ActivateSelected)
+    assert s.action == .Paste("👍🏾")
+    // What was used is remembered without its tone, so that another tone does not make two of it.
+    assert s.habits.len() == 1u64 && s.habits[0].key == "emoji:👍"
+    update(mut s, .SetQuery("rocket"))
+    update(mut s, .OpenActions)
+    assert s.menu.items.find_index(|m| m.label == "Skin Tone…") is .None
+}
+
+test "the setting for the skin tone is read, and nonsense is reported" {
+    let problems: Vec<str> = []
+    assert parse_prefs("skin_tone = 3\n", mut problems).skin_tone == 3u64 && parse_prefs(default_settings(.Mac), mut problems).skin_tone == 0u64
+    assert problems.len() == 0u64
+    assert parse_prefs("skin_tone = 6\n", mut problems).skin_tone == 0u64 && parse_prefs("skin_tone = dark\n", mut problems).skin_tone == 0u64
+    assert problems.len() == 2u64
+}
+
+test "Return pastes or copies, and Cmd+Return copies" {
+    let s = emoji_view()
+    update(mut s, .SetQuery("fire"))
+    update(mut s, .ActivateSelected)
+    assert s.action == .Paste("🔥")
+    s.action = .None
+    update(mut s, .SecondAction)
+    assert s.action == .Copy("🔥") && s.habits[0].heat > 1.5
+    s.can_paste = false
+    assert primary_label(s, s.results[0]) == "Copy" && action_of(s, s.results[0]) == .Copy("🔥")
+}
+
+test "what was used last stands first, favorites before it, and both keep their own place too" {
+    let s = emoji_view()
+    let all = s.results.len()
+    for t in [("🔥", 10i64), ("🚀", 30i64), ("👍", 20i64)] { s.habits.push(Habit { key: "emoji:${t.0}", heat: 1.0, at: t.1 }) }
+    s.habits.push(Habit { key: "emoji:gone", heat: 1.0, at: 40 })
+    s.habits.push(Habit { key: "app:/Applications/Safari.app", heat: 1.0, at: 50 })
+    s.favorites = ["emoji:→"]
+    rebuild(mut s)
+    assert in_section(s, "Favorites") == "Right arrow" && in_section(s, "Recently Used") == "Rocket|Thumbs up|Fire"
+    assert s.results.len() == all + 4u64
+    // Favorites and recent ones are not what a filter asks for.
+    s.only = "Flags"
+    rebuild(mut s)
+    for r in s.results { assert r.section == "Flags" }
+    s.only = ALL_SYMBOLS.clone()
+    rebuild(mut s)
+    assert s.results[0].section == "Arrows" && s.results[s.results.len() - 1u64].section == "Keyboard"
+}
+
+test "no more than two lines are recent, and a favorite is not among them" {
+    let s = emoji_view()
+    for i in 0..60u64 { s.habits.push(Habit { key: "emoji:${s.emoji.list[i].text}", heat: 1.0, at: i.to_i64() }) }
+    s.favorites = ["emoji:${s.emoji.list[59].text}"]
+    rebuild(mut s)
+    let n = 0u64
+    for r in s.results { if r.section == "Recently Used" { n += 1u64 } }
+    assert n == MAX_RECENT && MAX_RECENT % s.mode.grid().across == 0u64 && s.results[1].key == "emoji:${s.emoji.list[58].text}"
+}
+
+test "adding a favorite keeps the selection where it is" {
+    let s = emoji_view()
+    for i in 0..30u64 { update(mut s, .Side(1)) }
+    let was = s.results[s.sel].payload.clone()
+    update(mut s, .ToggleFavorite)
+    assert s.results[0].section == "Favorites" && s.results[0].payload == was
+    assert s.sel > 0u64 && s.results[s.sel].payload == was && s.results[s.sel].section == "Smileys" && selection_in_view(s)
+    update(mut s, .ToggleFavorite)
+    assert s.results[0].section == "Smileys" && s.results[s.sel].payload == was
+}
+
+test "what a system cannot draw is left out" {
+    let s = emoji_view()
+    let asked = doubtful(s.emoji.list, s.os).lines()
+    assert asked[0] == "😀" && asked.len() > 50u64
+    let known = Vec.filled<u8>(asked.len(), 1u8)
+    known[1] = 0u8
+    let before = s.emoji.list.len()
+    take_known(mut s, known.view_of())
+    assert s.emoji.list.len() == before - 1u64 && s.emoji.checked && !s.emoji.no_font
+    assert s.emoji.list.find_index(|e| e.text == asked[1]) is .None && s.emoji.list.find_index(|e| e.text == asked[2]) is .Some(_)
+}
+
+test "an emoji whose skin tones the system lacks is shown without one" {
+    let s = emoji_view()
+    set_tone(mut s, 3u64)
+    let asked = doubtful(s.emoji.list, s.os).lines()
+    let at = asked.find_index(|t| t == "👯🏻") ?? 0u64
+    assert at > 0u64
+    let known = Vec.filled<u8>(asked.len(), 1u8)
+    known[at] = 0u8
+    take_known(mut s, known.view_of())
+    let dancers = s.results.find_index(|r| r.key == "emoji:👯") ?? 0u64
+    let shake = s.results.find_index(|r| r.key == "emoji:🤝") ?? 0u64
+    assert s.results[dancers].payload == "👯" && s.results[shake].payload == "🤝🏽"
+    s.sel = dancers
+    assert emoji_actions(s, s.results[dancers]).len() == 2u64 && emoji_actions(s, s.results[shake]).len() == 3u64
+}
+
+test "on Linux the fonts decide about the symbols too" {
+    let s = State { os: .Linux }
+    update(mut s, .SetMode(.Emoji))
+    let asked = doubtful(s.emoji.list, s.os).lines()
+    assert asked.len() > doubtful(s.emoji.list, .Mac).lines().len() + 800u64
+    let known = Vec.filled<u8>(asked.len(), 1u8)
+    let at = asked.find_index(|t| t == "⎈") ?? 0u64
+    known[at] = 0u8
+    take_known(mut s, known.view_of())
+    assert s.emoji.list.find_index(|e| e.text == "⎈") is .None && s.emoji.list.find_index(|e| e.text == "→") is .Some(_)
+}
+
+test "without a font for emoji the symbols are left, and it says what is missing" {
+    let s = emoji_view()
+    let none = Vec.filled<u8>(doubtful(s.emoji.list, s.os).lines().len(), 0u8)
+    take_known(mut s, none.view_of())
+    assert s.emoji.no_font && s.results.len() > 500u64 && s.results[0].section == "Arrows" && view_hint(s) == "No font for emoji"
+    s.only = "Flags"
+    rebuild(mut s)
+    assert s.results.len() == 0u64 && empty_title(s) == "No font for emoji" && empty_subtitle(s).contains("Noto")
+}
+
+test "code points are written as people write them" {
+    assert code_points("🔥") == "U+1F525" && code_points("→") == "U+2192" && code_points("©") == "U+00A9" && code_points("👍🏽") == "U+1F44D U+1F3FD"
+}
+
+test "the arrows go through the grid, and into the next section below" {
+    let s = emoji_view()
+    let g = s.mode.grid()
+    update(mut s, .Side(1))
+    update(mut s, .Move(1))
+    assert s.sel == g.across + 1u64
+    update(mut s, .Move(-1))
+    update(mut s, .Move(-1))
+    assert s.sel == 1u64
+    // The last line of a section can be short.
+    let end = (s.results.find_index(|r| r.section == "People") ?? 0u64)
+    s.sel = end - 1u64
+    update(mut s, .Move(1))
+    assert s.results[s.sel].section == "People" && s.sel < end + g.across
+    update(mut s, .Move(-1))
+    assert s.sel < end && selection_in_view(s)
+}
+
+test "every tile is drawn where a click finds it, with its name for VoiceOver" {
+    let s = emoji_view()
+    let w = emoji_drawn(s)
+    let g = s.mode.grid()
+    assert tile_x(g, g.across - 1u64) + g.w == WIN_W - EDGE
+    for i in 0..60u64 {
+        let line = i - s.results[i].col
+        let r = w.rect_of(list_id().index(200000u64 + line).index(i)) ?? ui.Rect.zero()
+        assert r.w == g.w && r.h == g.h - ROW_GAP && r.x == tile_x(g, s.results[i].col)
+        assert row_at(s, r.x + 5.0, r.y + 5.0) == .Some(i)
+    }
+}
+
+test "the menu of an emoji stays clear of it, inside the window" {
+    let s = emoji_view()
+    for i in 0..48u64 {
+        s.sel = i
+        open_actions(mut s, .None)
+        let left = tile_x(s.mode.grid(), s.results[i].col)
+        assert (s.menu.x >= left + 58.0 || s.menu.x + MENU_W <= left) && s.menu.x >= EDGE && s.menu.x + MENU_W <= WIN_W - EDGE
+        assert s.menu.y >= EDGE && s.menu.y + menu_height(s.menu) <= WIN_H - EDGE + 0.5
+        update(mut s, .Hide)
+    }
+    update(mut s, .OpenFilter)
+    assert s.menu.y + menu_height(s.menu) <= WIN_H - EDGE
+}
+
+test "no frame of the grid wants more images than Blood can hold" {
+    let s = emoji_view()
+    let most = item_top(s, s.results.len())
+    let largest: u64 = 0
+    let y: f32 = 0.0
+    while y < most {
+        s.scroll = y
+        let n = wanted_art(s).len()
+        if n > largest { largest = n }
+        y += 97.0
+    }
+    assert largest > 100u64 && largest <= MAX_ART
+}
+
+test "the footer names the selected emoji, and so does VoiceOver" {
+    let s = emoji_view()
+    update(mut s, .SetQuery("rocket"))
+    let hints = key_hints(s)
+    assert hints[0].0 == "" && hints[0].1 == "Rocket" && hints[1].0 == "↩" && hints[1].1 == "Paste into Notes" && hints[2].0 == "⌘↩"
+    assert spoken(s).starts_with("Rocket, 1 of ") && spoken(s).ends_with("Paste into Notes")
+}
+
+test "the search opens the view" {
+    let s = State {}
+    rebuild(mut s)
+    update(mut s, .SetQuery("emoji"))
+    assert s.results[0].title == "Emoji & Symbols"
+    update(mut s, .ActivateSelected)
+    assert s.mode is .Emoji && s.query == "" && s.habits[0].key == "view:emoji"
+}

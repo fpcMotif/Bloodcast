@@ -139,19 +139,19 @@ typedef struct {
 } Reading;
 
 // Collects what one reading finds until it is handed over.
-@interface BloodcastMenus : NSObject
+@interface BloodcastMenuReading : NSObject
 @property(nonatomic) NSMutableArray *items;
 @property(nonatomic) NSMutableArray<NSArray<NSString *> *> *paths;
 @property(nonatomic) NSMutableString *lines;
 @property(nonatomic) NSUInteger count;
 @end
-@implementation BloodcastMenus
+@implementation BloodcastMenuReading
 @end
 
 static bool over(Reading *r) { return atomic_load(&g_reading) != r->number || CFAbsoluteTimeGetCurrent() > r->until; }
 
 // Hands what was found to the main thread. `state` is `more` or how the reading ended.
-static void hand_over(BloodcastMenus *found, Reading *r, NSString *state) {
+static void hand_over(BloodcastMenuReading *found, Reading *r, NSString *state) {
     NSArray *items = found.items, *paths = found.paths;
     NSString *lines = found.lines;
     uint64_t number = r->number;
@@ -170,7 +170,7 @@ static void hand_over(BloodcastMenus *found, Reading *r, NSString *state) {
     });
 }
 
-static void read_menu(AXUIElementRef menu, NSArray<NSString *> *path, BloodcastMenus *found, Reading *r) {
+static void read_menu(AXUIElementRef menu, NSArray<NSString *> *path, BloodcastMenuReading *found, Reading *r) {
     AXError error;
     for (id child in children_of(menu, &error)) {
         if (found.count >= kMostItems || over(r)) return;
@@ -217,7 +217,7 @@ static void read_menus(pid_t pid, uint64_t number, bool sure) {
     @autoreleasepool {
         CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
         Reading r = {number, now + kLongest, now, sure};
-        BloodcastMenus *found = [BloodcastMenus new];
+        BloodcastMenuReading *found = [BloodcastMenuReading new];
         found.items = [NSMutableArray new];
         found.paths = [NSMutableArray new];
         found.lines = [NSMutableString new];

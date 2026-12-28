@@ -1,0 +1,234 @@
+/// Reading a query as words and numbers, for the answers that are asked for in words.
+namespace bloodcast
+
+/// What the calculator found out.
+@derive(Eq)
+pub struct Answer {
+    /// Shown large.
+    pub text: str
+    /// What the text leaves open, such as the day that was counted to, in one short line.
+    pub note: str = ""
+    /// What is copied, where that is not `text`.
+    pub copy: str = ""
+}
+
+/// When and where a question is asked. Nothing else about the computer counts for an answer.
+pub struct Moment {
+    /// Wall clock in seconds since 1970.
+    pub now: i64 = 0
+    /// How far local time is ahead of UTC now, in seconds.
+    pub offset: i64 = 0
+    /// The local time zone, such as `Europe/Berlin`, or empty when it is not known.
+    pub zone: str = ""
+    /// How the system writes dates, when it said so.
+    pub style: Option<DateStyle> = .None
+}
+
+/// What the user chose in the system's settings, or what comes with the region.
+@derive(Copy)
+pub struct DateStyle {
+    /// 3/4 is March 4.
+    pub month_first: bool = false
+    /// 5 PM, and not 17:00.
+    pub twelve: bool = false
+}
+
+/// The style of a pattern for dates, such as `MMM d, yyyy`, and of one for times, such as `h:mm a`.
+pub fn style_of(date: str, time: str) -> DateStyle {
+    let d = unquoted(date)
+    let t = unquoted(time)
+    DateStyle { month_first: (find_byte(d, 77u8) ?? find_byte(d, 76u8) ?? d.len()) < (find_byte(d, 100u8) ?? 0u64), twelve: find_byte(t, 104u8) is .Some(_) || find_byte(t, 75u8) is .Some(_) }
+}
+
+/// A pattern without the words in it, as in `d 'de' MMMM`.
+priv fn unquoted(pattern: str) -> str {
+    let out = ""
+    let parts = pattern.split("'")
+    for i in 0..parts.len() { if i % 2u64 == 0u64 { out.push(parts[i]) } }
+    out
+}
+
+priv fn find_byte(text: str, b: u8) -> Option<u64> {
+    for i in 0..text.len() { if text.byte(i) == b { return .Some(i) } }
+    .None
+}
+
+@derive(Copy, Eq)
+pub enum Sort {
+    /// A run of digits. Points, commas and colons are signs, since dates and times have them too.
+    Digits
+    Word
+    Sign
+}
+
+pub struct Token {
+    pub sort: Sort
+    /// In lower case and without accents. Apostrophes are left out: `new years eve`.
+    pub text: str
+    pub value: i64 = 0
+    /// It follows the token before it without a space.
+    pub tight: bool = false
+}
+
+/// Longer queries are search text.
+const MAX_ASKED: u64 = 120
+
+/// A query on its way through the patterns. Everything that reads returns whether it did, and leaves the place
+/// where it was if not.
+pub struct Reader {
+    pub tokens: Vec<Token> = []
+    pub at: u64 = 0
+    /// The year it is, for `this year`.
+    pub year: i64 = 0
+}
+
+priv fn is_letter(b: u8) -> bool { b >= 128u8 || (b != 95u8 && is_alpha(b)) }
+
+/// `query` in tokens, or none when it is too long to be a question.
+pub fn read(query: str) -> Reader {
+    let r = Reader {}
+    if query.len() > MAX_ASKED { return r }
+    let s = plain(query).replace("’", "'").replace("−", "-").replace("–", "-").replace("→", " to ").replace("->", " to ")
+    let i: u64 = 0
+    let tight = false
+    while i < s.len() {
+        let b = s.byte(i)
+        if is_space(b) {
+            tight = false
+            i += 1
+            continue
+        }
+        let text = ""
+        let value: i64 = 0
+        let sort: Sort = .Sign
+        if is_digit(b) {
+            sort = .Digits
+            let from = i
+            while i < s.len() && is_digit(s.byte(i)) {
+                // Longer numbers mean nothing in a date, and all look alike there.
+                if i - from < 15u64 { value = value * 10 + (s.byte(i) - 48u8).to_i64() }
+                i += 1
+            }
+            text = s[from..i].clone()
+        } else if is_letter(b) {
+            sort = .Word
+            let from = i
+            while i < s.len() && (is_letter(s.byte(i)) || (s.byte(i) == 39u8 && i + 1u64 < s.len() && is_letter(s.byte(i + 1u64)))) { i += 1 }
+            text = lower_word(s[from..i])
+            // p.m. is one word, whose last point goes with it.
+            let n = r.tokens.len()
+            if text == "m" && n >= 2u64 && r.tokens[n - 1u64].text == "." && (r.tokens[n - 2u64].text == "a" || r.tokens[n - 2u64].text == "p") {
+                text = "${r.tokens[n - 2u64].text}m"
+                tight = r.tokens[n - 2u64].tight
+                r.tokens.truncate(n - 2u64)
+                if i < s.len() && s.byte(i) == 46u8 { i += 1 }
+            }
+        } else {
+            std.text.push_scalar(mut text, b.to_u32())
+            i += 1
+        }
+        r.tokens.push(Token { sort, text, value, tight: tight && r.tokens.len() > 0u64 })
+        tight = true
+    }
+    if r.tokens.len() > 0u64 && r.tokens[r.tokens.len() - 1u64].text == "?" { r.tokens.truncate(r.tokens.len() - 1u64) }
+    r
+}
+
+priv fn lower_word(s: str) -> str {
+    let out = ""
+    for c in s.chars() { if c != 39u32 { std.text.push_scalar(mut out, if c < 128u32 { ascii_lower(c.to_u8()).to_u32() } else { c }) } }
+    out
+}
+
+pub fn Reader.left(r: Reader) -> u64 { r.tokens.len() - r.at }
+pub fn Reader.done(r: Reader) -> bool { r.at >= r.tokens.len() }
+
+/// The token `ahead` places further on, or `""` behind the end.
+pub fn Reader.peek(r: Reader, ahead: u64) -> str {
+    if r.at + ahead < r.tokens.len() { r.tokens[r.at + ahead].text.clone() } else { "" }
+}
+
+pub fn Reader.is_tight(r: Reader, ahead: u64) -> bool { r.at + ahead < r.tokens.len() && r.tokens[r.at + ahead].tight }
+
+/// The digits `ahead` places further on.
+pub fn Reader.digits(r: Reader, ahead: u64) -> Option<i64> {
+    if r.at + ahead >= r.tokens.len() || !(r.tokens[r.at + ahead].sort is .Digits) { return .None }
+    .Some(r.tokens[r.at + ahead].value)
+}
+
+/// Read all the words of `words`, in their order.
+pub fn Reader.phrase(mut r: Reader, words: str) -> bool {
+    let n: u64 = 0
+    for w in words.split(" ") {
+        if r.at + n >= r.tokens.len() || r.tokens[r.at + n].text != w { return false }
+        n += 1
+    }
+    r.at += n
+    true
+}
+
+/// Read one of the phrases in `choices`, which a `|` separates. The first that fits counts, so longer ones go first.
+pub fn Reader.any(mut r: Reader, choices: str) -> bool {
+    for c in choices.split("|") { if r.phrase(c) { return true } }
+    false
+}
+
+/// The place of the next word in `list`, where spaces separate the words and a `=` other spellings.
+pub fn Reader.one_of(mut r: Reader, list: str) -> Option<u64> {
+    if r.done() { return .None }
+    let n: u64 = 0
+    for names in list.split(" ") {
+        for name in names.split("=") {
+            if r.tokens[r.at].text == name {
+                r.at += 1
+                return .Some(n)
+            }
+        }
+        n += 1
+    }
+    .None
+}
+
+const COUNT_WORDS: str = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+
+/// Read a number such as `3`, `1,000`, `2.5`, `2,5`, `three` or, before a unit, `a`.
+pub fn Reader.count(mut r: Reader) -> Option<f64> {
+    if r.any("half a|half an") { return .Some(0.5) }
+    if r.any("a|an") { return .Some(1.0) }
+    if r.one_of(COUNT_WORDS) is .Some(n) { return .Some(n.to_f64()) }
+    if r.digits(0u64) is .None { return .None }
+    let text = r.peek(0u64)
+    r.at += 1
+    // Groups of three digits are thousands, anything else after a comma or a point is a fraction.
+    while text.len() < 13u64 && r.peek(0u64) == "," && r.is_tight(0u64) && r.is_tight(1u64) && r.peek(1u64).len() == 3u64 && r.digits(1u64) is .Some(_) {
+        text.push(r.peek(1u64))
+        r.at += 2
+    }
+    if (r.peek(0u64) == "." || r.peek(0u64) == ",") && r.is_tight(0u64) && r.is_tight(1u64) && r.digits(1u64) is .Some(_) {
+        text.push(".")
+        text.push(r.peek(1u64))
+        r.at += 2
+    }
+    (try std.num.parse_f64(text)).ok()
+}
+
+/// `1 day`, `2 days`, `12,345 days`.
+pub fn counted(n: i64, unit: str) -> str { "${grouped("$n")} $unit${if n == 1 || n == -1 { "" } else { "s" }}" }
+
+/// `text`, with its digits in groups of three if it is a number of at least five digits before the point.
+pub fn grouped(text: str) -> str {
+    let from: u64 = if text.starts_with("-") { 1u64 } else { 0u64 }
+    let end = from
+    while end < text.len() && is_digit(text.byte(end)) { end += 1 }
+    if end - from < 5u64 || (end < text.len() && text.byte(end) != 46u8 && text.byte(end) != 32u8) { return text.clone() }
+    let first = from + (end - from) % 3u64
+    let out = text[0u64..first].clone()
+    let i = first
+    while i < end {
+        if i > from { out.push(",") }
+        out.push(text[i..i + 3u64])
+        i += 3u64
+    }
+    out.push(text[end..])
+    out
+}

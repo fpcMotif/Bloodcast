@@ -3,11 +3,14 @@
 ## Unreleased
 
 - Pin copies in the clipboard history with Cmd+F. They stay on top and don't expire until Bloodcast quits
-- Save a copy as a snippet
+- New Snippet and New Link in the search, and Save as Snippet and Save as Link for a copy
+- Edit a snippet, show its file or move it to the Trash from Cmd+K
 - Placeholders in snippets, links and commands: `{date}`, `{clipboard}`, `{argument}`, `{cursor}` and more. Snippets that have them as plain text need a backslash now: `\{date}`
 - Links and commands can ask for several things, with defaults and lists to choose from
 - `shell show` in `commands.tsv` shows what a command prints, `shell copy` copies it, and `confirm` asks first
 - The import from Raycast keeps placeholders and takes links with several arguments
+- Emoji & Symbols: find any emoji or symbol by name or meaning, with the ones you used last first, your skin tone, and Return to paste it
+- The calculator answers dates and times (`days until march 3`, `3pm london in new york`), number bases, tips, discounts and split bills, and knows about 150 units
 
 ## 0.1.4
 

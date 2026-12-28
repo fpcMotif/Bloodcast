@@ -1,9 +1,10 @@
 /// Pure inline calculator: recursive-descent arithmetic over f64.
 ///
 /// Supports `+ - * / ^`, also written `× x ÷ −`, parentheses, unary signs, numbers such as `1,000`,
-/// `2.5e3`, `0xff` and `2,5`, percentages (`100 + 10%` is 110, `20% of 50` is 10), products such as
-/// `2(3)` and `2pi`, the constants `pi`, `e`, `tau`, and the functions `sqrt abs round floor ceil ln
-/// log log2 log10 sin cos tan min max pow hypot`. `log` is `log10`, and angles are in radians.
+/// `2.5e3`, `0xff`, `0b11`, `0o17` and `2,5`, percentages (`100 + 10%` is 110, `20% of 50` is 10), products such as
+/// `2(3)` and `2pi`, `10 % 3` and `10 mod 3`, `5!`, `5k` and `2 million`, `0xff & 0b1010`, `|`, `xor`, `<<`
+/// and `>>`, the constants `pi`, `e`, `tau`, and the functions of `apply_fn`. `log` is `log10`, and angles are
+/// in radians unless they say `deg` or `°`.
 namespace bloodcast
 
 /// Why a calculator query could not be evaluated.
@@ -33,6 +34,8 @@ priv struct Parser {
     percent: bool = false
     /// Something was divided by zero. Told only once the rest has been read, since `1/0 days` is no sum.
     by_zero: bool = false
+    /// Something was read that is a sum only beside others: `5k` on its own is a run, and `1 & 2` a pair.
+    loose: bool = false
 }
 
 priv fn is_space(b: u8) -> bool {
@@ -70,6 +73,62 @@ priv fn lower_str(s: str) -> str {
 priv fn peek(mut p: Parser) -> u8 {
     skip_ws(mut p)
     if p.pos < p.src.len() { p.src.byte(p.pos) } else { 0u8 }
+}
+
+/// Read `word` if it comes next as a word of its own.
+priv fn take_word(mut p: Parser, word: str) -> bool {
+    skip_ws(mut p)
+    let end = p.pos + word.len()
+    if end > p.src.len() || !eq_ci(p.src[p.pos..end], word) || (end < p.src.len() && is_alnum(p.src.byte(end))) { return false }
+    p.pos = end
+    true
+}
+
+priv fn take_sign(mut p: Parser, sign: str) -> bool {
+    skip_ws(mut p)
+    let end = p.pos + sign.len()
+    if end > p.src.len() || p.src[p.pos..end] != sign { return false }
+    p.pos = end
+    true
+}
+
+/// `v` as a whole number whose bits mean something.
+priv fn bits_of(v: f64) -> i64 fails { CalcError } {
+    if v != std.f64.trunc(v) || std.f64.abs(v) > 9007199254740992.0 { fail CalcError.BadArgs }
+    v.to_i64()
+}
+
+/// Everything there is, which starts with what binds least: `|`, then `xor`, `&`, the shifts, and sums.
+priv fn parse_all(mut p: Parser) -> f64 fails { CalcError } { parse_bits(mut p, 0u64)? }
+
+priv fn parse_bits(mut p: Parser, level: u64) -> f64 fails { CalcError } {
+    if level == 4u64 { return parse_expr(mut p)? }
+    let v = parse_bits(mut p, level + 1u64)?
+    loop {
+        let left = level == 3u64 && take_sign(mut p, "<<")
+        let found = match level {
+            0u64 => take_sign(mut p, "|")
+            1u64 => take_word(mut p, "xor")
+            2u64 => take_sign(mut p, "&")
+            _ => left || take_sign(mut p, ">>")
+        }
+        if !found { break }
+        let a = bits_of(v)?
+        let b = bits_of(parse_bits(mut p, level + 1u64)?)?
+        if level == 3u64 {
+            if b < 0 || b > 1000 { fail CalcError.BadArgs }
+            v = if left { a.to_f64() * std.f64.pow(2.0, b.to_f64()) } else { std.f64.floor(a.to_f64() / std.f64.pow(2.0, b.to_f64())) }
+        } else {
+            v = match level {
+                0u64 => a | b
+                1u64 => a ^ b
+                _ => a & b
+            }.to_f64()
+            if level != 1u64 { p.loose = true }
+        }
+        p.percent = false
+    }
+    v
 }
 
 /// `v`, or 0 when it is only what rounding left of numbers as large as `size`, as in `0.1 + 0.2 - 0.3`.
@@ -113,7 +172,12 @@ priv fn parse_term(mut p: Parser) -> f64 fails { CalcError } {
         } else if p.percent && at_of(mut p) {
             p.pos += 2
             v *= parse_unary(mut p)?
-        } else if !p.percent && (b == 40u8 || is_alpha(b)) {
+        } else if (b == 37u8 && starts_operand(p, p.pos + 1u64)) || take_word(mut p, "mod") {
+            if b == 37u8 { p.pos += 1 }
+            let r = parse_unary(mut p)?
+            // The remainder has the sign of the divisor, as in mathematics.
+            if r == 0.0 { p.by_zero = true } else { v = settled(v - r * std.f64.floor(v / r), v) }
+        } else if !p.percent && (b == 40u8 || is_alpha(b)) && !at_word(p, "xor") {
             // 2(3) and 2pi
             v *= parse_unary(mut p)?
         } else {
@@ -134,6 +198,11 @@ priv fn starts_operand(p: Parser, from: u64) -> bool {
         if !is_space(b) { return is_digit(b) || b == 46u8 || b == 40u8 }
     }
     false
+}
+
+priv fn at_word(p: Parser, word: str) -> bool {
+    let end = p.pos + word.len()
+    end <= p.src.len() && eq_ci(p.src[p.pos..end], word) && (end == p.src.len() || !is_alnum(p.src.byte(end)))
 }
 
 /// Whether the word `of` comes next.
@@ -165,18 +234,31 @@ priv fn parse_unary(mut p: Parser) -> f64 fails { CalcError } {
 priv fn parse_power(mut p: Parser) -> f64 fails { CalcError } {
     let v = parse_primary(mut p)?
     p.percent = false
+    while peek(mut p) == 33u8 {
+        p.pos += 1
+        v = factorial(v)?
+    }
+    if take_word(mut p, "deg") || take_word(mut p, "degrees") { v *= std.f64.PI / 180.0 }
     if peek(mut p) == 94u8 {
         p.pos += 1
         let power = parse_unary(mut p)?
         if v == 0.0 && power < 0.0 { p.by_zero = true } else { v = std.f64.pow(v, power) }
         p.percent = false
     }
-    if peek(mut p) == 37u8 {
+    // Before another number it is a remainder.
+    if peek(mut p) == 37u8 && !starts_operand(p, p.pos + 1u64) {
         p.pos += 1
         v /= 100.0
         p.percent = true
     }
     v
+}
+
+priv fn factorial(v: f64) -> f64 fails { CalcError } {
+    if v < 0.0 || v != std.f64.trunc(v) || v > 170.0 { fail CalcError.BadArgs }
+    let out: f64 = 1.0
+    for i in 2..v.to_u64() + 1u64 { out *= i.to_f64() }
+    out
 }
 
 /// Whether a comma between digits is at the current position, with exactly three digits after it.
@@ -200,13 +282,19 @@ priv fn hex_digit(b: u8) -> Option<u8> {
     if is_digit(c) { .Some(c - 48u8) } else if c >= 97u8 && c <= 102u8 { .Some(c - 87u8) } else { .None }
 }
 
-priv fn parse_hex(mut p: Parser) -> f64 fails { CalcError } {
+/// Read a number such as `0xff`, `0b1010` or `0o17`, whose digits count in `base`.
+priv fn parse_based(mut p: Parser, base: u8) -> f64 fails { CalcError } {
     p.pos += 2
     let v: f64 = 0.0
     let digits: u64 = 0
     while p.pos < p.src.len() {
+        if p.src.byte(p.pos) == 95u8 {
+            p.pos += 1
+            continue
+        }
         let .Some(d) = hex_digit(p.src.byte(p.pos)) else { break }
-        v = v * 16.0 + d.to_f64()
+        if d >= base { break }
+        v = v * base.to_f64() + d.to_f64()
         p.pos += 1
         digits += 1
     }
@@ -214,9 +302,28 @@ priv fn parse_hex(mut p: Parser) -> f64 fails { CalcError } {
     v
 }
 
+/// The base that a number starting with a zero and the letter `b` counts in, or 0.
+pub fn base_of(b: u8) -> u8 {
+    match ascii_lower(b) {
+        120u8 => 16u8
+        98u8 => 2u8
+        111u8 => 8u8
+        _ => 0u8
+    }
+}
+
+/// `5k`, `2 million`
+priv fn parse_scale(mut p: Parser, v: f64) -> f64 {
+    let tight = p.pos < p.src.len() && !is_space(p.src.byte(p.pos))
+    let scale: f64 = if tight && take_word(mut p, "k") { 1.0e3 } else if take_word(mut p, "thousand") { 1.0e3 } else if take_word(mut p, "million") { 1.0e6 } else if take_word(mut p, "billion") { 1.0e9 } else if take_word(mut p, "trillion") { 1.0e12 } else { return v }
+    p.loose = true
+    v * scale
+}
+
 priv fn parse_number(mut p: Parser) -> f64 fails { CalcError } {
-    if p.pos + 2u64 < p.src.len() && p.src.byte(p.pos) == 48u8 && ascii_lower(p.src.byte(p.pos + 1u64)) == 120u8 {
-        if hex_digit(p.src.byte(p.pos + 2u64)) is .Some(_) { return parse_hex(mut p)? }
+    if p.pos + 2u64 < p.src.len() && p.src.byte(p.pos) == 48u8 {
+        let base = base_of(p.src.byte(p.pos + 1u64))
+        if base > 0u8 { if hex_digit(p.src.byte(p.pos + 2u64)) is .Some(_) { return parse_based(mut p, base)? } }
     }
     // Collected as text and read in one go: adding up digits one by one would gather rounding errors.
     let digits = ""
@@ -266,82 +373,100 @@ priv fn parse_number(mut p: Parser) -> f64 fails { CalcError } {
         }
     }
     let got = try std.num.parse_f64(digits)
-    if got is .Ok(v) { v } else { fail CalcError.Syntax }
+    if got is .Ok(v) { parse_scale(mut p, v) } else { fail CalcError.Syntax }
 }
 
-priv fn need_args(args: Vec<f64>, n: u64) -> () fails { CalcError } {
-    if args.len() != n { fail CalcError.BadArgs }
+/// The functions of any number of arguments.
+priv fn apply_list(name: str, args: Vec<f64>) -> Option<f64> {
+    if args.len() == 0u64 || !(name == "min" || name == "max" || name == "sum" || name == "avg" || name == "mean") { return .None }
+    let out = args[0]
+    for i in 1..args.len() {
+        out = match name {
+            "min" => std.f64.min(out, args[i])
+            "max" => std.f64.max(out, args[i])
+            _ => out + args[i]
+        }
+    }
+    if name == "avg" || name == "mean" { out /= args.len().to_f64() }
+    .Some(out)
 }
+
+priv fn above_zero(v: f64) -> f64 fails { CalcError } { if v <= 0.0 { fail CalcError.NotFinite } else { v } }
 
 priv fn apply_fn(name: str, args: Vec<f64>) -> f64 fails { CalcError } {
-    if name == "sqrt" {
-        need_args(args, 1u64)?
-        if args[0] < 0.0 { fail CalcError.NotFinite }
-        return std.f64.sqrt(args[0])
+    if apply_list(name, args) is .Some(v) { return v }
+    if args.len() == 2u64 {
+        let b = args[1]
+        let a = args[0]
+        match name {
+            "pow" => {
+                if a == 0.0 && b < 0.0 { fail CalcError.DivideByZero }
+                return std.f64.pow(a, b)
+            }
+            "hypot" => return std.f64.hypot(a, b)
+            "atan2" => return std.f64.atan2(a, b)
+            "round" => {
+                // To a number of decimals.
+                let scale = std.f64.pow(10.0, std.f64.trunc(b))
+                return std.f64.round(a * scale) / scale
+            }
+            "log" => return std.f64.ln(above_zero(a)?) / std.f64.ln(above_zero(b)?)
+            "gcd" | "lcm" => {
+                let x = std.f64.abs(bits_of(a)?.to_f64())
+                let y = std.f64.abs(bits_of(b)?.to_f64())
+                let product = x * y
+                while y > 0.0 {
+                    let rest = x - y * std.f64.floor(x / y)
+                    x = y
+                    y = rest
+                }
+                return if name == "gcd" { x } else if x == 0.0 { 0.0 } else { product / x }
+            }
+            _ => {}
+        }
     }
-    if name == "abs" {
-        need_args(args, 1u64)?
-        return if args[0] < 0.0 { -args[0] } else { args[0] }
+    let known = match name {
+        "sqrt" | "cbrt" | "abs" | "round" | "floor" | "ceil" | "trunc" | "ln" | "log" | "log10" | "log2" | "exp" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sinh" | "cosh" | "tanh" => true
+        "min" | "max" | "sum" | "avg" | "mean" | "pow" | "hypot" | "atan2" | "gcd" | "lcm" => fail CalcError.BadArgs
+        _ => false
     }
-    if name == "round" {
-        need_args(args, 1u64)?
-        return std.f64.round(args[0])
+    if !known { fail CalcError.UnknownName }
+    if args.len() != 1u64 { fail CalcError.BadArgs }
+    let a = args[0]
+    match name {
+        "sqrt" => if a < 0.0 { fail CalcError.NotFinite } else { std.f64.sqrt(a) }
+        "cbrt" => {
+            // Exact for cubes, which a power of a third misses by a little.
+            let v = std.f64.pow(std.f64.abs(a), 1.0 / 3.0)
+            let near = std.f64.round(v)
+            if near * near * near == std.f64.abs(a) { v = near }
+            if a < 0.0 { -v } else { v }
+        }
+        "abs" => std.f64.abs(a)
+        "round" => std.f64.round(a)
+        "floor" => std.f64.floor(a)
+        "ceil" => std.f64.ceil(a)
+        "trunc" => std.f64.trunc(a)
+        "ln" => std.f64.ln(above_zero(a)?)
+        "log" | "log10" => std.f64.log10(above_zero(a)?)
+        "log2" => std.f64.log2(above_zero(a)?)
+        "exp" => std.f64.exp(a)
+        "sin" => settled(std.f64.sin(a), a)
+        "cos" => settled(std.f64.cos(a), a)
+        "asin" | "acos" => {
+            if std.f64.abs(a) > 1.0 { fail CalcError.NotFinite }
+            if name == "asin" { std.f64.atan2(a, std.f64.sqrt(1.0 - a * a)) } else { std.f64.atan2(std.f64.sqrt(1.0 - a * a), a) }
+        }
+        "atan" => std.f64.atan2(a, 1.0)
+        "sinh" => (std.f64.exp(a) - std.f64.exp(-a)) / 2.0
+        "cosh" => (std.f64.exp(a) + std.f64.exp(-a)) / 2.0
+        "tanh" => 1.0 - 2.0 / (std.f64.exp(2.0 * a) + 1.0)
+        _ => {
+            let cos = settled(std.f64.cos(a), a)
+            if cos == 0.0 { fail CalcError.DivideByZero }
+            settled(std.f64.sin(a), a) / cos
+        }
     }
-    if name == "floor" {
-        need_args(args, 1u64)?
-        return std.f64.floor(args[0])
-    }
-    if name == "ceil" {
-        need_args(args, 1u64)?
-        return std.f64.ceil(args[0])
-    }
-    if name == "ln" {
-        need_args(args, 1u64)?
-        if args[0] <= 0.0 { fail CalcError.NotFinite }
-        return std.f64.ln(args[0])
-    }
-    if name == "log" || name == "log10" {
-        need_args(args, 1u64)?
-        if args[0] <= 0.0 { fail CalcError.NotFinite }
-        return std.f64.log10(args[0])
-    }
-    if name == "log2" {
-        need_args(args, 1u64)?
-        if args[0] <= 0.0 { fail CalcError.NotFinite }
-        return std.f64.log2(args[0])
-    }
-    if name == "sin" {
-        need_args(args, 1u64)?
-        return settled(std.f64.sin(args[0]), args[0])
-    }
-    if name == "cos" {
-        need_args(args, 1u64)?
-        return settled(std.f64.cos(args[0]), args[0])
-    }
-    if name == "tan" {
-        need_args(args, 1u64)?
-        let cos = settled(std.f64.cos(args[0]), args[0])
-        if cos == 0.0 { fail CalcError.DivideByZero }
-        return settled(std.f64.sin(args[0]), args[0]) / cos
-    }
-    if name == "min" {
-        need_args(args, 2u64)?
-        return std.f64.min(args[0], args[1])
-    }
-    if name == "max" {
-        need_args(args, 2u64)?
-        return std.f64.max(args[0], args[1])
-    }
-    if name == "pow" {
-        need_args(args, 2u64)?
-        if args[0] == 0.0 && args[1] < 0.0 { fail CalcError.DivideByZero }
-        return std.f64.pow(args[0], args[1])
-    }
-    if name == "hypot" {
-        need_args(args, 2u64)?
-        return std.f64.hypot(args[0], args[1])
-    }
-    fail CalcError.UnknownName
 }
 
 priv fn parse_primary(mut p: Parser) -> f64 fails { CalcError } {
@@ -353,7 +478,7 @@ priv fn parse_primary(mut p: Parser) -> f64 fails { CalcError } {
         // Inside plain parentheses a comma groups digits again, even within a function call.
         let calls = p.calls
         p.calls = 0
-        let v = parse_expr(mut p)?
+        let v = parse_all(mut p)?
         p.calls = calls
         if peek(mut p) != 41u8 { fail CalcError.Syntax }
         p.pos += 1
@@ -378,7 +503,7 @@ priv fn parse_primary(mut p: Parser) -> f64 fails { CalcError } {
                 p.pos += 1
             } else {
                 loop {
-                    let a = parse_expr(mut p)?
+                    let a = parse_all(mut p)?
                     args.push(a)
                     skip_ws(mut p)
                     if p.pos >= p.src.len() { fail CalcError.Syntax }
@@ -396,6 +521,8 @@ priv fn parse_primary(mut p: Parser) -> f64 fails { CalcError } {
             p.calls -= 1
             return apply_fn(name, args)?
         }
+        // A root of a number needs no parentheses.
+        if (name == "sqrt" || name == "cbrt") && starts_operand(p, p.pos) { return apply_fn(name, [parse_unary(mut p)?])? }
         if name == "pi" { return std.f64.PI }
         if name == "e" { return std.f64.E }
         if name == "tau" { return std.f64.TAU }
@@ -405,21 +532,68 @@ priv fn parse_primary(mut p: Parser) -> f64 fails { CalcError } {
 }
 
 /// `text` with the signs of other keyboards as the ones the parser reads.
-pub fn plain_signs(text: str) -> str { text.replace("×", "*").replace("÷", "/").replace("−", "-") }
+pub fn plain_signs(text: str) -> str { text.replace("×", "*").replace("·", "*").replace("÷", "/").replace("−", "-").replace("–", "-").replace("**", "^").replace("√", "sqrt ").replace("π", "pi").replace("²", "^2").replace("³", "^3") }
+
+/// Words for signs. Longer ones go before those they contain.
+const SIGN_WORDS: str = "multiplied by=*;divided by=/;to the power of=^;square root of=sqrt;cube root of=cbrt;half of=0.5 *;a third of=1/3 *;a quarter of=0.25 *;three quarters of=0.75 *;two thirds of=2/3 *;plus=+;minus=-;times=*;squared=^2;cubed=^3;factorial=!;modulo=mod;percent of=% of;per cent of=% of;percent=%"
+
+/// `text` with its words for signs as signs: `3 times 4` is `3 * 4`.
+priv fn in_signs(text: str) -> str {
+    let words = for i in 0..text.len() { if is_space(text.byte(i)) { break true } } else { false }
+    if !words { return text.clone() }
+    let out = " ${lower_word(text)} "
+    for pair in SIGN_WORDS.split(";") {
+        let parts = pair.split("=")
+        out = out.replace(" ${parts[0]} ", " ${parts[1]} ")
+    }
+    // The average of 3, 5 and 7
+    for start in [" the average of ", " average of ", " the mean of ", " mean of ", " the sum of ", " sum of "] {
+        if !out.starts_with(start) { continue }
+        let list = out[start.len()..].clone()
+        list = list.replace(" and ", ", ").replace(", ,", ",")
+        return "${if start.contains("sum") { "sum" } else { "avg" }}(${list.trim()})"
+    }
+    // 2/3 of 90
+    let of = find_ci(" of ", out, 0u64) ?? 0u64
+    if of > 0u64 {
+        let share = out[0u64..of].trim()
+        let cut = find_ci("/", share, 0u64) ?? 0u64
+        if cut > 0u64 && all_digits(share[0u64..cut]) && all_digits(share[cut + 1u64..]) { return "($share) * ${out[of + 4u64..].trim()}" }
+    }
+    out.trim()
+}
+
+pub fn all_digits(s: str) -> bool {
+    for i in 0..s.len() { if !is_digit(s.byte(i)) { return false } }
+    s.len() > 0u64
+}
+
+/// `query` without the words that only ask, such as `what is` or `convert`.
+pub fn unasked(query: str) -> str {
+    let q = query.trim()
+    if q.ends_with("?") { q = q[0u64..q.len() - 1u64].trim() }
+    for lead in ["what is ", "what's ", "what’s ", "whats ", "what are ", "how much is ", "how much are ", "calculate ", "compute ", "solve ", "convert "] {
+        if q.len() > lead.len() && eq_ci(q[0u64..q.floor_char_boundary(lead.len())], lead) { return q[lead.len()..].trim() }
+    }
+    q
+}
 
 /// Evaluate an arithmetic expression. Fails with a specific `CalcError` on bad input.
-pub fn evaluate(input: str) -> f64 fails { CalcError } {
-    let src = plain_signs(input.trim())
+pub fn evaluate(input: str) -> f64 fails { CalcError } { (evaluate_all(input)?).0 }
+
+/// The same, and whether it is a sum only when it is asked for, see `Parser.loose`.
+priv fn evaluate_all(input: str) -> (f64, bool) fails { CalcError } {
+    let src = plain_signs(input.trim()).replace("°", " deg ")
     let total = src.len()
     if total == 0u64 { fail CalcError.Empty }
     if total > MAX_MATH { fail CalcError.Syntax }
     let p = Parser { src, pos: 0u64, depth: 0u64 }
-    let v = parse_expr(mut p)?
+    let v = parse_all(mut p)?
     skip_ws(mut p)
-    if p.pos != total { fail CalcError.Syntax }
+    if p.pos != p.src.len() { fail CalcError.Syntax }
     if p.by_zero { fail CalcError.DivideByZero }
     if !std.f64.is_finite(v) { fail CalcError.NotFinite }
-    v
+    (v, p.loose)
 }
 
 /// Format a computed value for display: integers without a decimal point, other values with about ten
@@ -456,7 +630,7 @@ pub fn format_value(v: f64) -> str {
 }
 
 priv fn is_op(b: u8) -> bool {
-    b == 37u8 || b == 43u8 || b == 45u8 || b == 42u8 || b == 47u8 || b == 94u8 || b == 40u8 || b == 41u8
+    b == 37u8 || b == 43u8 || b == 45u8 || b == 42u8 || b == 47u8 || b == 94u8 || b == 40u8 || b == 41u8 || b == 33u8 || b == 38u8 || b == 124u8 || b == 60u8 || b == 62u8
 }
 
 /// Whether `s` looks like a deliberate arithmetic expression rather than plain search text. A lone number
@@ -482,7 +656,28 @@ pub fn looks_like_math(s: str) -> bool {
         }
         first = false
     }
-    (has_digit && (has_op || has_alpha)) || has_call
+    (has_digit && (has_op || (has_alpha && only_known(s)))) || has_call
+}
+
+/// Whether the letters in `s`, which has no signs, are those of a sum: `8x8`, `2pi`, `0xff`, `10 mod 3`.
+priv fn only_known(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if !is_alpha(s.byte(i)) {
+            i += 1
+            continue
+        }
+        let from = i
+        while i < s.len() && is_alpha(s.byte(i)) { i += 1 }
+        let word = lower_str(s[from..i])
+        let based = from > 0u64 && s.byte(from - 1u64) == 48u8 && base_of(s.byte(from)) > 0u8
+        // The digits of a hexadecimal number are letters too. The parser tells whether all of them are.
+        if based || find_ci("0x", s, 0u64) is .Some(_) { continue }
+        // `2e` is a sum, and `2 e` two words.
+        if word == "e" && (from == 0u64 || is_space(s.byte(from - 1u64))) { return false }
+        if !(word == "x" || word == "pi" || word == "e" || word == "tau" || word == "mod" || word == "xor" || word == "sqrt" || word == "cbrt") { return false }
+    }
+    true
 }
 
 /// Whether `q` is a date such as `2026-12-26` or `12/26/2026`, or a phone number such as `212-555-0142`.
@@ -526,29 +721,159 @@ priv fn is_date_or_phone(q: str) -> bool {
     area >= 200u64 && area < 1000u64 && exchange >= 200u64 && exchange < 1000u64 && groups[n - 1u64].len() == 4u64
 }
 
+/// Whether `q` is something that people write with the signs of a sum and do not mean as one: `24/7`, the years
+/// `2024-2025` and `2024/25`, a phone number such as `555-1234`, a date such as `3/14/27`, or a number in
+/// parentheses.
+priv fn is_idiom(q: str) -> bool {
+    for known in ["24/7", "9/11", "7/11", "50/50", "20/20"] { if q == known { return true } }
+    if q.starts_with("(") && all_digits(q.replace("(", "").replace(")", "").replace(".", "")) && find_ci(")", q, 0u64) == .Some(q.len() - 1u64) { return true }
+    let dashes = q.contains("-")
+    let parts = q.replace(" ", if dashes { "" } else { " " }).split(if dashes { "-" } else { "/" })
+    for part in parts { if !all_digits(part) || part.len() > 4u64 { return false } }
+    let n = parts.len()
+    if n < 2u64 || n > 3u64 { return false }
+    let a = std.num.parse_i64(parts[0]) ?? 0
+    let b = std.num.parse_i64(parts[1]) ?? 0
+    if n == 3u64 {
+        // A two-digit year, and a month and a day in either order.
+        return !dashes && parts[2].len() == 2u64 && a > 0 && b > 0 && std.num.min(a, b) <= 12 && std.num.max(a, b) <= 31 && !q.contains(" ")
+    }
+    if parts[0].len() == 4u64 && a >= 1500 && a < 2200 {
+        if parts[1].len() == 4u64 && b > a && b < 2200 { return true }
+        // 2026-12 is a month.
+        return parts[1].len() == 2u64 && ((b >= 1 && b <= 12) || b == (a + 1) % 100 || (dashes && b > a % 100)) && !q.contains(" ")
+    }
+    dashes && !q.contains(" ") && parts[0].len() == 3u64 && parts[1].len() == 4u64 && a >= 200
+}
+
 /// Whether `q` ends in a number whose exponent is still to come, as `2e` does on the way to `2e3`.
 priv fn is_unfinished(q: str) -> bool {
     let n = q.len()
     n > 1u64 && ascii_lower(q.byte(n - 1u64)) == 101u8 && is_digit(q.byte(n - 2u64)) && find_ci("0x", q, 0u64) is .None
 }
 
-/// Try `query` as a calculator expression, with or without a `=` before or after it. Returns the
-/// formatted answer only when the query looks like math and evaluates cleanly; otherwise `None`.
-pub fn quick(query: str) -> Option<str> {
-    let q = query.trim()
+/// Numbers with more digits than this are shown with an exponent, exact or not.
+const MAX_DIGITS: u64 = 24
+
+/// The exact value of a sum of whole numbers, which a `f64` holds only up to 16 digits.
+priv fn exact(src: str) -> Option<str> {
+    for i in 0..src.len() {
+        let b = src.byte(i)
+        if !(is_digit(b) || is_space(b) || b == 43u8 || b == 45u8 || b == 42u8 || b == 94u8 || b == 40u8 || b == 41u8 || b == 33u8) { return .None }
+    }
+    let p = Parser { src: src.clone() }
+    let .Ok(v) = try exact_sum(mut p) else { return .None }
+    let text = v.to_str()
+    if peek(mut p) != 0u8 || text.len() > MAX_DIGITS { return .None }
+    .Some(text)
+}
+
+/// No number on the way may get longer than this many bits.
+const MAX_BITS: u64 = 2000
+
+priv fn exact_sum(mut p: Parser) -> std.bigint.BigInt fails { CalcError } {
+    let v = exact_product(mut p)?
+    loop {
+        if take_sign(mut p, "+") { v = v.add(exact_product(mut p)?) } else if take_sign(mut p, "-") { v = v.sub(exact_product(mut p)?) } else { break }
+    }
+    v
+}
+
+priv fn exact_product(mut p: Parser) -> std.bigint.BigInt fails { CalcError } {
+    let v = exact_power(mut p)?
+    while peek(mut p) == 42u8 || peek(mut p) == 40u8 {
+        let _ = take_sign(mut p, "*")
+        v = v.mul(exact_power(mut p)?)
+        if v.bit_len() > MAX_BITS { fail CalcError.NotFinite }
+    }
+    v
+}
+
+priv fn exact_power(mut p: Parser) -> std.bigint.BigInt fails { CalcError } {
+    if p.depth > MAX_DEPTH { fail CalcError.Syntax }
+    p.depth += 1
+    if take_sign(mut p, "-") {
+        let v = exact_power(mut p)?.neg()
+        p.depth -= 1
+        return v
+    }
+    let _ = take_sign(mut p, "+")
+    let v = std.bigint.BigInt.zero()
+    if take_sign(mut p, "(") {
+        v = exact_sum(mut p)?
+        if !take_sign(mut p, ")") { fail CalcError.Syntax }
+    } else {
+        skip_ws(mut p)
+        let from = p.pos
+        while p.pos < p.src.len() && is_digit(p.src.byte(p.pos)) { p.pos += 1 }
+        if from == p.pos || p.pos - from > 300u64 { fail CalcError.Syntax }
+        v = std.bigint.BigInt.parse(p.src[from..p.pos]) catch { _ => fail CalcError.Syntax }
+    }
+    while take_sign(mut p, "!") {
+        let n = v.to_u64_checked() catch { _ => fail CalcError.BadArgs }
+        if n > 170u64 { fail CalcError.BadArgs }
+        v = std.bigint.BigInt.one()
+        for i in 2..n + 1u64 { v = v.mul(std.bigint.BigInt.from_u64(i)) }
+    }
+    if take_sign(mut p, "^") {
+        let n = exact_power(mut p)?.to_u64_checked() catch { _ => fail CalcError.BadArgs }
+        if n > MAX_BITS || n * v.bit_len() > MAX_BITS { fail CalcError.NotFinite }
+        v = v.pow(n.to_u32())
+    }
+    p.depth -= 1
+    v
+}
+
+/// What `query` asks to calculate, in the signs of the parser, or `""` when it looks like anything else.
+/// `= ` before it asks for it whatever it looks like.
+priv fn asked_sum(query: str) -> (str, bool) {
+    let q = unasked(query)
     let asked = q.starts_with("=")
     if asked { q = q[1u64..].trim() }
     if q.ends_with("=") { q = q[0u64..q.len() - 1u64].trim() }
-    if q.len() == 0u64 || q.len() > MAX_MATH { return .None }
+    if q.len() == 0u64 || q.len() > MAX_MATH { return ("", asked) }
     q = plain_signs(q)
-    if !looks_like_math(q) || (!asked && (is_date_or_phone(q) || is_unfinished(q))) { return .None }
-    let r = try evaluate(q)
-    if r is .Ok(v) {
-        let text = format_value(v)
+    if !asked && (is_date_or_phone(q) || is_idiom(q) || is_unfinished(q) || is_date_or_phone(q[0u64..q.len() - if q.ends_with(".") { 1u64 } else { 0u64 }])) { return ("", asked) }
+    q = in_signs(q).replace("°", " deg ")
+    if asked || looks_like_math(q) { (q, asked) } else { ("", asked) }
+}
+
+/// The value of the sum that `query` is, if it is one.
+pub fn sum_of(query: str) -> Option<f64> {
+    let q = asked_sum(query)
+    if q.0.len() == 0u64 { return .None }
+    (try evaluate(q.0)).ok()
+}
+
+/// Try `query` as a calculator expression, with or without a `=` before or after it. Returns the
+/// formatted answer only when the query looks like math and evaluates cleanly; otherwise `None`.
+pub fn quick(query: str) -> Option<str> {
+    let sum = asked_sum(query)
+    let q = sum.0.clone()
+    if q.len() == 0u64 { return .None }
+    let r = try evaluate_all(q)
+    if r is .Ok(got) {
+        if !sum.1 && ((got.1 && !has_reason(q)) || is_share(q)) { return .None }
+        let text = format_value(got.0)
+        if std.f64.abs(got.0) >= 1.0e15 { if exact(q) is .Some(whole) { text = whole } }
+        if q.starts_with("0") && q.len() > 14u64 { if digits_in(q, base_of(q.byte(1u64)).to_u32()) is .Some(whole) { text = whole.to_str() } }
         if text == q { return .None }
         return .Some(text)
     }
     // An answer too: offering to search the web for a sum looks like it was not understood.
     if r is .Err(.DivideByZero) { return .Some("Undefined") }
     .None
+}
+
+/// Whether `q` is nothing but a percentage.
+priv fn is_share(q: str) -> bool { q.ends_with("%") && all_digits(q.replace("%", "").replace(".", "").replace(",", "").trim()) }
+
+/// Whether a sum of `5k` or `1 & 2` is meant as one: it has another sign, or a number that only programmers write.
+priv fn has_reason(q: str) -> bool {
+    if find_ci("0x", q, 0u64) is .Some(_) || find_ci("0b", q, 0u64) is .Some(_) { return true }
+    for i in 0..q.len() {
+        let b = q.byte(i)
+        if b == 43u8 || b == 45u8 || b == 42u8 || b == 47u8 || b == 94u8 || b == 37u8 { return true }
+    }
+    false
 }

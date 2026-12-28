@@ -53,7 +53,7 @@ priv fn action_tag(a: Action) -> str {
         .Ask(_) => "ask"
         .Answer(_) => "answer"
         .Fill(_) => "fill"
-        .SaveSnippet { .. } => "save"
+        .SaveSnippet { .. } | .SaveLink { .. } => "save"
         .ChooseMenu(_) => "choose-menu"
     }
 }
@@ -84,10 +84,10 @@ priv fn in_section(s: State, section: str) -> str {
 test "empty query lists every source in its own section, apps first" {
     let s = fixture()
     assert in_section(s, "Applications") == "Notes|Safari|Visual Studio Code"
-    assert in_section(s, "Commands") == "GitHub|Open config folder|Bloodcast Settings|Reload Commands and Snippets"
+    assert in_section(s, "Commands") == "GitHub|Open config folder|New Snippet|New Link|Bloodcast Settings|Reload Commands and Snippets"
     assert in_section(s, "Snippets") == "Welcome"
     // The views come first, so that a new user finds them.
-    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Menu Items"
+    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Emoji & Symbols|Menu Items"
     assert s.results[0u64].section == "Suggestions" && s.results[5u64].kind is .App
     assert s.sel == 0u64 && s.scroll == 0.0
 }
@@ -116,6 +116,24 @@ test "calculator answers inline and ranks first" {
     assert s.results[0u64].title == "9"
     update(mut s, .SetQuery("= 12*12"))
     assert s.results[0u64].title == "144"
+}
+
+test "an answer says what it leaves open, and copies what other apps can read" {
+    let s = fixture()
+    s.now = 1798468920
+    s.utc_offset = -18000
+    s.zone = "America/New_York"
+    update(mut s, .SetQuery("days until march 3"))
+    assert s.results[0u64].title == "65 days" && s.results[0u64].note == "Wednesday, March 3, 2027 · 2 months 3 days"
+    assert asked_line("days until march 3", s.results[0u64].note).starts_with("days until march 3  ·  Wednesday") && asked_line("2+2", "") == "2+2"
+    update(mut s, .SetQuery("1234567 * 2"))
+    assert s.results[0u64].title == "2,469,134"
+    update(mut s, .ActivateSelected)
+    assert action_tag(s.action) == "copy" && action_text(s.action) == "2469134"
+    for q in ["may", "10 in", "time", "time zone", "sleep"] {
+        update(mut s, .SetQuery(q.clone()))
+        for r in s.results { assert !(r.kind is .Calculator) }
+    }
 }
 
 test "snippets, commands, and system actions carry the right action" {
@@ -224,15 +242,15 @@ test "copies are listed under their day, and matches under one header" {
 
 test "tab cycles forward and backward with wrap" {
     let s = fixture()
-    for m in [Mode.Clipboard, Mode.Files, Mode.Screenshots, Mode.Snippets] {
+    for m in [Mode.Clipboard, Mode.Files, Mode.Screenshots, Mode.Snippets, Mode.Emoji] {
         update(mut s, .CycleMode(false))
         assert s.mode == m
     }
     update(mut s, .CycleMode(true))
-    assert s.mode is .Screenshots
+    assert s.mode is .Snippets
     update(mut s, .SetMode(.All))
     update(mut s, .CycleMode(true))
-    assert s.mode is .Snippets
+    assert s.mode is .Emoji
     update(mut s, .CycleMode(false))
     assert s.mode is .All
 }
@@ -916,7 +934,7 @@ test "sources can be left out of All and still have their mode" {
     assert in_section(s, "Snippets") == "" && in_section(s, "System actions") == ""
     // The way back to the settings stays.
     assert in_section(s, "Commands") == "Bloodcast Settings|Reload Commands and Snippets"
-    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Menu Items"
+    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Emoji & Symbols|Menu Items"
     assert s.changed.len() == 3u64 && s.changed[0].0 == "commands" && s.changed[0].1 == "off"
     update(mut s, .SetMode(.Snippets))
     assert titles(s) == "Welcome"

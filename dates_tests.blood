@@ -1,0 +1,103 @@
+namespace bloodcast
+
+/// Monday, December 28, 2026, 9:42 in New York.
+priv fn monday() -> Moment { Moment { now: 1798468920, offset: -18000, zone: "America/New_York" } }
+/// The same moment in Berlin, 15:42.
+priv fn berlin() -> Moment { Moment { now: 1798468920, offset: 3600, zone: "Europe/Berlin" } }
+
+priv fn dated(q: str) -> str { if answer(q, monday()) is .Some(a) { a.text.clone() } else { "none" } }
+priv fn noted(q: str) -> str { if answer(q, monday()) is .Some(a) { a.note.clone() } else { "none" } }
+
+test "days are counted to what is ahead and from what is past" {
+    assert dated("days until march 3") == "65 days" && noted("days until march 3") == "Wednesday, March 3, 2027 · 2 months 3 days"
+    assert dated("how many days until christmas?") == "362 days" && dated("days since march 3") == "300 days"
+    assert dated("weeks until march 3") == "9 weeks 2 days" && dated("months until june") == "5 months 4 days"
+    assert dated("days until today") == "Today" && dated("days until march 3 2020") == "2491 days ago"
+    assert dated("business days until friday") == "4 weekdays" && dated("days left in the year") == "3 days"
+    assert dated("how long ago was july 4 1976") == "50 years 5 months 24 days" && dated("years since 1969") == "57 years 11 months 27 days"
+}
+
+test "days and lengths add up" {
+    assert dated("3 weeks from today") == "Monday, January 18, 2027" && noted("3 weeks from today") == "In 21 days · week 3"
+    assert dated("35 days ago") == "Monday, November 23, 2026" && dated("90 days after march 3") == "Tuesday, June 1, 2027"
+    assert dated("a month after january 31") == "Sunday, February 28, 2027" && dated("today - 2 months") == "Wednesday, October 28, 2026"
+    assert dated("monday in 3 weeks") == "Monday, January 18, 2027" && dated("the day after christmas") == "Saturday, December 26, 2026"
+    assert dated("10 business days from today") == "Monday, January 11, 2027" && dated("5 business days before friday") == "Friday, December 25, 2026"
+    assert dated("in 90 minutes") == "11:12 AM" && dated("in 20 hours") == "5:42 AM Tuesday" && dated("5pm + 90 min") == "6:30 PM"
+}
+
+test "between two days and two times" {
+    assert dated("days between march 3 and june 5") == "94 days" && dated("jan 1 - mar 1") == "59 days" && dated("march 3 - jan 1") == "61 days"
+    assert dated("2026-01-01 to 2026-03-01") == "59 days" && dated("business days between march 3 and june 5") == "67 weekdays"
+    assert dated("9am to 5:30pm") == "8 hours 30 minutes" && dated("11pm to 6am") == "7 hours" && dated("hours between 9am and 5pm") == "8 hours"
+    assert dated("1h 30m + 45m") == "2 hours 15 minutes" && dated("8h - 45m") == "7 hours 15 minutes" && dated("8:30 + 7:45 + 8:15") == "24:30"
+}
+
+test "questions about one day" {
+    assert dated("what day is july 4") == "Sunday, July 4, 2027" && dated("what day was july 4 1976") == "Sunday, July 4, 1976"
+    assert dated("when is easter 2027") == "Sunday, March 28, 2027" && dated("when is thanksgiving") == "Thursday, November 25, 2027"
+    assert dated("the day after tomorrow") == "Wednesday, December 30, 2026"
+    assert dated("next friday") == "Friday, January 8, 2027" && dated("last friday") == "Friday, December 25, 2026" && dated("this friday") == "Friday, January 1, 2027"
+    assert dated("first monday of march") == "Monday, March 1, 2027" && dated("last friday of may 2027") == "Friday, May 28, 2027" && dated("last day of february") == "Sunday, February 28, 2027"
+    assert dated("what week is it") == "Week 53" && dated("what week is march 3") == "Week 9" && dated("what day of the year is it") == "Day 362"
+    assert dated("days in february 2028") == "29 days" && dated("is 2100 a leap year") == "No" && dated("born may 5 1990") == "36 years"
+    assert dated("next february 29") == "none" && dated("when is february 29") == "Tuesday, February 29, 2028" && dated("what day is february 30") == "none"
+}
+
+test "seconds since 1970" {
+    assert dated("unix time") == "1798468920" && dated("1735344000 to date") == "December 27, 2024, 7:00 PM" && dated("1735344000000 to utc") == "December 28, 2024, 12:00 AM"
+    assert dated("tomorrow 5pm to unix") == "1798581600"
+}
+
+test "dates are read and written as is usual where the user is" {
+    let b = berlin()
+    assert (answer("days until 3/4", monday()) ?? Answer { text: "" }).note.starts_with("Thursday, March 4, 2027")
+    assert (answer("days until 3/4", b) ?? Answer { text: "" }).note.starts_with("Saturday, 3 April 2027")
+    assert (answer("days until 31.12.2026", b) ?? Answer { text: "" }).text == "3 days" && (answer("in 90 minutes", b) ?? Answer { text: "" }).text == "17:12"
+    assert (answer("5pm + 1h", b) ?? Answer { text: "" }).text == "6:00 PM"
+}
+
+test "the system says how dates are written" {
+    let us = style_of("MMM d, yyyy", "h:mm a")
+    assert us.month_first && us.twelve
+    let spain = style_of("d 'de' MMM 'de' y", "H:mm 'h'")
+    assert !spain.month_first && !spain.twelve
+    let korea = style_of("y. M. d.", "a h:mm")
+    assert korea.month_first && korea.twelve
+    // An American who chose 24 hours.
+    let m = monday()
+    m.style = .Some(style_of("MMM d, yyyy", "HH:mm"))
+    assert (answer("in 90 minutes", m) ?? Answer { text: "" }).text == "11:12" && (answer("time in tokyo", m) ?? Answer { text: "" }).text == "23:42"
+    // Someone from Berlin who is in New York.
+    m.style = .Some(style_of("d. MMM y", "HH:mm"))
+    assert (answer("days until 3/4", m) ?? Answer { text: "" }).note.starts_with("Saturday, 3 April 2027")
+}
+
+test "hours go over a change of the clock" {
+    // Summer time starts on March 14 in New York.
+    let before = Moment { now: 1804957200, offset: -18000, zone: "America/New_York" }
+    assert (answer("hours until march 14 9am", before) ?? Answer { text: "" }).text == "20 hours"
+    assert (answer("in 24 hours", before) ?? Answer { text: "" }).text == "1:00 PM Sunday"
+    // Without a zone, all hours are as they are now.
+    before.zone = ""
+    assert (answer("hours until march 14 9am", before) ?? Answer { text: "" }).text == "21 hours"
+}
+
+test "every day of 800 years is the one after the day before" {
+    let day = day_of(1700, 1, 1) ?? 0
+    for y in 1700..2500i64 {
+        for month in 1..13i64 {
+            for d in 1..month_length(y, month) + 1 {
+                let c = civil(day)
+                assert day_of(y, month, d) == .Some(day) && c.year == y && c.month == month && c.day == d
+                day += 1
+            }
+        }
+    }
+    assert day_of(1970, 1, 1) == .Some(0) && weekday_name(0) == "Thursday" && day_of(0, 1, 1) is .None && day_of(10000, 1, 1) is .None
+}
+
+test "nothing runs over the years that exist" {
+    for q in ["9999-12-31 + 1 day", "in 99999999 years", "in 99999999999999999999 days", "99999999 weeks before 0001-01-01", "0001-01-01 - 1 day", "days until 99999-01-01", "today + 100000 business days", "1735344000000000 to date", "9999-12-31 + 99999999 hours"] { let _ = dated(q) }
+    assert dated("9999-12-31 + 1 day") == "none" && dated("9999-12-30 + 1 day") == "Friday, December 31, 9999"
+}

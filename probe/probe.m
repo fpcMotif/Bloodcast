@@ -20,6 +20,8 @@ static NSSet *readall(NSString *what) {
     return out;
 }
 static void minus(const char *w, NSSet *a, NSSet *b) { NSMutableSet *m = [a mutableCopy]; [m minusSet:b]; printf("   %s: %lu\n", w, (unsigned long)m.count); int n = 0; for (NSString *s in [m.allObjects sortedArrayUsingSelector:@selector(compare:)]) if (n++ < 40) printf("      %s\n", s.UTF8String); }
+static id ax(id e, CFStringRef k) { CFTypeRef x = NULL; if (e) AXUIElementCopyAttributeValue((__bridge AXUIElementRef)e, k, &x); return CFBridgingRelease(x); }
+static void state(NSString *when) { id app = CFBridgingRelease(AXUIElementCreateApplication(T)); id f = ax(app, kAXFocusedUIElementAttribute); NSMutableArray *names = [NSMutableArray new]; for (id x in ax(app, kAXWindowsAttribute)) [names addObject:ax(x, kAXTitleAttribute) ?: @"?"]; printf("   state after %s: selected '%s', windows %s\n", when.UTF8String, [[ax(f, kAXSelectedTextAttribute) description] UTF8String] ?: "-", [names componentsJoinedByString:@" | "].UTF8String); }
 int main(int c, char **v) { @autoreleasepool { setvbuf(stdout, 0, _IONBF, 0);
     [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; [NSApp finishLaunching];
     printf("trusted %d\n", AXIsProcessTrusted());
@@ -27,13 +29,15 @@ int main(int c, char **v) { @autoreleasepool { setvbuf(stdout, 0, _IONBF, 0);
     if (!T) { printf("no app %s\n", v[1]); return 1; }
     spin(1.5);
     NSSet *a = readall([@(v[1]) stringByAppendingString:@" in front"]);
+    NSPanel *n = [[NSPanel alloc] initWithContentRect:NSMakeRect(300, 300, 700, 400) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskNonactivatingPanel backing:2 defer:NO]; n.level = NSFloatingWindowLevel;
+    [n makeKeyAndOrderFront:nil]; spin(0.5);
+    NSSet *q = readall(@"behind a panel that does not activate"); printf("   our panel has the keyboard: %d, we are active: %d\n", n.keyWindow, NSApp.active);
+    minus("only without the panel", a, q); minus("only with the panel", q, a); [n orderOut:nil];
     NSPanel *w = [[NSPanel alloc] initWithContentRect:NSMakeRect(300, 300, 700, 400) styleMask:NSWindowStyleMaskTitled backing:2 defer:NO]; w.level = NSFloatingWindowLevel;
-    [NSApp activateIgnoringOtherApps:YES]; [w makeKeyAndOrderFront:nil]; spin(1);
-    NSSet *b = readall([@(v[1]) stringByAppendingString:@" behind us"]);
-    minus("only while in front", a, b); minus("only while behind", b, a);
-    b = readall([@(v[1]) stringByAppendingString:@" behind us again"]);
-    for (int i = 2; i < c; i++) { [NSApp activateIgnoringOtherApps:YES]; [w makeKeyAndOrderFront:nil]; spin(0.8); readall(@"before choosing"); NSString *id_ = ids[@(v[i])]; if (!id_) { printf("   not there: %s\n", v[i]); continue; }
-        [NSApp hide:nil]; NSString *so = [@"sorry " stringByAppendingString:@(v[i])]; NSData *d = [so dataUsingEncoding:4]; uint64_t ok = bloodcast_menus_choose(strtoull([id_ UTF8String], 0, 10), d.bytes, d.length); spin(1.5); printf("   chose %s: %llu, in front %s\n", v[i], ok, front().UTF8String);
-        NSTask *t = [NSTask new]; t.launchPath = @"/usr/sbin/screencapture"; t.arguments = @[@"-x", [NSString stringWithFormat:@"out/%s-%d.png", v[1], i]]; [t launch]; [t waitUntilExit]; }
+    [NSApp activateIgnoringOtherApps:YES]; [w makeKeyAndOrderFront:nil]; spin(0.6);
+    NSSet *b = readall(@"behind us, all items"); minus("in front only", a, b); minus("disabled in front", b, a);
+    state(@"start");
+    for (int i = 2; i < c; i++) { [NSApp activateIgnoringOtherApps:YES]; [w makeKeyAndOrderFront:nil]; spin(0.5); if (!getenv("QUIET")) readall(@"before choosing"); NSString *id_ = ids[@(v[i])]; if (!id_) { printf("   not there: %s\n", v[i]); continue; }
+        NSData *d = [[@"sorry " stringByAppendingString:@(v[i])] dataUsingEncoding:4]; [NSApp hide:nil]; uint64_t ok = bloodcast_menus_choose(strtoull([id_ UTF8String], 0, 10), d.bytes, d.length); spin(1.3); printf("   chose %s: %llu, in front %s\n", v[i], ok, front().UTF8String); state(@(v[i])); }
     bloodcast_menus_drop();
 } return 0; }

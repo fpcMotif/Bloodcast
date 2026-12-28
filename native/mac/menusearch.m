@@ -1,5 +1,8 @@
 // The menus of the app the palette was opened over, read and used through Accessibility. Each answer of another app
 // takes time, so everything is asked off the main thread, and `bloodcast_wake_loop` tells the loop to come for it.
+//
+// Most apps call nearly everything in their menus disabled while another app is in front, and that is Bloodcast by
+// then. So what is disabled counts only when the app itself is in front, and an item is asked again when it is chosen.
 #import "../shared.h"
 #import <ApplicationServices/ApplicationServices.h>
 #include <stdatomic.h>
@@ -13,6 +16,8 @@ static const NSUInteger kMostItems = 6000;
 static const NSUInteger kDeepest = 8;
 // How long a reading may take, and how often it hands over what it has, in seconds.
 static const CFTimeInterval kLongest = 8, kPortion = 0.12;
+// After this long without an answer, in seconds, the palette says that it is reading.
+static const double kSlow = 0.4;
 
 // Every reading has a number. An older one stops as soon as it sees a newer number.
 static _Atomic uint64_t g_reading;
@@ -61,13 +66,18 @@ static NSArray *children_of(AXUIElementRef element, AXError *error) {
     return [list isKindOfClass:NSArray.class] ? list : nil;
 }
 
-static NSString *one_line(NSString *text) {
-    return [[text componentsSeparatedByCharactersInSet:NSCharacterSet.controlCharacterSet] componentsJoinedByString:@" "];
+static NSString *title_of(NSArray *facts) {
+    NSString *line = [[words_at(facts, TITLE) componentsSeparatedByCharactersInSet:NSCharacterSet.controlCharacterSet] componentsJoinedByString:@" "];
+    return [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
 }
+
+static bool in_front(pid_t pid) { return NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == pid; }
 
 typedef struct {
     uint64_t number;
     CFAbsoluteTime until, handed;
+    // The app is in front, so that what it calls disabled is.
+    bool sure;
 } Reading;
 
 // Collects what one reading finds until it is handed over.
@@ -107,9 +117,9 @@ static void read_menu(AXUIElementRef menu, NSArray<NSString *> *path, BloodcastM
     for (id child in children_of(menu, &error)) {
         if (found.count >= kMostItems || over(r)) return;
         NSArray *facts = facts_of((__bridge AXUIElementRef)child, &error);
-        NSString *title = one_line(words_at(facts, TITLE));
+        NSString *title = title_of(facts);
         // Lines between items have no title.
-        if (!facts || !title.length || !number_at(facts, ENABLED)) continue;
+        if (!title.length || (r->sure && !number_at(facts, ENABLED))) continue;
         NSArray *inner = [facts[CHILDREN] isKindOfClass:NSArray.class] ? facts[CHILDREN] : nil;
         NSArray<NSString *> *here = [path arrayByAddingObject:title];
         if (inner.count) {
@@ -149,6 +159,11 @@ uint64_t bloodcast_menus_read(void) {
     g_owner = pid;
     if (pid <= 0) return 0;
     if (!bloodcast_can_paste()) return 2;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kSlow * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (atomic_load(&g_reading) != number || g_fresh || g_items.count) return;
+        g_fresh = [@"slow\n" mutableCopy];
+        bloodcast_wake_loop();
+    });
     dispatch_async(menu_queue(), ^{
         // An app that hangs must not hold this up for the usual six seconds each time.
         static dispatch_once_t once;
@@ -159,7 +174,7 @@ uint64_t bloodcast_menus_read(void) {
         });
         @autoreleasepool {
             CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-            Reading r = {number, now + kLongest, now};
+            Reading r = {number, now + kLongest, now, in_front(pid)};
             BloodcastMenus *found = [BloodcastMenus new];
             found.items = [NSMutableArray new];
             found.paths = [NSMutableArray new];
@@ -168,8 +183,8 @@ uint64_t bloodcast_menus_read(void) {
             for (id top in top_menus(pid, &error)) {
                 AXError one;
                 NSArray *facts = facts_of((__bridge AXUIElementRef)top, &one);
-                NSString *title = one_line(words_at(facts, TITLE));
-                if (!title.length || !number_at(facts, ENABLED) || ![facts[CHILDREN] isKindOfClass:NSArray.class]) continue;
+                NSString *title = title_of(facts);
+                if (!title.length || ![facts[CHILDREN] isKindOfClass:NSArray.class]) continue;
                 for (id menu in facts[CHILDREN]) read_menu((__bridge AXUIElementRef)menu, @[title], found, &r);
             }
             hand_over(found, &r, error == kAXErrorCannotComplete ? @"silent" : @"done");
@@ -178,7 +193,7 @@ uint64_t bloodcast_menus_read(void) {
     return 1;
 }
 
-// Writes what was read since the last call: portions of a line with `more`, `done` or `silent` and then a line for
+// Writes what was read since the last call: portions of a line with `slow`, `more`, `done` or `silent` and then a line for
 // each item, with its number, the menus it is in, its title, the key of its shortcut as a letter, a glyph and a
 // key code, the modifiers, and whether it is ticked. Returns the length, or 0 while there is nothing new. When `out`
 // is too small it only returns the length.
@@ -207,7 +222,7 @@ static id follow_path(pid_t pid, NSArray<NSString *> *path) {
         id next = nil;
         for (id item in level) {
             NSArray *facts = facts_of((__bridge AXUIElementRef)item, &error);
-            if (![one_line(words_at(facts, TITLE)) isEqualToString:path[i]]) continue;
+            if (![title_of(facts) isEqualToString:path[i]]) continue;
             next = item;
             NSArray *menus = [facts[CHILDREN] isKindOfClass:NSArray.class] ? facts[CHILDREN] : nil;
             level = menus.count ? children_of((__bridge AXUIElementRef)menus[0], &error) : nil;
@@ -219,29 +234,46 @@ static id follow_path(pid_t pid, NSArray<NSString *> *path) {
     return nil;
 }
 
-static void press(id item, NSArray<NSString *> *path, pid_t pid, NSData *sorry) {
+// Whether an item can be chosen now. An app looks at the items of a menu anew when it is asked for all of them.
+static bool is_enabled(id item, AXError *error) {
+    CFTypeRef menu = NULL, on = NULL;
+    AXUIElementCopyAttributeValue((__bridge AXUIElementRef)item, kAXParentAttribute, &menu);
+    if (menu) {
+        children_of((AXUIElementRef)menu, error);
+        CFRelease(menu);
+    }
+    *error = AXUIElementCopyAttributeValue((__bridge AXUIElementRef)item, kAXEnabledAttribute, &on);
+    id said = CFBridgingRelease(on);
+    return [said isKindOfClass:NSNumber.class] && [said boolValue];
+}
+
+static void press(id item, NSArray<NSString *> *path, pid_t pid, NSData *sorry, int tries) {
     dispatch_async(menu_queue(), ^{
-        AXError error = AXUIElementPerformAction((__bridge AXUIElementRef)item, kAXPressAction);
-        if (error == kAXErrorInvalidUIElement) {
-            id again = follow_path(pid, path);
-            if (again) error = AXUIElementPerformAction((__bridge AXUIElementRef)again, kAXPressAction);
-        }
+        AXError error;
+        id at = item;
+        bool on = is_enabled(at, &error);
+        if (error == kAXErrorInvalidUIElement && (at = follow_path(pid, path))) on = is_enabled(at, &error);
+        if (on) error = AXUIElementPerformAction((__bridge AXUIElementRef)at, kAXPressAction);
         // An item that opens a question answers only when the question is answered, and that is no failure.
-        if (error == kAXErrorSuccess || error == kAXErrorCannotComplete) return;
-        dispatch_async(dispatch_get_main_queue(), ^{ bloodcast_tell(sorry.bytes, sorry.length); });
+        if (on && (error == kAXErrorSuccess || error == kAXErrorCannotComplete)) return;
+        // The app may still be getting ready.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            if (tries > 0 && in_front(pid)) press(item, path, pid, sorry, tries - 1);
+            else bloodcast_tell(sorry.bytes, sorry.length);
+        });
     });
 }
 
 // Waits up to half a second for the app to come forward. If another one does instead, nothing is chosen.
 static void press_when_ready(id item, NSArray<NSString *> *path, pid_t pid, NSData *sorry, int tries) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) {
+        if (!in_front(pid)) {
             if (tries > 0) press_when_ready(item, path, pid, sorry, tries - 1);
             else bloodcast_tell(sorry.bytes, sorry.length);
             return;
         }
         // Its window needs a moment more to take the keyboard, and many items act on that window.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ press(item, path, pid, sorry); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ press(item, path, pid, sorry, 3); });
     });
 }
 

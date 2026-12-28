@@ -112,6 +112,10 @@ extern service Native {
     fn name_key(name: [u8], mut out: [u8]) -> u64 = "bloodcast_name_key"
     fn draw_icon(kind: u64, box: f32, pt: f32, scale: f32, ink: u32, name: [u8], mut out: [u8]) -> u64 = "bloodcast_draw_icon"
     fn emoji_known(lines: [u8], mut out: [u8]) -> u64 = "bloodcast_emoji_known"
+    fn menus_read() -> u64 = "bloodcast_menus_read"
+    fn menus_found(mut out: [u8]) -> u64 = "bloodcast_menus_found"
+    fn menus_drop() = "bloodcast_menus_drop"
+    fn menus_choose(id: u64, sorry: [u8]) -> u64 = "bloodcast_menus_choose"
     fn photograph(settings: u64, path: [u8]) -> u64 = "bloodcast_photograph"
 }
 

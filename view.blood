@@ -33,6 +33,7 @@ fn still_reading(s: State) -> bool { s.mode is .Screenshots && s.look.unread > 0
 
 fn empty_title(s: State) -> str {
     if still_reading(s) { return "Still reading your screenshots" }
+    if s.mode is .Menus && s.app_menus.items.len() == 0u64 { return no_menus(s).0 }
     if s.query.trim().len() > 0u64 { return if asking_problem(s).len() > 0u64 { "Not an address yet" } else { "No results" } }
     match s.mode {
         .Clipboard => if !s.prefs.clipboard { "Clipboard history is off" } else if s.paused { "Clipboard history is paused" } else { "Nothing copied yet" }
@@ -41,12 +42,14 @@ fn empty_title(s: State) -> str {
         .Snippets => "No snippets yet"
         .Emoji => "No font for emoji"
         .Windows => "No open windows"
+        .Menus => ""
         .All => if is_asking(s) { s.asking.what.name.clone() } else if is_showing(s) { s.showing.shell.name.clone() } else { "Nothing to show" }
     }
 }
 
 pub fn empty_subtitle(s: State) -> str {
     if s.emoji.no_font && s.query.trim().len() == 0u64 { return "Install one, such as Noto Color Emoji" }
+    if s.mode is .Menus && s.app_menus.items.len() == 0u64 { return no_menus(s).1 }
     if s.only.len() > 0u64 { return "Showing ${filter_name(s)} only. Press ${s.os.press("⌘P")} to change that" }
     let q = s.query.trim()
     if still_reading(s) && s.look.slow { return "${s.os.pick("macOS", "Tesseract")} is getting ready to read them. The first time takes about a minute" }
@@ -60,6 +63,7 @@ pub fn empty_subtitle(s: State) -> str {
         .Emoji => "Install one, such as Noto Color Emoji"
         .Snippets => "Make one with New Snippet, or add .md or .txt files to ${own_folder(s)}/snippets"
         .Windows => "Windows of other apps on this desktop appear here"
+        .Menus => ""
         .All => if is_asking(s) { asking_help(s) } else if is_showing(s) { printed_help(s) } else { "Try an app name, 20% of 150, or 500 km to mi" }
     }
 }
@@ -123,6 +127,8 @@ fn fit_title(mut v: ui.View<Msg>, item: ResultItem, font: ui.Font, room: f32) ->
 /// What stands before the key on the selected row, or at the end of another one. A folder or an app can have a
 /// long name, and the title needs its room.
 fn row_word(mut v: ui.View<Msg>, s: State, item: ResultItem, on: bool, font: ui.Font) -> str {
+    // The shortcut stands there, and the footer tells what Return does.
+    if item.kind is .MenuItem { return "" }
     fit(mut v, if on { primary_label(s, item) } else { row_note(item) }, font, WORD_ROOM)
 }
 
@@ -174,16 +180,19 @@ pub fn spoken(s: State) -> str {
     if s.menu.open || s.status.len() == 0u64 { now } else if now.len() == 0u64 { s.status.clone() } else { "${s.status}. $now" }
 }
 
+/// Nothing is there, and something may still come in a moment.
+fn coming(s: State) -> bool { s.results.len() == 0u64 && (s.look.waiting || s.windows.waiting || menus_pending(s)) }
+
 priv fn spoken_selection(s: State) -> str {
     if s.menu.open {
         return if s.menu.sel < s.menu.items.len() { "${s.menu.items[s.menu.sel].label}, ${s.menu.sel + 1u64} of ${s.menu.items.len()}, ${s.menu.title}" } else { s.menu.title.clone() }
     }
     if s.results.get_view(s.sel) is .Some(item) {
-        let kind = if item.kind is .Calculator { if item.note.len() > 0u64 { item.note.clone() } else { "answer" } } else { row_note(item) }
+        let kind = if item.kind is .Calculator { if item.note.len() > 0u64 { item.note.clone() } else { "answer" } } else if item.kind is .MenuItem { spoken_menu_item(s, item) } else { row_note(item) }
         let about = if kind.len() > 0u64 { ", $kind" } else { "" }
         return "${item.title}$about, ${s.sel + 1u64} of ${s.results.len()}, ${primary_label(s, item)}"
     }
-    if s.look.waiting { return "" }
+    if coming(s) { return "" }
     "${empty_title(s)}. ${empty_subtitle(s)}"
 }
 
@@ -464,8 +473,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     }
                 }
             }
-            if s.results.len() == 0u64 && (s.look.waiting || s.windows.waiting) {
-                // Spotlight answers in a moment. Words that flash by would only be in the way.
+            if coming(s) {
+                // Spotlight or the app answers in a moment. Words that flash by would only be in the way.
                 v.spacer("wait", .Fill, .Fill)
             } else if s.results.len() == 0u64 {
                 v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets { left: 24.0, right: 24.0, bottom: FOOTER_H }, style: view_st }) { mut v =>
@@ -604,8 +613,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                     v.space()
                                 } else {
                                     let word = row_word(mut v, s, item, on, word_font)
+                                    let caps: Vec<str> = if item.kind is .MenuItem { menu_item_keys(s, item) } else { [] }
                                     let left = room - KEY_ROOM - v.measure_text(word, word_font) - 16.0
-                                    let command = if on { shown_command(item) } else { "" }
+                                    for cap in caps { left -= cap_width(mut v, cap) + 3.0 }
+                                    let command = if item.kind is .MenuItem { menu_place(s, item) } else if on { shown_command(item) } else { "" }
                                     if item.kind is .Calculator {
                                         v.col("sum", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
                                             v.text("asked", fit(mut v, asked_line(s.query.trim(), item.note), sum_font, left), sum_st)
@@ -619,6 +630,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                         if command.len() > 0u64 { v.text("command", fit(mut v, command, quiet_font, left - v.measure_text(title, title_font) - 12.0), command_st) }
                                     }
                                     v.space()
+                                    if caps.len() > 0u64 {
+                                        // They end where the Return key of the selected row starts, on every row, so that they stay put
+                                        // when the highlight comes.
+                                        keycaps(mut v, "caps", caps, cap_st, cap_ink)
+                                        if !on { v.spacer("keep", .Fixed { pt: 53.0 }, .Fixed { pt: 1.0 }) } else if menu { v.spacer("keep", .Fixed { pt: 24.0 }, .Fixed { pt: 1.0 }) }
+                                    }
                                     // An open menu says it all, so the row says nothing.
                                     if word.len() > 0u64 && !menu {
                                         // The highlight carries the word, over the room kept for it here.

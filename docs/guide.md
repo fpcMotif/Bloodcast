@@ -81,6 +81,10 @@ Return opens a file, and pastes or copies a screenshot. Cmd+K has the rest, such
 
 Type a name, a meaning or a face such as `:)`: `tada` finds 🎉, `lol` finds 😂 and `not equal` finds ≠. Return pastes. What you used last stands first, and Cmd+F keeps one at the very top. Cmd+K sets the skin tone and copies the name or the Unicode number.
 
+## Menu items
+
+Search for Menu Items, or give it a shortcut in Settings, Shortcuts. It lists what you can choose now in the menus of the app in front, with the shortcut of each. Return chooses it. Words from the menus count too: `file pdf` finds Export as PDF. It needs the permission below.
+
 ## Pasting into other apps
 
 macOS needs your permission, which also covers window commands and media keys. Turn on "Paste into other apps" in Settings, General: System Settings opens on the right page, and the switch turns on by itself once you have allowed it. Without it, Return and a snippet's shortcut copy instead.

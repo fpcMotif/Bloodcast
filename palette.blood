@@ -72,9 +72,11 @@ pub enum Mode {
     Snippets
     Emoji
     Windows
+    Menus
 }
 
-/// The views in the order of Tab. The others are found by name.
+/// The views in the order of Tab. The others are found by name: going past them must not make macOS ask for
+/// something.
 pub const MODES: [Mode; 6] = [Mode.All, Mode.Clipboard, Mode.Files, Mode.Screenshots, Mode.Snippets, Mode.Emoji]
 
 /// Whether the mode shows the selected item beside the list.
@@ -92,6 +94,7 @@ pub fn Mode.title(m: Mode) -> str {
         .Snippets => "Snippets"
         .Emoji => "Emoji & Symbols"
         .Windows => "Open Windows"
+        .Menus => "Menu Items"
     }
 }
 
@@ -104,6 +107,7 @@ pub fn Mode.symbol(m: Mode) -> str {
         .Snippets => "file-text"
         .Emoji => "smile"
         .Windows => "windows"
+        .Menus => "command"
     }
 }
 
@@ -117,6 +121,7 @@ pub fn Mode.hint(m: Mode) -> str {
         .Snippets => "Filter snippets…"
         .Emoji => "Find an emoji or symbol…"
         .Windows => "Go to a window…"
+        .Menus => "Find a menu item…"
     }
 }
 
@@ -127,14 +132,14 @@ pub fn Mode.next(m: Mode) -> Mode {
         .Files => .Screenshots
         .Screenshots => .Snippets
         .Snippets => .Emoji
-        .Emoji | .Windows => .All
+        .Emoji | .Windows | .Menus => .All
     }
 }
 
 pub fn Mode.prev(m: Mode) -> Mode {
     match m {
         .All => .Emoji
-        .Clipboard | .Windows => .All
+        .Clipboard | .Windows | .Menus => .All
         .Files => .Clipboard
         .Screenshots => .Files
         .Snippets => .Screenshots
@@ -215,6 +220,7 @@ pub struct State {
     pub look: Look = Look {}
     /// Empty until its view opens.
     pub emoji: EmojiBook = EmojiBook {}
+    pub app_menus: AppMenus = AppMenus {}
     pub sel: u64 = 0
     /// How far the list is scrolled, in points.
     pub scroll: f32 = 0.0
@@ -597,7 +603,11 @@ priv fn enter(mut s: State, m: Mode) {
 pub fn is_inside(s: State) -> bool { s.mode != .All || is_busy(s) }
 
 /// What the empty search field says.
-pub fn field_hint(s: State) -> str { if is_asking(s) { asking_hint(s) } else if is_showing(s) { "${s.showing.shell.name}…" } else { s.mode.hint() } }
+pub fn field_hint(s: State) -> str {
+    if is_asking(s) { return asking_hint(s) }
+    if is_showing(s) { return "${s.showing.shell.name}…" }
+    if s.mode is .Menus && s.front_app.len() > 0u64 { "Find a menu item of ${s.front_app}…" } else { s.mode.hint() }
+}
 
 priv fn close_menu(mut s: State) {
     s.menu = Menu {}
@@ -810,6 +820,7 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
             _ => {}
         }
     }
+    if item.kind is .MenuItem { first.push(MenuItem { label: "Copy Name", act: .Run(.Copy("${item.note} › ${item.title}")) }) }
     if clip && s.clipboard[item.source].image.id == 0u64 { first.push(MenuItem { label: "Save as Snippet…", act: .Run(ask_name(s.clipboard[item.source].text)) }) }
     if clip && is_link(s.clipboard[item.source].text) {
         first.push(MenuItem { label: "Save as Link…", act: .Run(ask_link(s.clipboard[item.source].text.trim())) })
@@ -872,9 +883,10 @@ pub fn primary_label(s: State, item: ResultItem) -> str {
         .System => "Run"
         .Window => "Go to Window"
         .Fallback => "Search"
+        .MenuItem => "Choose"
         .Command => match item.action {
             .Ask(a) => if a.what.then is .Run { "Run…" } else if a.what.then is .Save | .SaveLink { "Create…" } else if a.questions.len() == 1u64 && a.questions[0u64].name.len() == 0u64 || a.questions[0u64].name == "query" { "Search…" } else { "Open…" }
-            .AllowPaste => "Allow"
+            .AllowPaste => "Allow…"
             .Open(_) | .Go(_) | .OpenSettings | .OpenPage(_) => "Open"
             .Fill(t) => if t.then is .Open { "Open" } else { "Run" }
             _ => "Run"
@@ -944,6 +956,7 @@ priv fn same_item(a: ResultItem, b: ResultItem) -> bool {
         // Titles are cut short, so two copies can have the same one.
         .Clipboard => a.source == b.source
         .File => a.payload == b.payload
+        .MenuItem => a.action == b.action
         _ => a.title == b.title && a.payload == b.payload
     }
 }

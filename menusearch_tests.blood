@@ -1,0 +1,168 @@
+namespace bloodcast
+
+/// The view over an app that has answered.
+priv fn over_notes() -> State {
+    let s = State { front_app: "Notes" }
+    update(mut s, .SetMode(.Menus))
+    made_up_menus(mut s)
+    s
+}
+
+priv fn found_titles(s: State) -> str { std.text.join([r.title.clone() for r in s.results], "|") }
+
+priv fn menu_scene(s: State) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w
+}
+
+test "shortcuts read as macOS shows them" {
+    let cases: Vec<((u64, u64, u64, u64), str)> = [
+        ((83u64, 0u64, 0u64, 0u64), "⌘ S"), ((115u64, 0u64, 0u64, 1u64), "⇧ ⌘ S"), ((70u64, 0u64, 0u64, 4u64), "⌃ ⌘ F"), ((86u64, 0u64, 9u64, 3u64), "⌥ ⇧ ⌘ V")
+        ((70u64, 0u64, 0u64, 24u64), "fn F"), ((0u64, 0x6Fu64, 122u64, 8u64), "F1"), ((0xF708u64, 0u64, 0u64, 8u64), "F5"), ((0u64, 0u64, 111u64, 8u64), "F12"), ((0u64, 0x8Fu64, 0u64, 8u64), "F16")
+        ((0u64, 0x64u64, 123u64, 2u64), "⌥ ⌘ ←"), ((0xF700u64, 0u64, 0u64, 0u64), "⌘ ↑"), ((8u64, 0x17u64, 51u64, 0u64), "⌘ ⌫"), ((32u64, 9u64, 49u64, 8u64), "Space"), ((0x2Cu64, 0u64, 0u64, 0u64), "⌘ ,")
+        // No shortcut, whatever the modifiers say. Code 0 is the letter A.
+        ((0u64, 0u64, 0u64, 0u64), ""), ((0u64, 0u64, 0u64, 8u64), "")
+    ]
+    for c in cases { assert std.text.join(menu_keys(c.0.0, c.0.1, c.0.2, c.0.3), " ") == c.1 }
+    assert spoken_keys(menu_keys(115u64, 0u64, 0u64, 5u64)) == "Control Shift Command S"
+}
+
+test "the menus are listed in their order, under the name of each" {
+    let s = over_notes()
+    assert s.app_menus.state is .Read
+    assert found_titles(s) == "Settings…|New Note|PDF…|Paste and Match Style|Find Next|Show Folders|Enter Full Screen"
+    let sections: Vec<str> = [r.section.clone() for r in s.results]
+    assert sections == ["Notes", "File", "File", "Edit", "Edit", "View", "View"]
+    assert menu_place(s, s.results[2]) == "File › Export as" && menu_place(s, s.results[5]).ends_with("✓")
+}
+
+test "an item is found by its name, its menus and the start of its words" {
+    let s = over_notes()
+    for c in [("new", "New Note"), ("export pdf", "PDF…"), ("file pdf", "PDF…"), ("pams", "Paste and Match Style"), ("find", "Find Next"), ("full", "Enter Full Screen")] {
+        update(mut s, .SetQuery(c.0))
+        assert s.results.len() > 0u64 && s.results[0].title == c.1 && s.results[0].section == "Results"
+    }
+    update(mut s, .SetQuery("edit"))
+    assert found_titles(s) == "Paste and Match Style|Find Next"
+    update(mut s, .SetQuery("zzz"))
+    assert s.results.len() == 0u64 && empty_title(s) == "No results"
+}
+
+test "Return chooses the item, and the menu of a row can copy its name" {
+    let s = over_notes()
+    update(mut s, .Move(1))
+    update(mut s, .Move(1))
+    update(mut s, .ActivateSelected)
+    assert s.action == .ChooseMenu(3u64) && s.habits.len() == 0u64
+    s.action = .None
+    update(mut s, .OpenActions)
+    assert s.menu.items[0].label == "Choose" && s.menu.items[1].act == .Run(.Copy("File › Export as › PDF…"))
+    update(mut s, .Hide)
+    update(mut s, .SecondAction)
+    update(mut s, .ToggleFavorite)
+    assert s.action is .None && s.favorites.len() == 0u64
+}
+
+test "the selection stays on its item while more menus come in" {
+    let s = State { front_app: "Safari" }
+    update(mut s, .SetMode(.Menus))
+    s.app_menus.state = .Reading
+    assert menus_pending(s) && spoken(s) == ""
+    take_menus(mut s, "more\n1\tFile\tNew Tab\t84\t0\t0\t0\t0\n2\tFile\tNew Window\t78\t0\t0\t0\t0\n")
+    assert s.app_menus.state is .Reading && s.results.len() == 2u64
+    update(mut s, .SetQuery("new"))
+    update(mut s, .Move(1))
+    assert s.results[s.sel].title == "New Window"
+    take_menus(mut s, "done\n3\tTools\tNew\t0\t0\t0\t0\t0\n4\tnonsense\n")
+    assert s.app_menus.state is .Read && s.results.len() == 3u64 && s.results[0].title == "New" && s.results[s.sel].title == "New Window"
+    // At the top it stays at the top.
+    update(mut s, .SetQuery("new"))
+    take_menus(mut s, "done\n5\tHelp\tNew\t0\t0\t0\t0\t0\n")
+    assert s.sel == 0u64
+    // What comes after the view was closed is not wanted.
+    update(mut s, .Back)
+    s.app_menus = AppMenus {}
+    take_menus(mut s, "done\n6\tFile\tOld\t0\t0\t0\t0\t0\n")
+    assert s.app_menus.items.len() == 0u64 && s.app_menus.state is .Unread
+}
+
+test "without the permission one row says what is missing and asks for it" {
+    let s = State { front_app: "Safari" }
+    update(mut s, .SetMode(.Menus))
+    s.app_menus.state = .Denied
+    rebuild(mut s)
+    assert found_titles(s) == "Allow Bloodcast to use the menus of Safari" && s.results[0].section.contains("permission")
+    assert s.action is .None
+    // It stays there whatever is typed.
+    update(mut s, .SetQuery("save"))
+    assert s.results.len() == 1u64 && primary_label(s, s.results[0]) == "Allow…"
+    update(mut s, .ActivateSelected)
+    assert s.action is .AllowPaste
+}
+
+test "the empty view says why it is empty" {
+    let s = State {}
+    update(mut s, .SetMode(.Menus))
+    for c in [(MenusState.NoApp, "No app in front"), (MenusState.Slow, "Reading the menus of Mail"), (MenusState.Silent, "Mail does not answer"), (MenusState.Read, "No menu items")] {
+        s.front_app = if c.0 is .NoApp { "" } else { "Mail" }
+        s.app_menus.state = c.0
+        update(mut s, .SetQuery(""))
+        assert empty_title(s) == c.1 && empty_subtitle(s).len() > 0u64
+        // Typing does not hide the reason.
+        update(mut s, .SetQuery("save"))
+        assert empty_title(s) == c.1 && spoken(s).starts_with(c.1)
+    }
+}
+
+test "VoiceOver hears the menu, the tick and the shortcut" {
+    let s = over_notes()
+    s.sel = 5u64
+    assert spoken(s) == "Show Folders, View, ticked, Option Control Command S, 6 of 7, Choose" || spoken(s) == "Show Folders, View, ticked, Control Option Command S, 6 of 7, Choose"
+    s.sel = 2u64
+    assert spoken(s) == "PDF…, File, Export as, 3 of 7, Choose"
+}
+
+test "the view opens by its name, a shortcut hides it again, and Tab never leads there" {
+    let s = State { front_app: "Notes" }
+    update(mut s, .SetQuery("menu items"))
+    assert s.results[0].key == "view:menus"
+    update(mut s, .ActivateSelected)
+    assert s.mode is .Menus && s.query == "" && field_hint(s) == "Find a menu item of Notes…"
+    press_shortcut(mut s, "view:menus", true)
+    assert s.toggle
+    update(mut s, .CycleMode(false))
+    assert s.mode is .All
+    for _ in 0..MODES.len() {
+        update(mut s, .CycleMode(true))
+        assert !(s.mode is .Menus)
+    }
+}
+
+test "Linux does not offer the view" {
+    let s = State { os: .Linux }
+    rebuild(mut s)
+    assert s.results.find_index(|r| r.key == "view:menus") is .None && s.results.find_index(|r| r.key == "view:files") is .Some(_)
+}
+
+test "shortcuts stand in one column that the highlight never moves" {
+    let s = over_notes()
+    s.app_menus.items[6].title = "A title that is far too long to leave any room for the menus it is in or for its shortcut at the end of the row"
+    rebuild(mut s)
+    let ends: Vec<f32> = []
+    for sel in [0u64, 3u64, 6u64] {
+        s.sel = sel
+        let w = menu_scene(s)
+        for i in 0..s.results.len() {
+            let row = w.rect_of(list_id().index(i)) ?? ui.Rect.zero()
+            let caps = w.rect_of(list_id().index(i).child("caps")) ?? ui.Rect.zero()
+            if menu_item_keys(s, s.results[i]).len() == 0u64 { continue }
+            let title = w.rect_of(list_id().index(i).child("title")) ?? ui.Rect.zero()
+            assert caps.w > 0.0 && title.x + title.w < caps.x && caps.x + caps.w < row.x + row.w
+            ends.push(caps.x + caps.w)
+        }
+    }
+    for e in ends { assert std.f32.abs(e - ends[0]) < 0.6 }
+}

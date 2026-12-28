@@ -9,7 +9,7 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["bloodcast_*"]
         macos: Link {
-            c_sources: ["native/mac/bloodcast_mac.m", "native/mac/settings_mac.m", "native/mac/files_mac.m", "native/mac/intel_mac.m", "native/mac/emoji.m", "native/mac/windows.m", "native/mac/system.m"]
+            c_sources: ["native/mac/bloodcast_mac.m", "native/mac/settings_mac.m", "native/mac/files_mac.m", "native/mac/intel_mac.m", "native/mac/emoji.m", "native/mac/windows.m", "native/mac/system.m", "native/mac/menusearch.m"]
             c_flags: ["-fobjc-arc"]
             frameworks: ["AppKit", "ApplicationServices", "Carbon", "CoreAudio", "CoreServices", "ImageIO", "Metal", "QuartzCore", "Quartz", "QuickLookThumbnailing", "ServiceManagement", "UniformTypeIdentifiers", "Vision"]
         }

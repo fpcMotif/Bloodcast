@@ -538,8 +538,8 @@ pub fn kind_name(item: ResultItem) -> str {
         .System => if item.note.len() > 0u64 { item.note.clone() } else { "System action" }
         .Setting => "System Settings"
         .File => item.note.clone()
-        .Calculator | .Clipboard | .Fallback | .Printed | .Emoji => ""
         .Window => item.note.clone()
+        .Calculator | .Clipboard | .Fallback | .Printed | .Emoji | .MenuItem => ""
         .Command => match item.action {
             .Go(_) => "View"
             .Ask(a) => if a.what.then is .Open { "Link" } else { "Command" }

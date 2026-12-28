@@ -693,6 +693,28 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         89 => {
             expect(mut c, "the symbols stand alone", s.results.len() > 500u64 && s.results[0].payload == "→")
             save_palette(mut c, s, p, "39-symbols")
+            update(mut s, .SetMode(.Menus))
+            s.dirty = true
+        }
+        90 => {
+            expect(mut c, "Menu Items lists what the app in front has", s.app_menus.state is .Read && s.results.len() == 7u64)
+            save_palette(mut c, s, p, "44-menus")
+            post_text(p.sh, "folders")
+        }
+        91 => {
+            expect(mut c, "typing finds a menu item", s.results.len() == 1u64 && s.results[0].title == "Show Folders")
+            post_key(p.sh, 13)
+        }
+        92 => {
+            expect(mut c, "Return chooses it once", c.dropped == 7u64)
+            update(mut s, .SetQuery(""))
+            s.app_menus = AppMenus { state: .Denied }
+            rebuild(mut s)
+            s.dirty = true
+        }
+        93 => {
+            expect(mut c, "without the permission one row asks for it", s.results.len() == 1u64 && s.results[0].action is .AllowPaste)
+            save_palette(mut c, s, p, "45-menus-not-allowed")
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

@@ -75,7 +75,7 @@ test "built-in sources are complete" {
         assert sys[i].symbol.len() > 0u64
     }
     let cmds = builtin_commands()
-    assert std.text.join([c.kind.clone() for c in cmds], " ") == "clipboard files screenshots snippets emoji windows new-snippet new-link settings reload"
+    assert std.text.join([c.kind.clone() for c in cmds], " ") == "clipboard files screenshots snippets emoji windows menus new-snippet new-link settings reload"
     for en in sys {
         let ends = en.name == "Restart" || en.name == "Shut Down" || en.name == "Log Out" || en.name == "Empty Trash" || en.name.starts_with("Quit All")
         assert en.confirm == ends

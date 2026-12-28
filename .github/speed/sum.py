@@ -26,6 +26,8 @@ for k, names in steps.items():
     print(f"== inside, {k[1]}, {k[0]}: at, and since the mark before")
     for name, v in sorted(names.items(), key=lambda x: st.median(a for a, _ in x[1])):
         print(f"  {name:22} {st.median(a for a, _ in v):7.1f}  +{st.median(b for _, b in v):6.2f}  n={len(v)}")
+for label, mode, i, at, ms in runs: # Every one after a rest, with when it was on screen.
+    if mode == "rest-calm" and i: print(f"== {label}, {mode}, {i}:", " ".join(f"{n}:{t:.0f}" for n, t in ms if "icon" not in n))
 for want in ("rest", "warm", "warm-windows"):
     for label in ("before", "new"):
         last = [r for r in runs if r[0] == label and r[1] == want][-1:]

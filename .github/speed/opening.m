@@ -75,6 +75,8 @@ static double apart(NSData *a, NSData *b) { const uint8_t *p = a.bytes, *q = b.b
 int main(int c, char **v) { @autoreleasepool {
     [NSApplication sharedApplication];
     bool rest = !strncmp(v[1], "rest", 4), film = strstr(v[1], "film") != NULL, shots = strstr(v[1], "shots") != NULL;
+    // calm asks where the window is every 4 ms only, because asking keeps macOS busy too. spy does not ask, and has macOS sampled.
+    bool calm = strstr(v[1], "calm") != NULL, spy = strstr(v[1], "spy") != NULL;
     int rounds = atoi(v[2]), code = atoi(env("KEY", "49"));
     double rests = atof(env("RESTS", "25"));
     const char *mods = env("MODS", "alt");
@@ -110,6 +112,7 @@ int main(int c, char **v) { @autoreleasepool {
         FILE *m = fopen("/tmp/bloodcast-marks.txt", "a");
         uint64_t t0 = now(); if (m) { fprintf(m, "0 %llu POST %s %s %d\n", t0, v[3], v[1], i); fclose(m); }
         NSData *none = shots ? shot() : nil; // What is there before.
+        if (spy) { char how[200]; snprintf(how, sizeof how, "sudo -n sample WindowServer 1 1 -mayDie -file /tmp/spy-%s-%s-%d.txt > /tmp/spy.log 2>&1 &", v[3], v[1], i); system(how); usleep(350000); }
         t0 = now(); key(code, flags, true);
         uint64_t on = 0, half = 0, full = 0; bool up = false;
         if (shots) { // The time of a picture is that of its end, and how long it took is told as well.
@@ -136,13 +139,13 @@ int main(int c, char **v) { @autoreleasepool {
         while (!shots && now() - t0 < (film ? 900e6 : 700e6)) {
             uint64_t t = now();
             if (!up && t - t0 > 40e6) { key(code, 0, false); up = true; }
-            if (film) { usleep(5000); continue; }
+            if (film || spy) { usleep(5000); continue; }
             double a = seen(); t = now();
             if (a > 0 && !on) on = t; if (a >= 0.5 && !half) half = t; if (a >= 0.99 && !full) full = t;
             if (full && up) break;
-            usleep(300);
+            usleep(calm ? 4000 : 300);
         }
-        if (shots) ; else if (!film) printf("%s %s %d on-screen %.1f\n%s %s %d half %.1f\n%s %s %d solid %.1f\n", v[3], v[1], i, on ? (on - t0) / 1e6 : -1, v[3], v[1], i, half ? (half - t0) / 1e6 : -1, v[3], v[1], i, full ? (full - t0) / 1e6 : -1);
+        if (shots || spy) ; else if (!film) printf("%s %s %d on-screen %.1f\n%s %s %d half %.1f\n%s %s %d solid %.1f\n", v[3], v[1], i, on ? (on - t0) / 1e6 : -1, v[3], v[1], i, half ? (half - t0) / 1e6 : -1, v[3], v[1], i, full ? (full - t0) / 1e6 : -1);
         else @synchronized (g_frames) {
             if (g_whole) { if (i == 1) strip(g_frames, t0, g_w, g_h, getenv("STRIP")); [g_frames removeAllObjects]; }
             else {
@@ -159,7 +162,7 @@ int main(int c, char **v) { @autoreleasepool {
             printf("%s %s %d first-light %.1f\n%s %s %d there %.1f\n%s %s %d change %.2f\n", v[3], v[1], i, a1, v[3], v[1], i, a2, v[3], v[1], i, whole); }
         }
         fflush(stdout);
-        usleep(400000);
+        usleep(spy ? 6000000 : 400000);
         key(53, 0, true); usleep(30000); key(53, 0, false);
         usleep(300000);
         if (seen() > 0) { printf("%s %s %d not-hidden 1\n", v[3], v[1], i); key(53, 0, true); usleep(30000); key(53, 0, false); usleep(300000); }

@@ -38,6 +38,10 @@ for n in ${STRIPS:-}; do # Films, as text in the log: `base64 -d` makes pictures
     echo "== picture strip-$m-$n.jpg"; base64 -i out/strip-$m-$n.jpg | fold -w 4000; echo "== end"
   done
 done
+for step in ${SPIES:-}; do # NAME:MODE, twice each.
+  printf m > /tmp/bloodcast-flags; start ${step%%:*}; ./opening ${step#*:} 3 ${step%%:*} > /dev/null
+done
+[ -z "${SPIES:-}" ] || { cat /tmp/spy.log; sudo -n chmod a+r /tmp/spy-*.txt; python3 $S/spy.py /tmp/spy-*-[12].txt; }
 for step in ${STACKS:-}; do # NAME:MODE:FLAGS
   IFS=: read n mode flags <<< "$step"
   printf '%s' "${flags}s" > /tmp/bloodcast-flags; app $n "$flags"

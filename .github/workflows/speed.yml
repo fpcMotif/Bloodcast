@@ -20,11 +20,12 @@ jobs:
         include:
           - os: macos-26
             turns: 2
-            plan: "before::warm:12 new::warm:12 before::rest:5 new::rest:5 before:m:warm-shots:6 new:m:warm-shots:12 new:mx:warm-shots:12 before:m:warm-film:8 new:m:warm-film:8 before:m:rest-film:4 new:m:rest-film:4"
-            windows: "before new"
-            strips: "before new"
+            plan: "before::rest-calm:5 new::rest-calm:9 before:m:rest-film:5 new:m:rest-film:8"
+            windows: ""
+            strips: ""
+            spies: "new:rest-spy before:rest-spy new:warm-spy"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +38,7 @@ jobs:
           PLAN: ${{ matrix.plan }}
           WINDOWS: ${{ matrix.windows }}
           STRIPS: ${{ matrix.strips }}
+          SPIES: ${{ matrix.spies }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

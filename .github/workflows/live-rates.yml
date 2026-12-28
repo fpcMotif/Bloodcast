@@ -1,0 +1,37 @@
+# Temporary: does the real download of the rates work? Needs no Mac. Never merge this.
+name: Live rates
+on:
+  push:
+    branches: [pins]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 clang-19 llvm-18 pkg-config wayland-protocols libwayland-bin \
+            libdbus-1-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev libwayland-dev libxcb-icccm4-dev libxcb-randr0-dev libxcb-xfixes0-dev \
+            libxcb-xinput-dev libxcb-xkb-dev libxcb-xtest0-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxext-dev libegl-dev libgles-dev \
+            libegl1 libgles2 libgl1-mesa-dri libfontconfig1 libgdk-pixbuf-2.0-0 librsvg2-2 libcurl4 xvfb
+          export PATH="/usr/lib/llvm-18/bin:$(./scripts/get-blood.sh "$RUNNER_TEMP/blood"):$PATH" BLOOD_CC="$PWD/scripts/cc-linux.sh"
+          blood pkg fetch
+          blood build
+      - name: Turn currencies on and wait for the table
+        run: |
+          export HOME=$RUNNER_TEMP/home XDG_CONFIG_HOME=
+          mkdir -p "$HOME/.config/bloodcast"
+          printf 'currency = on\nupdates = off\n' > "$HOME/.config/bloodcast/settings.txt"
+          xvfb-run -a sh -c './bloodcast --autostart & sleep 15; ./bloodcast quit'
+          head -4 "$HOME/.config/bloodcast/rates.tsv"
+          grep -Fx "$(printf 'failed\t0')" "$HOME/.config/bloodcast/rates.tsv"
+          N=$(grep -cE '^[A-Z]{3}' "$HOME/.config/bloodcast/rates.tsv")
+          echo "$N currencies"
+          [ "$N" -ge 150 ]
+          grep -E '^(UAH|EUR|USD)' "$HOME/.config/bloodcast/rates.tsv"

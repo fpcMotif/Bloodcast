@@ -30,8 +30,7 @@ priv const LOOK_SOON_NS: u64 = 600000000
 priv const MAX_TOLD: u64 = 524288
 
 /// Without these the session ends, with everything in it.
-priv const MAC_SESSION: [str; 4] = ["launchd", "loginwindow", "WindowServer", "WindowManager"]
-priv const LINUX_SESSION: [str; 39] = ["systemd", "gnome-shell", "gnome-session-binary", "gnome-session-service", "gnome-session-init-worker", "gnome-session-ctl", "kwin_wayland", "kwin_wayland_wrapper", "kwin_x11", "ksmserver", "startplasma-wayland", "startplasma-x11", "Xorg", "Xwayland", "xinit", "sway", "Hyprland", "start-hyprland", "niri", "labwc", "wayfire", "river", "cosmic-session", "cosmic-comp", "xfce4-session", "cinnamon", "cinnamon-session-binary", "mate-session", "lxqt-session", "marco", "muffin", "i3", "openbox", "bspwm", "dbus-daemon", "dbus-broker", "dbus-broker-launch", "gdm-wayland-session", "gdm-x-session"]
+priv const SESSION: [str; 43] = ["launchd", "loginwindow", "WindowServer", "WindowManager", "systemd", "gnome-shell", "gnome-session-binary", "gnome-session-service", "gnome-session-init-worker", "gnome-session-ctl", "kwin_wayland", "kwin_wayland_wrapper", "kwin_x11", "ksmserver", "startplasma-wayland", "startplasma-x11", "Xorg", "Xwayland", "xinit", "sway", "Hyprland", "start-hyprland", "niri", "labwc", "wayfire", "river", "cosmic-session", "cosmic-comp", "xfce4-session", "cinnamon", "cinnamon-session-binary", "mate-session", "lxqt-session", "marco", "muffin", "i3", "openbox", "bspwm", "dbus-daemon", "dbus-broker", "dbus-broker-launch", "gdm-wayland-session", "gdm-x-session"]
 
 /// Lines of number, parent, nanoseconds, bytes and path.
 pub fn read_processes(told: str) -> Vec<Process> {
@@ -97,10 +96,10 @@ pub fn take_processes(mut s: State, told: str, now: u64) {
         } }
         before.push((p.pid, p.used))
     }
-    let session = if s.os is .Mac { [n.clone() for n in MAC_SESSION] } else { [n.clone() for n in LINUX_SESSION] }
     let shown: Vec<Process> = []
     for p in by_app(all) {
-        if session.contains(file_name(p.path)) { continue }
+        let file = file_name(p.path)
+        if SESSION.any(|n| n == file) { continue }
         let q = p.clone()
         if s.os is .Linux { if app_called(s.apps, q.name) is .Some(i) {
             q.app = s.apps[i].path.clone()

@@ -22,7 +22,7 @@ app() { case $2 in *[dg]*) start $1:$2;; *) start $1;; esac; } # These two are r
 for turn in $(seq ${TURNS:-2}); do for step in $PLAN; do
   IFS=: read n flags mode rounds <<< "$step"
   printf '%s' "$flags" > /tmp/bloodcast-flags; app $n "$flags"
-  ./opening $mode $rounds $n${flags:+-$flags} | tee -a out/seen.txt | grep -E 'stuck|not-hidden'
+  ./opening $mode $rounds $n${flags:+-$flags} | tee -a out/seen.txt | grep -E 'stuck|not-hidden|^shots'
 done; done
 # Opened by its own shortcut with the open windows in it. The w lets the measured builds list them without the permission.
 start ""

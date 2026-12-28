@@ -4,6 +4,7 @@
 // OWNER=raycast KEY=49 MODS=cmd times another app with the shortcut that it has. RESTS=90 is how long to wait for a rest.
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#include <dlfcn.h>
 #include <libproc.h>
 #include <mach/mach_time.h>
 #include <sys/resource.h>
@@ -63,10 +64,17 @@ static void strip(NSArray *frames, uint64_t t0, size_t w, size_t h, const char *
     CGImageRef all = CGBitmapContextCreateImage(c);
     [[[[NSBitmapImageRep alloc] initWithCGImage:all] representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.6}] writeToFile:@(to) atomically:YES];
 }
+// Part of the palette's rows, taken from the display itself: a film may pause for reasons of its own.
+static NSData *shot(void) {
+    static CGImageRef (*take)(CGDirectDisplayID, CGRect); if (!take) take = (CGImageRef (*)(CGDirectDisplayID, CGRect))dlsym(RTLD_DEFAULT, "CGDisplayCreateImageForRect");
+    CGRect d = CGDisplayBounds(CGMainDisplayID()); CGImageRef i = take ? take(CGMainDisplayID(), CGRectMake(round(d.size.width * 0.18), round(d.size.height * 0.24), 120, 160)) : NULL;
+    if (!i) return nil;
+    NSData *x = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(i))); CGImageRelease(i); return x;
+}
 static double apart(NSData *a, NSData *b) { const uint8_t *p = a.bytes, *q = b.bytes; double s = 0; for (NSUInteger i = 0; i < MIN(a.length, b.length); i++) s += abs(p[i] - q[i]); return s / MAX(1, a.length); }
 int main(int c, char **v) { @autoreleasepool {
     [NSApplication sharedApplication];
-    bool rest = !strncmp(v[1], "rest", 4), film = strstr(v[1], "film") != NULL;
+    bool rest = !strncmp(v[1], "rest", 4), film = strstr(v[1], "film") != NULL, shots = strstr(v[1], "shots") != NULL;
     int rounds = atoi(v[2]), code = atoi(env("KEY", "49"));
     double rests = atof(env("RESTS", "25"));
     const char *mods = env("MODS", "alt");
@@ -103,7 +111,19 @@ int main(int c, char **v) { @autoreleasepool {
         uint64_t t0 = now(); if (m) { fprintf(m, "0 %llu POST %s %s %d\n", t0, v[3], v[1], i); fclose(m); }
         t0 = now(); key(code, flags, true);
         uint64_t on = 0, half = 0, full = 0; bool up = false;
-        while (now() - t0 < (film ? 900e6 : 700e6)) {
+        if (shots) { // The time of a picture is that of its end, and how long it took is told as well.
+            NSMutableArray<NSArray *> *all = [NSMutableArray array]; double longest = 0;
+            while (now() - t0 < 600e6) @autoreleasepool {
+                if (!up && now() - t0 > 40e6) { key(code, 0, false); up = true; }
+                uint64_t from = now(); NSData *x = shot(); if (x) [all addObject:@[@((now() - t0) / 1e6), x]];
+                longest = MAX(longest, (now() - from) / 1e6);
+            }
+            NSArray *a = all.firstObject, *z = all.lastObject; double whole = all.count ? apart(a[1], z[1]) : 0, a1 = -1, a2 = -1;
+            NSMutableString *how = [NSMutableString string]; NSData *was = a[1];
+            for (NSArray *x in all) { double part = apart(a[1], x[1]) / MAX(whole, 1e-9), at = [x[0] doubleValue]; if (part > 0.1 && a1 < 0) a1 = at; if (apart(x[1], z[1]) < 0.1 * whole && a2 < 0) a2 = at; if (apart(x[1], was) > 0.02 * whole) [how appendFormat:@" %.0f:%.0f%%", at, 100 * part]; was = x[1]; }
+            printf("%s %s %d first-light %.1f\n%s %s %d there %.1f\n%s %s %d slowest-shot %.1f\nshots %s %s, %lu:%s\n", v[3], v[1], i, a1, v[3], v[1], i, a2, v[3], v[1], i, longest, v[3], v[1], (unsigned long)all.count, how.UTF8String);
+        }
+        while (!shots && now() - t0 < (film ? 900e6 : 700e6)) {
             uint64_t t = now();
             if (!up && t - t0 > 40e6) { key(code, 0, false); up = true; }
             if (film) { usleep(5000); continue; }
@@ -112,7 +132,7 @@ int main(int c, char **v) { @autoreleasepool {
             if (full && up) break;
             usleep(300);
         }
-        if (!film) printf("%s %s %d on-screen %.1f\n%s %s %d half %.1f\n%s %s %d solid %.1f\n", v[3], v[1], i, on ? (on - t0) / 1e6 : -1, v[3], v[1], i, half ? (half - t0) / 1e6 : -1, v[3], v[1], i, full ? (full - t0) / 1e6 : -1);
+        if (shots) ; else if (!film) printf("%s %s %d on-screen %.1f\n%s %s %d half %.1f\n%s %s %d solid %.1f\n", v[3], v[1], i, on ? (on - t0) / 1e6 : -1, v[3], v[1], i, half ? (half - t0) / 1e6 : -1, v[3], v[1], i, full ? (full - t0) / 1e6 : -1);
         else @synchronized (g_frames) {
             if (g_whole) { if (i == 1) strip(g_frames, t0, g_w, g_h, getenv("STRIP")); [g_frames removeAllObjects]; }
             else {

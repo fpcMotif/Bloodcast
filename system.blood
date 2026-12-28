@@ -1,0 +1,98 @@
+/// System actions that Bloodcast carries out itself. The others are command lines, in `builtin_system`.
+namespace bloodcast
+
+@derive(Copy, Eq, Show)
+pub enum Deed {
+    VolumeUp
+    VolumeDown
+    /// In percent.
+    Volume(u64)
+    Mute
+    MuteMicrophone
+    Play
+    NextTrack
+    PreviousTrack
+    HideOthers
+    ShowHidden
+    /// A Mac has a command for it.
+    ShowDesktop
+    QuitOthers
+    QuitAll
+}
+
+/// Those that are there on every system.
+pub fn deed_entries() -> Vec<SystemEntry> {
+    [
+        SystemEntry { name: "Toggle Mute", deed: .Some(.Mute), symbol: "volume-off" }
+        SystemEntry { name: "Volume Up", deed: .Some(.VolumeUp), symbol: "volume" }
+        SystemEntry { name: "Volume Down", deed: .Some(.VolumeDown), symbol: "volume" }
+        SystemEntry { name: "Set Volume to 25%", deed: .Some(.Volume(25)), symbol: "volume" }
+        SystemEntry { name: "Set Volume to 50%", deed: .Some(.Volume(50)), symbol: "volume" }
+        SystemEntry { name: "Set Volume to 75%", deed: .Some(.Volume(75)), symbol: "volume" }
+        SystemEntry { name: "Set Volume to 100%", deed: .Some(.Volume(100)), symbol: "volume" }
+        SystemEntry { name: "Toggle Microphone", deed: .Some(.MuteMicrophone), symbol: "mic-off" }
+        SystemEntry { name: "Play or Pause", deed: .Some(.Play), symbol: "play" }
+        SystemEntry { name: "Next Track", deed: .Some(.NextTrack), symbol: "next" }
+        SystemEntry { name: "Previous Track", deed: .Some(.PreviousTrack), symbol: "previous" }
+        SystemEntry { name: "Hide All Other Apps", deed: .Some(.HideOthers), symbol: "eye-off" }
+        SystemEntry { name: "Show All Hidden Apps", deed: .Some(.ShowHidden), symbol: "eye" }
+        SystemEntry { name: "Quit All Other Apps", deed: .Some(.QuitOthers), symbol: "quit", confirm: true }
+        SystemEntry { name: "Quit All Apps", deed: .Some(.QuitAll), symbol: "quit", confirm: true }
+    ]
+}
+
+/// Whether the desktop lets Bloodcast do this, see `Windows.powers`.
+pub fn Deed.is_possible(d: Deed, powers: u64) -> bool {
+    match d {
+        .HideOthers | .ShowHidden => powers & CAN_MINIMIZE != 0u64
+        .ShowDesktop => powers & CAN_CLEAR != 0u64
+        .QuitOthers | .QuitAll => powers & CAN_QUIT != 0u64
+        _ => true
+    }
+}
+
+/// One press of a volume key, in percent.
+priv const VOLUME_STEP: u64 = 6
+
+/// Say what the permission is for, and send the user to where it is given. It is the one that pasting needs too.
+fn ask_rights(mut s: State, why: str) needs { Native } {
+    s.pane.page = .General
+    s.pane.show = true
+    s.pane.want_paste = true
+    Native.tell(why)
+}
+
+/// What to say of the sound after a change: `level` is a percentage, or -1 when it is muted.
+pub fn sound_line(what: str, level: i64) -> str { if level < 0 { "$what off" } else if what == "Volume" { "Volume $level%" } else { "$what on" } }
+
+priv fn change_sound(mut s: State, what: u64, amount: u64) needs { Native } {
+    let level = Native.volume(what, amount)
+    let microphone = what == 4u64
+    if level < -1 { return finish(mut s, false, if microphone { "This microphone can’t be muted" } else { "This output has no volume control" }) }
+    finish(mut s, true, "")
+    Native.tell(sound_line(if microphone { "Microphone" } else if what == 3u64 { "Sound" } else { "Volume" }, level))
+}
+
+priv fn press_media(mut s: State, which: u64) needs { Native } {
+    // On Linux it talks to the player itself.
+    if s.os is .Mac && Native.paste_rights() == 0u64 { return ask_rights(mut s, "Media keys need the permission that pasting needs") }
+    finish(mut s, Native.media(which) == 1u64, "No app plays anything")
+}
+
+fn carry_out(mut s: State, deed: Deed) needs { Native } {
+    match deed {
+        .VolumeUp => change_sound(mut s, 1u64, VOLUME_STEP)
+        .VolumeDown => change_sound(mut s, 2u64, VOLUME_STEP)
+        .Volume(level) => change_sound(mut s, 0u64, level)
+        .Mute => change_sound(mut s, 3u64, 0u64)
+        .MuteMicrophone => change_sound(mut s, 4u64, 0u64)
+        .Play => press_media(mut s, 0u64)
+        .NextTrack => press_media(mut s, 1u64)
+        .PreviousTrack => press_media(mut s, 2u64)
+        .HideOthers => finish(mut s, Native.all_apps(0u64) > 0u64, "There are no other apps to hide")
+        .ShowHidden => finish(mut s, Native.all_apps(1u64) > 0u64, "No app is hidden")
+        .ShowDesktop => finish(mut s, Native.all_apps(4u64) > 0u64, "Your desktop did not take that")
+        .QuitOthers => finish(mut s, Native.all_apps(2u64) > 0u64, "No other app is running")
+        .QuitAll => finish(mut s, Native.all_apps(3u64) > 0u64, "No other app is running")
+    }
+}

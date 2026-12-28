@@ -28,7 +28,7 @@ fn load_fixture(mut s: State) needs { std.sys.Fs } {
     s.home = "/Users/you"
     add_apps_from(mut s.apps, "/System/Applications", 1u64)
     settle_apps(mut s.apps, s.home)
-    s.system = builtin_system(s.os)
+    s.system = builtin_system(s.os, Desk { tools: TOOLS.clone() })
     s.settings = settings_panes(s.os)
     let skipped: Vec<u64> = []
     s.commands = parse_commands(default_commands(s.os, s.os.own_folder()), mut skipped)
@@ -75,7 +75,8 @@ fn expect(mut c: SelfCheck, name: str, ok: bool) needs { Native, std.sys.Stdio }
 fn icons_complete() -> bool needs { Native } {
     let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "choose", "clipboard", "command", "equals", "external-link", "file-text", "globe", "info", "link", "more", "out", "return", "search", "sliders", "terminal"]
     for c in builtin_commands() { names.push(c.value.clone()) }
-    for e in builtin_system(this_os()) { names.push(e.symbol.clone()) }
+    for e in builtin_system(this_os(), Desk { tools: TOOLS.clone() }) { names.push(e.symbol.clone()) }
+    for c in window_commands() { names.push(c.2.clone()) }
     let bytes = Vec.filled<u8>(4096u64, 0u8)
     for n in names {
         if Native.draw_icon(1u64, 16.0, 16.0, 1.0, 0xFFFFFFu32, n, mut bytes) != 16u64 { return false }
@@ -644,12 +645,34 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         }
         82 => {
             expect(mut c, "Return on an emoji acts once", c.dropped == 5u64)
+            update(mut s, .SetMode(.Windows))
+        }
+        83 => {
+            expect(mut c, "open windows are listed, minimized ones last", s.mode is .Windows && s.results.len() == 4u64 && s.results[0].title == "Shopping list" && s.results[3].section == "Minimized")
+            save_palette(mut c, s, p, "40-windows")
+            update(mut s, .SetMode(.All))
+            post_text(p.sh, "bottom r")
+        }
+        84 => {
+            expect(mut c, "a window command is found by its name", s.results.len() > 0u64 && s.results[0].action is .Arrange(.BottomRight))
+            save_palette(mut c, s, p, "41-window-command")
+            post_key(p.sh, 13)
+        }
+        85 => {
+            expect(mut c, "and Return carries it out", c.dropped == 6u64)
+            update(mut s, .SetQuery("quit all apps"))
+            post_key(p.sh, 13)
+        }
+        86 => {
+            expect(mut c, "Quit All Apps asks first, with Cancel selected", s.menu.open && s.menu.sel == 0u64 && c.dropped == 6u64)
+            update(mut s, .CloseMenu)
+            update(mut s, .SetMode(.Emoji))
             update(mut s, .SetQuery(""))
             s.only = ALL_SYMBOLS.clone()
             rebuild(mut s)
             s.dirty = true
         }
-        83 => {
+        87 => {
             expect(mut c, "the symbols stand alone", s.results.len() > 500u64 && s.results[0].payload == "→")
             save_palette(mut c, s, p, "39-symbols")
             c.failed -= 1u64

@@ -165,6 +165,11 @@ test "copied pictures are pasted, narrowed to, deleted and handed over" {
     s.fill_stamp = 9
     s.fill_from = "é\n7\t"
     assert unpack(mut more, pack(s)) && more.fill_stamp == 9 && more.fill_from == s.fill_from && more.clipboard.len() == 2u64
+    // Restore still works after a rest, also on a display to the left of the main one.
+    s.windows.moved = [Moved { id: 77, before: Frame { x: -300, y: 25, w: 640, h: 400 }, after: Frame { x: 0, y: 25, w: 720, h: 875 } }, Moved { id: 78, before: Frame { w: 5, h: 6 }, after: Frame {} }]
+    assert unpack(mut more, pack(s)) && more.windows.moved == s.windows.moved && more.fill_from == s.fill_from
+    assert unpack(mut more, "5\t0\t0\t\t9\t2\né") && more.windows.moved.len() == 0u64 && !unpack(mut more, "5\t0\t0\t\t9\t2\t1,2,3\né")
+    assert unpack(mut more, pack(s))
     assert !unpack(mut more, "5\t0\t0\t\t9\t3\né") && !unpack(mut more, "5\t0\t0\t\t9\t1\né") && !unpack(mut more, "5\t0\t0\t\t9\t-1\né") && more.clipboard.len() == 2u64
     update(mut s, .OpenFilter)
     update(mut s, .Pick(3u64))

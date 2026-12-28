@@ -37,7 +37,7 @@ proportions. No code, text or assets were copied, and Bloodcast shares no source
 | Snippets | Files, with preview, pasting and placeholders | Partial: no keyword expansion |
 | Quicklinks | `url` lines, with `{query}` and other placeholders | Done |
 | Custom commands | `shell` lines in `commands.tsv`, with arguments, output, confirmation, failures reported | Done |
-| System actions | Ten actions, confirmation where it matters | Done |
+| System actions | 29 actions, confirmation where it matters | Done |
 | System Settings panes | 32 panes | Done |
 | Action menu (Cmd+K) | Glass menu at the row, also on a right click | Done |
 | Liquid Glass | Native panel, controls and menus, over live rows | Done |
@@ -50,6 +50,6 @@ proportions. No code, text or assets were copied, and Bloodcast shares no source
 | File search | By name, through Spotlight | Done |
 | Screenshot search | By day or the text in them | Done |
 | Menu search, Apple Shortcuts, deeplinks | None | Out of scope |
-| Window management, layouts, rooms | None | Out of scope |
+| Window management | 31 commands and a list of open windows. No layouts or rooms | Done |
 | Updates | Tells of a newer version and opens the releases page | Partial: installs nothing |
 | Uninstaller | None | Out of scope |

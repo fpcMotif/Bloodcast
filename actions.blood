@@ -210,6 +210,9 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
         .Reveal(path) => finish(mut s, Native.reveal(path) == 1u64, gone(path)),
         .QuitApp(path) => finish(mut s, Native.quit_app(path) > 0u64, "${head_of(name_of(s, path), 60u64)} is not running any more"),
         .LockScreen => finish(mut s, Native.lock_screen() == 1u64, s.os.pick("macOS did not lock the screen", "The screen did not lock. Your desktop may need a screen locker")),
+        .Arrange(spot) => arrange(mut s, spot),
+        .Raise(id) => finish(mut s, Native.window_raise(id) == 1u64, "That window is not there any more"),
+        .Carry(deed) => carry_out(mut s, deed),
         .Reload => s.need_reload = true,
         .OpenSettings => s.pane.show = true,
     }

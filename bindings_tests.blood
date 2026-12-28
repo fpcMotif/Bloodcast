@@ -12,7 +12,7 @@ priv fn bound() -> State {
     ]
     s.commands = [CommandEntry { name: "Play or Pause", kind: "shell", value: "true" }]
     s.snippets = [SnippetEntry { name: "Address", preview: "1 Loop", body: "1 Loop" }]
-    s.system = builtin_system(.Mac)
+    s.system = builtin_system(.Mac, Desk {})
     s.bindings = [
         Binding { target: DISCORD, alias: "dc" }
         Binding { target: "cmd:Play or Pause", alias: "sp", shortcut: "ctrl+option+p" }

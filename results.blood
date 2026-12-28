@@ -15,6 +15,7 @@ pub enum Kind {
     /// A line that a command printed.
     Printed
     Emoji
+    Window
 }
 
 /// The section of what `settings_panes` lists.
@@ -56,6 +57,11 @@ pub enum Action {
     /// Ask a running app, given by its bundle path, to quit.
     QuitApp(str)
     LockScreen
+    /// Move the window in front.
+    Arrange(Spot)
+    /// Go to an open window, by its number.
+    Raise(u64)
+    Carry(Deed)
     Reload
     OpenSettings
     /// Open a view of the palette.
@@ -245,6 +251,7 @@ priv fn view_named(kind: str) -> Option<Mode> {
         "screenshots" => .Some(.Screenshots)
         "snippets" => .Some(.Snippets)
         "emoji" => .Some(.Emoji)
+        "windows" => .Some(.Windows)
         _ => .None
     }
 }
@@ -253,6 +260,7 @@ priv fn add_builtin(mut out: Vec<ResultItem>, s: State, f: Search) {
     for c in builtin_commands() {
         // What is made would not be found.
         if (c.kind == "new-snippet" && !s.prefs.snippets) || (c.kind == "new-link" && !s.prefs.commands) { continue }
+        if c.kind == "windows" && s.windows.powers & CAN_LIST == 0u64 { continue }
         // Only the views are worth remembering: the rest is housekeeping.
         let view = view_named(c.kind) is .Some(_)
         let key = if view { "view:${c.kind}" } else { "" }
@@ -285,12 +293,34 @@ priv fn add_system(mut out: Vec<ResultItem>, s: State, f: Search) {
     for en in s.system {
         // Never guess at something that ends the session.
         if f.guess && en.confirm { continue }
+        if en.deed is .Some(d) { if !d.is_possible(s.windows.powers) { continue } }
         let key = "sys:${en.name}"
         let .Some(score) = rank(f, fit_score(f, en.name, ""), -30, key) else { continue }
         add(mut out, ResultItem {
             kind: .System, title: en.name.clone(), payload: en.symbol.clone(), confirm: en.confirm
-            action: if en.command == LOCK_COMMAND { .LockScreen } else { .RunShell(Shell { name: en.name.clone(), command: en.command.clone(), users: false }) }
+            action: if en.deed is .Some(d) { .Carry(d) } else if en.command == LOCK_COMMAND { .LockScreen } else { .RunShell(Shell { name: en.name.clone(), command: en.command.clone(), users: false }) }
             score, key, section: "System actions"
+        })
+    }
+    for c in window_commands() {
+        if !c.0.is_possible(s.windows.powers) { continue }
+        let key = "sys:${c.1}"
+        let .Some(score) = rank(f, fit_score(f, c.1, "Window"), -30, key) else { continue }
+        add(mut out, ResultItem { kind: .System, title: c.1.clone(), note: "Window", payload: c.2.clone(), action: .Arrange(c.0), score, key, section: "Windows" })
+    }
+}
+
+/// The open windows, in the order in which they lie on top of each other.
+priv fn add_windows(mut out: Vec<ResultItem>, s: State, f: Search) {
+    if s.windows.powers & MUST_ASK != 0u64 {
+        add(mut out, ResultItem { kind: .Command, title: "Allow Bloodcast to See Windows…", payload: "windows", action: .AllowPaste, section: "Windows" })
+        return
+    }
+    for w in s.windows.open {
+        let .Some(score) = rank(f, fit_score(f, w.title, w.app), 0, "") else { continue }
+        add(mut out, ResultItem {
+            kind: .Window, title: w.title.clone(), note: if w.title == w.app { "" } else { w.app.clone() }, payload: w.path.clone()
+            action: .Raise(w.id), score, section: if f.q.len() > 0u64 { "Results" } else if w.minimized { "Minimized" } else { "Open" }
         })
     }
 }
@@ -465,6 +495,7 @@ pub fn rebuild(mut s: State) {
         }
         .Clipboard => add_clipboard(mut out, s, f),
         .Files | .Screenshots => add_files(mut out, s, f.q),
+        .Windows => add_windows(mut out, s, f),
         .Snippets => {
             add_snippets(mut out, s, f)
             if !empty { for r in mut out { r.section = "Results" } }

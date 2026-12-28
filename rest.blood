@@ -9,7 +9,7 @@ const REST_AFTER_NS: u64 = 60000000000
 /// What the next start needs to go on, as text: a line of facts with what was filled in last after it, then a
 /// line for each copy with the bytes of its two texts after it.
 pub fn pack(s: State) -> str {
-    let out = "${s.clip_stamp}\t${if s.paused { "1" } else { "0" }}\t${s.news.ask_at}\t${s.news.latest}\t${s.fill_stamp}\t${s.fill_from.len()}\n${s.fill_from}"
+    let out = "${s.clip_stamp}\t${if s.paused { "1" } else { "0" }}\t${s.news.ask_at}\t${s.news.latest}\t${s.fill_stamp}\t${s.fill_from.len()}\t${moved_text(s.windows.moved)}\n${s.fill_from}"
     for c in s.clipboard {
         out.push("${c.at}\t${c.stamp}\t${c.from.len()}\t${c.text.len()}\t${c.image.id}\t${c.image.w}\t${c.image.h}\t${c.image.bytes}\t${c.pin}\n")
         out.push(c.from)
@@ -37,14 +37,17 @@ priv fn number(text: str) -> Option<i64> {
 /// Take over what `pack` wrote. Returns false, and changes nothing, when it is damaged.
 pub fn unpack(mut s: State, text: str) -> bool {
     let .Some(head) = cut_line(text, 0u64) else { return false }
-    // With four it comes from a Bloodcast that filled nothing in, and was replaced while it ran.
-    if head.0.len() != 4u64 && head.0.len() != 6u64 { return false }
+    // With four it comes from a Bloodcast that filled nothing in, and with six from one that moved no windows. Either was
+    // replaced while it ran.
+    if head.0.len() != 4u64 && head.0.len() != 6u64 && head.0.len() != 7u64 { return false }
+    let moved: Vec<Moved> = []
+    if head.0.len() == 7u64 && !read_moved(head.0[6], mut moved) { return false }
     let .Some(stamp) = number(head.0[0]) else { return false }
     let .Some(ask_at) = number(head.0[2]) else { return false }
     let at = head.1
     let fill_stamp: i64 = 0
     let fill_from = ""
-    if head.0.len() == 6u64 {
+    if head.0.len() > 4u64 {
         let .Some(filled) = number(head.0[4]) else { return false }
         let .Some(size) = number(head.0[5]) else { return false }
         if size < 0 || size > (text.len() - at).to_i64() || !text.is_char_boundary(at + size.to_u64()) { return false }
@@ -79,6 +82,7 @@ pub fn unpack(mut s: State, text: str) -> bool {
     s.clip_stamp = stamp
     s.fill_stamp = fill_stamp
     s.fill_from = fill_from
+    s.windows.moved = move moved
     s.paused = head.0[1] == "1"
     s.news.ask_at = ask_at
     s.news.latest = head.0[3].clone()
@@ -117,6 +121,27 @@ fn watch_key(id: u32, text: str) needs { Native } {
     let _ = Native.watch_key(id.to_u64(), hotkey_code(text, hk).to_u64(), mods)
 }
 
+/// Carry out the shortcut with this number when that takes no window of ours, and say whether it did.
+fn act_resting(mut s: State, pressed: u32) -> bool needs { Native } {
+    let id = HOTKEY_ID
+    for b in s.bindings {
+        if b.shortcut.len() == 0u64 { continue }
+        id += 1u32
+        if id != pressed { continue }
+        let .Some(item) = find_target(s, b.target) else { return false }
+        if item.confirm || !(item.action is .Arrange(_) | .Carry(_)) { return false }
+        s.front_app = front_app(true)
+        if item.action is .Arrange(spot) { arrange(mut s, spot) }
+        if item.action is .Carry(deed) { carry_out(mut s, deed) }
+        s.want_hide = false
+        if s.status_bad { Native.tell(s.status) }
+        s.status = ""
+        s.status_bad = false
+        return true
+    }
+    false
+}
+
 /// Watch the clipboard, the shortcuts and the menu bar icon without a window, until one is needed. Returns
 /// the number of the shortcut that ended the rest, or 0. `apply_hotkeys` gives them the same numbers.
 fn rest(mut s: State) -> u32 needs { ui.WindowHost, Native, std.sys.Clock } {
@@ -131,11 +156,16 @@ fn rest(mut s: State) -> u32 needs { ui.WindowHost, Native, std.sys.Clock } {
     let pressed: u32 = 0
     let asked = false
     let expired_at = wall_seconds()
+    let acted_at: i64 = 0
     loop {
         Native.turn()
         pressed = Native.pressed_key().to_u32()
         if Native.reopened() == 1u64 { s.summon = true }
         poll_menus(mut s)
+        if pressed != 0u32 && act_resting(mut s, pressed) {
+            pressed = 0
+            acted_at = wall_seconds()
+        }
         if pressed != 0u32 || called(s) { break }
         let soon = poll_clipboard(mut s)
         poll_news(mut s, wall_seconds())
@@ -145,6 +175,8 @@ fn rest(mut s: State) -> u32 needs { ui.WindowHost, Native, std.sys.Clock } {
             // Going online took memory that only a new start gives back.
             if s.news.failed { asked = false } else { renew(s) }
         }
+        // So does what moved windows or changed the sound, but more of that may follow.
+        if acted_at > 0 && wall_seconds() - acted_at >= 60 { renew(s) }
         if s.prefs.clip_hours > 0 && wall_seconds() - expired_at >= 60 {
             expired_at = wall_seconds()
             s.now = expired_at

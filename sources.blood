@@ -37,10 +37,12 @@ pub struct SnippetEntry {
 
 pub struct SystemEntry {
     pub name: str
-    pub command: str
+    pub command: str = ""
     pub symbol: str
     /// Whether to ask before running it.
     pub confirm: bool = false
+    /// What Bloodcast does itself, instead of a command.
+    pub deed: Option<Deed> = Option.None
 }
 
 /// Stands for the native screen lock, which needs no shell command.
@@ -168,7 +170,11 @@ pub fn scan_apps(os: Os) -> Vec<AppEntry> needs { std.sys.Fs, std.sys.Env } { if
 
 /// Built-in system actions. Each runs only when the user activates it; the ones that end a session
 /// or destroy something ask first.
-pub fn builtin_system(os: Os) -> Vec<SystemEntry> { if os is .Linux { linux_system() } else { mac_system() } }
+pub fn builtin_system(os: Os, desk: Desk) -> Vec<SystemEntry> {
+    let out = deed_entries()
+    for e in if os is .Linux { linux_system(desk) } else { mac_system() } { out.push(e.clone()) }
+    out
+}
 
 /// The panes of the system's own settings.
 pub fn settings_panes(os: Os) -> Vec<SystemEntry> { if os is .Linux { linux_panes() } else { mac_panes() } }
@@ -318,6 +324,7 @@ pub fn builtin_commands() -> Vec<CommandEntry> {
         CommandEntry { name: "Screenshots", kind: "screenshots", value: "image" }
         CommandEntry { name: "Snippets", kind: "snippets", value: "file-text" }
         CommandEntry { name: "Emoji & Symbols", kind: "emoji", value: "smile" }
+        CommandEntry { name: "Open Windows", kind: "windows", value: "windows" }
         CommandEntry { name: "New Snippet", kind: "new-snippet", value: "file-text" }
         CommandEntry { name: "New Link", kind: "new-link", value: "link" }
         CommandEntry { name: "Bloodcast Settings", kind: "settings", value: "sliders" }

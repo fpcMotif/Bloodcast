@@ -1,0 +1,113 @@
+/// System actions on Linux. What carries them out depends on the desktop and on what is installed, and an action that
+/// nothing here can do is left out.
+namespace bloodcast
+
+pub struct Desk {
+    /// As in `$XDG_CURRENT_DESKTOP`, in small letters.
+    pub names: str = ""
+    pub wayland: bool = false
+    /// Those of the tools below that are installed.
+    pub tools: Vec<str> = []
+}
+
+/// Every tool that a command below starts with.
+pub const TOOLS: Vec<str> = [
+    "cinnamon-session-quit", "dbus-send", "gio", "gnome-session-quit", "gsettings", "gtklock", "hyprctl", "hyprlock", "i3-msg", "i3lock", "kscreen-doctor", "ktrash5", "ktrash6", "labwc"
+    "loginctl", "lxqt-leave", "mate-session-save", "niri", "nmcli", "plasma-apply-colorscheme", "slock", "swaylock", "swaymsg", "systemctl", "udisksctl", "waylock", "xdg-open", "xfce4-session-logout"
+    "xflock4", "xsecurelock", "xset"
+]
+
+pub fn Desk.is(d: Desk, name: str) -> bool { d.names.split(":").contains(name) }
+
+/// GNOME and those that are made from its parts.
+priv fn Desk.is_gnome(d: Desk) -> bool { d.is("gnome") || d.is("unity") || d.is("budgie") || d.is("pantheon") }
+
+/// What there is of one action: the tools that can do it, best first, each with its command.
+priv fn offer(mut out: Vec<SystemEntry>, d: Desk, entry: SystemEntry, ways: Vec<(str, str)>) {
+    let .Some(i) = ways.find_index(|w| d.tools.contains(w.0)) else { return }
+    out.push(SystemEntry { command: ways[i].1.clone(), ..entry.clone() })
+}
+
+/// `setsid` lets a locker go on by itself, since it stays until the screen is open again.
+priv fn lock_ways(d: Desk) -> Vec<(str, str)> {
+    let asked = ("loginctl", "loginctl lock-session")
+    if d.is("xfce") { return [("xflock4", "xflock4"), asked] }
+    if d.is("lxqt") { return [("lxqt-leave", "lxqt-leave --lockscreen")] }
+    // These listen to the session manager. Elsewhere that does nothing unless the user has set it up.
+    if d.is_gnome() || d.is("kde") || d.is("x-cinnamon") || d.is("mate") || d.is("cosmic") || d.is("deepin") { return [asked] }
+    if d.wayland { return [("hyprlock", "setsid -f hyprlock"), ("swaylock", "swaylock -f"), ("gtklock", "gtklock -d"), ("waylock", "setsid -f waylock"), asked] }
+    [("i3lock", "i3lock"), ("xsecurelock", "setsid -f xsecurelock"), ("slock", "setsid -f slock"), asked]
+}
+
+/// How a session ends: by `$verb`, one of `logout`, `reboot` and `poweroff`.
+priv fn leave_ways(d: Desk, verb: str) -> Vec<(str, str)> {
+    let logout = verb == "logout"
+    let off = verb == "poweroff"
+    let ways: Vec<(str, str)> = []
+    if d.is_gnome() { ways.push(("gnome-session-quit", "gnome-session-quit --${if off { "power-off" } else { verb.clone() }}")) }
+    if d.is("x-cinnamon") { ways.push(("cinnamon-session-quit", "cinnamon-session-quit --${if off { "power-off" } else { verb.clone() }}")) }
+    if d.is("mate") { ways.push(("mate-session-save", "mate-session-save --${if logout { "logout" } else { "shutdown" }}-dialog")) }
+    if d.is("kde") { ways.push(("dbus-send", "dbus-send --session --print-reply --dest=org.kde.Shutdown /Shutdown org.kde.Shutdown.${if logout { "logout" } else if off { "logoutAndShutdown" } else { "logoutAndReboot" }}")) }
+    if d.is("xfce") { ways.push(("xfce4-session-logout", "xfce4-session-logout --${if off { "halt" } else { verb.clone() }}")) }
+    if d.is("lxqt") { ways.push(("lxqt-leave", "lxqt-leave --${if off { "shutdown" } else { verb.clone() }}")) }
+    if !logout {
+        ways.push(("systemctl", "systemctl $verb"))
+        ways.push(("loginctl", "loginctl $verb"))
+        return ways
+    }
+    if d.is("sway") { ways.push(("swaymsg", "swaymsg exit")) }
+    if d.is("i3") { ways.push(("i3-msg", "i3-msg exit")) }
+    // It wants another word where its settings are written in Lua.
+    if d.is("hyprland") { ways.push(("hyprctl", "[ \"$$(hyprctl dispatch exit)\" = ok ] || hyprctl dispatch 'hl.dsp.exit()'")) }
+    if d.is("niri") { ways.push(("niri", "niri msg action quit --skip-confirmation")) }
+    if d.is("labwc") { ways.push(("labwc", "labwc --exit")) }
+    ways.push(("loginctl", "loginctl terminate-session \"$$XDG_SESSION_ID\""))
+    ways
+}
+
+/// Turns dark mode on or off. Ubuntu's own look has a name for each.
+priv const DARK_GNOME: str = "g='org.gnome.desktop.interface'; t=$$(gsettings get $$g gtk-theme | tr -d \"'\"); t=$${t%-dark}; case $$(gsettings get $$g color-scheme) in *dark*) s=default;; *) s=prefer-dark; t=$$t-dark;; esac; case $$t in Yaru*) gsettings set $$g gtk-theme \"$$t\";; esac; gsettings set $$g color-scheme $$s"
+priv const DARK_KDE: str = "case $$(plasma-apply-colorscheme --list-schemes | grep '(') in *[Dd]ark*) s=BreezeLight;; *) s=BreezeDark;; esac; plasma-apply-colorscheme $$s"
+priv const WIFI: str = "if [ \"$$(LC_ALL=C nmcli radio wifi)\" = enabled ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"
+/// Only disks that can be pulled out and that the user opened in a file manager. One that has anything mounted elsewhere
+/// is a part of the system.
+priv const EJECT: str = "bad=0; for d in $$(lsblk -dnpP -o NAME,TRAN,RM | grep -E 'TRAN=\"usb\"|RM=\"1\"|NAME=\"/dev/mmcblk' | cut -d'\"' -f2); do at=$$(lsblk -nro MOUNTPOINT \"$$d\" | grep .) || continue; echo \"$$at\" | grep -qvE '^(/run)?/media/' && continue; ok=1; for p in $$(lsblk -nrpo NAME,MOUNTPOINT \"$$d\" | awk '$$2 { print $$1 }'); do udisksctl unmount --no-user-interaction -b \"$$p\" || ok=0; done; if [ $$ok = 0 ]; then bad=1; elif lsblk -dnro TRAN \"$$d\" | grep -q usb; then udisksctl power-off --no-user-interaction -b \"$$d\"; fi; done; exit $$bad"
+
+pub fn linux_system(d: Desk) -> Vec<SystemEntry> {
+    let out: Vec<SystemEntry> = []
+    // These desktops show a question of their own, which also names the apps that hold on to unsaved work.
+    let asks = d.is_gnome() || d.is("x-cinnamon") || d.is("mate")
+    let dark: Vec<(str, str)> = if d.is("kde") { [("plasma-apply-colorscheme", DARK_KDE.clone())] } else if d.is("xfce") || d.is("mate") || d.is("x-cinnamon") || d.is("lxqt") { [] } else { [("gsettings", DARK_GNOME.clone())] }
+    // On other Wayland desktops nothing would wake them again.
+    let dim: Vec<(str, str)> = if !d.wayland { [("xset", "sleep 1; xset dpms force off")] } else if d.is("kde") { [("kscreen-doctor", "sleep 1; kscreen-doctor --dpms off")] } else { [] }
+    let trash: Vec<(str, str)> = if d.is("kde") { [("xdg-open", "xdg-open trash:/")] } else { [("gio", "gio open trash:///")] }
+    let empty: Vec<(str, str)> = if d.is("kde") { [("ktrash6", "ktrash6 --empty"), ("ktrash5", "ktrash5 --empty"), ("gio", "gio trash --empty")] } else { [("gio", "gio trash --empty")] }
+    offer(mut out, d, SystemEntry { name: "Lock Screen", symbol: "lock" }, lock_ways(d))
+    offer(mut out, d, SystemEntry { name: "Sleep", symbol: "moon" }, [("systemctl", "systemctl suspend"), ("loginctl", "loginctl suspend")])
+    offer(mut out, d, SystemEntry { name: "Sleep Displays", symbol: "monitor" }, dim)
+    offer(mut out, d, SystemEntry { name: "Toggle Dark Mode", symbol: "contrast" }, dark)
+    offer(mut out, d, SystemEntry { name: "Toggle Wi-Fi", symbol: "wifi" }, [("nmcli", WIFI.clone())])
+    out.push(SystemEntry { name: "Show Desktop", deed: .Some(.ShowDesktop), symbol: "monitor" })
+    offer(mut out, d, SystemEntry { name: "Eject All Disks", symbol: "eject" }, [("udisksctl", EJECT.clone())])
+    offer(mut out, d, SystemEntry { name: "Open Trash", symbol: "trash" }, trash)
+    offer(mut out, d, SystemEntry { name: "Empty Trash", symbol: "trash", confirm: true }, empty)
+    offer(mut out, d, SystemEntry { name: "Log Out", symbol: "log-out", confirm: !asks }, leave_ways(d, "logout"))
+    offer(mut out, d, SystemEntry { name: "Restart", symbol: "refresh", confirm: !asks }, leave_ways(d, "reboot"))
+    offer(mut out, d, SystemEntry { name: "Shut Down", symbol: "power", confirm: !asks }, leave_ways(d, "poweroff"))
+    out
+}
+
+/// The desktop that Bloodcast runs on.
+pub fn this_desk() -> Desk needs { std.sys.Fs, std.sys.Env } {
+    let names = std.text.ascii_lower_str(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
+    // Those that people start from a console leave it out.
+    if names.len() == 0u64 {
+        for n in [("SWAYSOCK", "sway"), ("HYPRLAND_INSTANCE_SIGNATURE", "hyprland"), ("NIRI_SOCKET", "niri"), ("LABWC_PID", "labwc"), ("I3SOCK", "i3")] {
+            if (std.sys.Env.var(n.0) ?? "").len() > 0u64 { names = n.1.clone(); break }
+        }
+    }
+    let folders = (std.sys.Env.var("PATH") ?? "").split(":")
+    let tools: Vec<str> = []
+    for t in TOOLS { for f in folders { if f.starts_with("/") && (std.sys.Fs.exists(std.path.join(f, t)) ?? false) { tools.push(t.clone()); break } } }
+    Desk { names, wayland: (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").len() > 0u64, tools }
+}

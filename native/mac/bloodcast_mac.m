@@ -850,6 +850,7 @@ static const struct { const char *name, *svg; } k_icons[] = {
     {"more", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"#000\"><circle cx=\"3\" cy=\"8\" r=\"1.4\"/><circle cx=\"8\" cy=\"8\" r=\"1.4\"/><circle cx=\"13\" cy=\"8\" r=\"1.4\"/></svg>"},
     {"command", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 6 V4.25 A1.75 1.75 0 1 0 4.25 6 H11.75 A1.75 1.75 0 1 0 10 4.25 V11.75 A1.75 1.75 0 1 0 11.75 10 H4.25 A1.75 1.75 0 1 0 6 11.75 Z\"/></svg>"},
     {"info", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 7.6 V11 M8 5.1 V5.11\"/></svg>"},
+#include "../drawn.inc"
 #include "../icons.inc"
 };
 

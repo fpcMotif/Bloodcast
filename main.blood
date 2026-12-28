@@ -143,6 +143,7 @@ fn PaletteWindow.show(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
     s.now = wall_seconds()
     if !s.headless && front_app(false).len() > 0u64 { p.be_regular(false) }
     if !s.sandbox {
+        s.windows.powers = Native.window_powers()
         s.utc_offset = Native.utc_offset()
         s.running = running_apps()
         s.front_app = front_app(true)
@@ -349,6 +350,11 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         state.notice = ""
     }
     Native.start()
+    // On Linux it is up to the desktop which window commands there are.
+    if state.os is .Linux && !state.sandbox {
+        state.windows.powers = Native.window_powers()
+        rebuild(mut state)
+    }
     // Nobody asked to see it when macOS starts it at login.
     let quiet = !headless && (renewed || Native.opened_at_login() == 1u64)
     let pressed = if quiet { rest(mut state) } else { 0u32 }
@@ -505,6 +511,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         }
         if state.want_quit { break }
         poll_files(mut state, p.visible)
+        poll_windows(mut state, p.visible)
         if p.visible { follow_file(mut state) }
         if !state.sandbox && !styled && state.results.any(|r| r.kind is .Calculator) {
             // Not at the start, because opening would wait for it.

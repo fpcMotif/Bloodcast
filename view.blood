@@ -40,6 +40,7 @@ fn empty_title(s: State) -> str {
         .Screenshots => "No screenshots yet"
         .Snippets => "No snippets yet"
         .Emoji => "No font for emoji"
+        .Windows => "No open windows"
         .All => if is_asking(s) { s.asking.what.name.clone() } else if is_showing(s) { s.showing.shell.name.clone() } else { "Nothing to show" }
     }
 }
@@ -58,6 +59,7 @@ pub fn empty_subtitle(s: State) -> str {
         .Screenshots => s.os.pick("Press ⇧⌘4 to take one", "Take one with Print Screen")
         .Emoji => "Install one, such as Noto Color Emoji"
         .Snippets => "Make one with New Snippet, or add .md or .txt files to ${own_folder(s)}/snippets"
+        .Windows => "Windows of other apps on this desktop appear here"
         .All => if is_asking(s) { asking_help(s) } else if is_showing(s) { printed_help(s) } else { "Try an app name, 20% of 150, or 500 km to mi" }
     }
 }
@@ -249,7 +251,7 @@ pub fn row_note(item: ResultItem) -> str {
 
 /// Whether a row needs its note: a section named after it says the same.
 priv fn shows_note(item: ResultItem) -> bool {
-    item.note.len() > 0u64 && !(item.kind is .Calculator) && !(item.kind is .Snippet && item.section == "Snippets") && !(item.kind is .Setting && item.section == PANES)
+    item.note.len() > 0u64 && !(item.kind is .Calculator) && !(item.kind is .Snippet && item.section == "Snippets") && !(item.kind is .Setting && item.section == PANES) && item.section != "Windows"
 }
 
 /// The ground under controls, which swallows the clicks that miss them. For VoiceOver it is no button.
@@ -460,7 +462,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     }
                 }
             }
-            if s.results.len() == 0u64 && s.look.waiting {
+            if s.results.len() == 0u64 && (s.look.waiting || s.windows.waiting) {
                 // Spotlight answers in a moment. Words that flash by would only be in the way.
                 v.spacer("wait", .Fill, .Fill)
             } else if s.results.len() == 0u64 {

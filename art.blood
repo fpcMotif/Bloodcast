@@ -79,7 +79,7 @@ pub fn glyph(name: str, pt: f32, ink: u32) -> ArtSpec {
 /// The icon at the start of a result's row: the real one of an app or a System Settings pane, and a plain
 /// symbol for everything else.
 pub fn row_art(item: ResultItem) -> ArtSpec {
-    if item.kind is .App | .Setting | .File { return ArtSpec { kind: .File, name: item.payload.clone(), size: ROW_ICON } }
+    if item.kind is .App | .Setting | .File | .Window { return ArtSpec { kind: .File, name: item.payload.clone(), size: ROW_ICON } }
     ArtSpec { size: ROW_ICON, ..glyph(item.payload, ROW_GLYPH, INK_GLYPH) }
 }
 

@@ -127,7 +127,7 @@ priv fn top_of(names: [str], used: [(str, u64)], q: str) -> Vec<str> {
     let s = State {}
     for n in names { s.apps.push(AppEntry { name: n.clone(), path: n.clone() }) }
     s.settings = settings_panes(.Mac)
-    s.system = builtin_system(.Mac)
+    s.system = builtin_system(.Mac, Desk {})
     for u in used { for _ in 0..u.1 { note_use(mut s.habits, "app:${u.0}", 0) } }
     update(mut s, .SetQuery(q.clone()))
     [r.title.clone() for r in s.results]

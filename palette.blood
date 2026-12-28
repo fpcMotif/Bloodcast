@@ -71,9 +71,10 @@ pub enum Mode {
     Screenshots
     Snippets
     Emoji
+    Windows
 }
 
-/// The views in the order of Tab.
+/// The views in the order of Tab. The others are found by name.
 pub const MODES: [Mode; 6] = [Mode.All, Mode.Clipboard, Mode.Files, Mode.Screenshots, Mode.Snippets, Mode.Emoji]
 
 /// Whether the mode shows the selected item beside the list.
@@ -90,6 +91,7 @@ pub fn Mode.title(m: Mode) -> str {
         .Screenshots => "Screenshots"
         .Snippets => "Snippets"
         .Emoji => "Emoji & Symbols"
+        .Windows => "Open Windows"
     }
 }
 
@@ -101,6 +103,7 @@ pub fn Mode.symbol(m: Mode) -> str {
         .Screenshots => "image"
         .Snippets => "file-text"
         .Emoji => "smile"
+        .Windows => "windows"
     }
 }
 
@@ -113,6 +116,7 @@ pub fn Mode.hint(m: Mode) -> str {
         .Screenshots => "Find screenshots by their text or day…"
         .Snippets => "Filter snippets…"
         .Emoji => "Find an emoji or symbol…"
+        .Windows => "Go to a window…"
     }
 }
 
@@ -123,14 +127,14 @@ pub fn Mode.next(m: Mode) -> Mode {
         .Files => .Screenshots
         .Screenshots => .Snippets
         .Snippets => .Emoji
-        .Emoji => .All
+        .Emoji | .Windows => .All
     }
 }
 
 pub fn Mode.prev(m: Mode) -> Mode {
     match m {
         .All => .Emoji
-        .Clipboard => .All
+        .Clipboard | .Windows => .All
         .Files => .Clipboard
         .Screenshots => .Files
         .Snippets => .Screenshots
@@ -243,6 +247,7 @@ pub struct State {
     /// Files that could not be read, and lines in them that make no sense.
     pub problems: Vec<str> = []
     pub settings: Vec<SystemEntry> = []
+    pub windows: Windows = Windows {}
     pub habits: Vec<Habit> = []
     pub favorites: Vec<str> = []
     pub habits_dirty: bool = false
@@ -393,7 +398,7 @@ pub fn load_all(mut s: State) needs { std.sys.Fs, std.sys.Env } {
     s.home = home_dir()
     s.own_dir = config_dir()
     s.apps = scan_apps(s.os)
-    s.system = builtin_system(s.os)
+    s.system = builtin_system(s.os, if s.os is .Linux { this_desk() } else { Desk {} })
     s.settings = settings_panes(s.os)
     reload_files(mut s)
     let unread: Vec<str> = []
@@ -862,9 +867,11 @@ pub fn primary_label(s: State, item: ResultItem) -> str {
         .Clipboard | .Emoji => paste_label(s)
         .Snippet => if s.snippets.get_view(item.source) is .Some(n) { if n.asks { "Fill In…" } else { paste_label(s) } } else { "" }
         .System => "Run"
+        .Window => "Go to Window"
         .Fallback => "Search"
         .Command => match item.action {
             .Ask(a) => if a.what.then is .Run { "Run…" } else if a.what.then is .Save | .SaveLink { "Create…" } else if a.questions.len() == 1u64 && a.questions[0u64].name.len() == 0u64 || a.questions[0u64].name == "query" { "Search…" } else { "Open…" }
+            .AllowPaste => "Allow"
             .Open(_) | .Go(_) | .OpenSettings => "Open"
             .Fill(t) => if t.then is .Open { "Open" } else { "Run" }
             _ => "Run"

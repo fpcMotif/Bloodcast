@@ -23,7 +23,7 @@ jobs:
       - name: Get Blood
         run: ./scripts/get-blood.sh "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - run: |
-          TURNS=2 PLAN="before::warm:8 new::warm:8 new:u:warm:8 new:d:warm:8 new:ud:warm:8 before::rest:4 new::rest:4 new:d:rest:4 before:m:warm-film:5 new:m:warm-film:5 new:mu:warm-film:5 before:m:rest-film:2 new:m:rest-film:2" STRIPS="new" STACKS="new:warm:u new:rest: before:warm: before:rest:" bash .github/speed/measure.sh
+          TURNS=2 PLAN="before::warm:10 new::warm:10 new:u:warm:10 before::rest:4 new::rest:4 before:m:warm-film:6 new:m:warm-film:6 new:mu:warm-film:6 before:m:rest-film:3 new:m:rest-film:3" WINDOWS="before new before new" STRIPS="before new" STACKS="new:rest: before:rest: new:warm:" bash .github/speed/measure.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

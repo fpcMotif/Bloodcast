@@ -456,7 +456,7 @@ index 7692219..f9c12bc 100644
      if problem.len() > 0u64 {
          pane_note(mut s, problem, true)
 diff --git a/art.blood b/art.blood
-index cb63fc5..57a525a 100644
+index cb63fc5..8d2225c 100644
 --- a/art.blood
 +++ b/art.blood
 @@ -10,6 +10,8 @@ const MAX_ART: u64 = 200
@@ -513,10 +513,13 @@ index cb63fc5..57a525a 100644
          let art = if s.mode.is_grid() { tile_art(s.results[i]) } else { row_art(s.results[i]) }
          if s.mode.is_grid() && s.art.lacks(art) { out.push(large_art(s.results[i])) }
          out.push(art)
-@@ -154,9 +166,26 @@ fn Shelf.drop_thumbs_but(mut h: Shelf, mut sh: ui.Window, keep: Vec<ArtSpec>) ne
+@@ -154,9 +166,27 @@ fn Shelf.drop_thumbs_but(mut h: Shelf, mut sh: ui.Window, keep: Vec<ArtSpec>) ne
      h.art.retain(|a| !(a.spec.kind is .Thumb) || keep.contains(a.spec))
  }
  
+-/// Draw and upload the icons in `wanted` that are missing, at most `limit`. Returns whether there are
+-/// new ones to show; the rest follow on the next turn.
+-fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f32, limit: u64) -> bool needs { ui.WindowHost, Native } {
 +/// What `Native.draw_icon` calls it: the icon of a file, one of `native/icons.inc`, or an emoji.
 +priv fn ArtSpec.native_kind(a: ArtSpec) -> u64 { if a.kind is .File { 0u64 } else if a.kind is .Emoji { 2u64 } else { 1u64 } }
 +
@@ -534,23 +537,27 @@ index cb63fc5..57a525a 100644
 +    h.art.retain(|a| !(a.spec.kind is .File))
 +}
 +
- /// Draw and upload the icons in `wanted` that are missing, at most `limit`. Returns whether there are
--/// new ones to show; the rest follow on the next turn.
--fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f32, limit: u64) -> bool needs { ui.WindowHost, Native } {
-+/// new ones to show; the rest follow on the next turn. It only waits for macOS when an icon is in `seen`.
++/// Draw and upload the icons in `wanted` that are missing, at most `limit`; the rest follow on the next turn.
++/// Returns whether one of the new ones is in `seen`, so that the palette has to be drawn again. Only for those it waits
++/// for macOS.
 +fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, seen: Vec<ArtSpec>, scale: f32, limit: u64) -> bool needs { ui.WindowHost, Native } {
      if scale != h.scale {
          h.drop_all_but(mut sh, [])
          h.scale = scale
-@@ -167,6 +196,7 @@ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f
+@@ -167,6 +197,8 @@ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f
      if thumbs > MAX_THUMBS { h.drop_thumbs_but(mut sh, wanted) }
      h.more = false
      let made: u64 = 0
 +    let emoji: u64 = 0
++    let shows = false
      let bytes: Vec<u8> = []
      for spec in wanted {
          if h.has(spec) { continue }
-@@ -182,19 +212,19 @@ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f
+@@ -179,22 +211,25 @@ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, scale: f
+             // It is being made, and wakes the loop when it is there.
+             if state == 0u64 { continue }
+             made += 1u64
++            shows = shows || seen.contains(spec)
              h.art.push(Art { spec: spec.clone(), image: if state == 1u64 { sh.upload_image(bytes.view_of()[0u64..need], w, tall) } else { ui.ImageId.none() } })
              continue
          }
@@ -564,17 +571,19 @@ index cb63fc5..57a525a 100644
 -        let kind = if spec.kind is .File { 0u64 } else { 1u64 }
 -        let side = Native.draw_icon(kind, spec.size, spec.pt, scale, spec.ink, spec.name, mut bytes)
 -        // macOS is slow with this one, which wakes the loop when it is there.
-+        let side = Native.draw_icon(spec.native_kind(), if seen.contains(spec) { 1u64 } else { 0u64 }, spec.size, spec.pt, scale, spec.ink, spec.name, mut bytes)
++        let in_view = seen.contains(spec)
++        let side = Native.draw_icon(spec.native_kind(), if in_view { 1u64 } else { 0u64 }, spec.size, spec.pt, scale, spec.ink, spec.name, mut bytes)
 +        // It is being made, and wakes the loop when it is there.
          if side == ICON_LATER { continue }
 -        made += 1u64
 +        if !(spec.kind is .Emoji) { made += 1u64 }
++        shows = shows || in_view
          // A name without an icon is remembered too, or every turn would try it again.
          let image = if side == 0u64 { ui.ImageId.none() } else { sh.upload_image(bytes.view_of()[0u64..side * side * 4u64], side, side) }
          h.art.push(Art { spec: spec.clone(), image })
      }
 -    made > 0u64
-+    made + emoji > 0u64
++    shows
  }
 diff --git a/art_tests.blood b/art_tests.blood
 index 7ff9b89..46415d5 100644
@@ -10773,7 +10782,7 @@ diff --git a/native/bloodcast_mac.m b/native/mac/bloodcast_mac.m
 similarity index 71%
 rename from native/bloodcast_mac.m
 rename to native/mac/bloodcast_mac.m
-index fdedd9d..f0534f7 100644
+index fdedd9d..dd9b3e6 100644
 --- a/native/bloodcast_mac.m
 +++ b/native/mac/bloodcast_mac.m
 @@ -6,14 +6,17 @@
@@ -10794,13 +10803,15 @@ index fdedd9d..f0534f7 100644
  #include <signal.h>
  #include <spawn.h>
  #include <stdatomic.h>
-@@ -37,6 +40,128 @@ API_AVAILABLE(macos(26.0))
+@@ -37,6 +40,130 @@ API_AVAILABLE(macos(26.0))
  @end
  #endif
  
 +// Measuring only.
 +// Reads which experiments are on.
++bool bloodcast_flag(char c);
 +static bool flag(char c) { char b[32] = {0}; int fd = open("/tmp/bloodcast-flags", O_RDONLY); if (fd >= 0) { (void)!read(fd, b, 31); close(fd); } return strchr(b, c) != NULL; }
++bool bloodcast_flag(char c) { return flag(c); }
 +#include <objc/runtime.h>
 +#include <time.h>
 +static struct { uint64_t at; char name[28]; } g_marks[4096];
@@ -10923,7 +10934,7 @@ index fdedd9d..f0534f7 100644
  static __weak NSView *g_root;
  static NSView *g_scrim;
  static CAGradientLayer *g_fade;
-@@ -115,7 +240,7 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
+@@ -115,7 +242,7 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
      }
  }
  
@@ -10932,7 +10943,7 @@ index fdedd9d..f0534f7 100644
  uint64_t bloodcast_more_contrast(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast; }
  
  // Fades in the menu on a palette that was there already. Its words fade with it, in `draw`. The words of the
-@@ -131,20 +256,31 @@ static void appear(NSView *control) {
+@@ -131,20 +258,31 @@ static void appear(NSView *control) {
      [control.layer addAnimation:fade forKey:@"appear"];
  }
  
@@ -10976,7 +10987,7 @@ index fdedd9d..f0534f7 100644
  }
  
  // Lays the scrim (black at `scrim_alpha`), the bottom fade, and one glass control for each
-@@ -235,21 +371,38 @@ void bloodcast_rest(uint64_t rest) {
+@@ -235,21 +373,38 @@ void bloodcast_rest(uint64_t rest) {
          [CATransaction commit];
      }
      if (rest) malloc_zone_pressure_relief(NULL, 0);
@@ -11025,7 +11036,7 @@ index fdedd9d..f0534f7 100644
  // Asks the running app at `path` to quit; it can still show its save sheet. macOS may report another
  // path for an app than the one it was found under, so its identifier counts too, but never its name
  // alone: another app can share that. Returns how many instances were asked.
-@@ -324,13 +477,58 @@ uint64_t bloodcast_open(uint64_t as_text, const uint8_t *what, size_t len) {
+@@ -324,13 +479,58 @@ uint64_t bloodcast_open(uint64_t as_text, const uint8_t *what, size_t len) {
      return run;
  }
  
@@ -11087,7 +11098,7 @@ index fdedd9d..f0534f7 100644
      NSString *text = bloodcast_text_of(command, len);
      if (!text.length || memchr(command, 0, len)) return 0;
      int (*disclaim)(posix_spawnattr_t *, int) = NULL;
-@@ -342,6 +540,7 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -342,6 +542,7 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      posix_spawn_file_actions_t files;
      if (posix_spawnattr_init(&attr) != 0) return 0;
      if (posix_spawn_file_actions_init(&files) != 0) { posix_spawnattr_destroy(&attr); return 0; }
@@ -11095,7 +11106,7 @@ index fdedd9d..f0534f7 100644
      sigset_t none, usual;
      sigemptyset(&none);
      sigfillset(&usual);
-@@ -350,13 +549,15 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -350,13 +551,15 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      short flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
      char *argv[] = {"zsh", "-lc", (char *)text.UTF8String, NULL};
      pid_t pid = 0;
@@ -11114,7 +11125,7 @@ index fdedd9d..f0534f7 100644
      // Start in the home folder, as a terminal does: the app itself runs in "/". The newer name of this
      // call needs macOS 26.
  #pragma clang diagnostic push
-@@ -366,7 +567,10 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -366,7 +569,10 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      if (!bad) bad = posix_spawn(&pid, "/bin/zsh", &files, &attr, argv, *_NSGetEnviron());
      posix_spawn_file_actions_destroy(&files);
      posix_spawnattr_destroy(&attr);
@@ -11126,7 +11137,7 @@ index fdedd9d..f0534f7 100644
      uint64_t run = ++g_runs;
      // Collect it when it ends: that prevents zombies and tells whether it worked.
      dispatch_source_t ended = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
-@@ -376,7 +580,8 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -376,7 +582,8 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
          dispatch_source_cancel(ended);
          g_under_way--;
          int code = WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
@@ -11136,7 +11147,7 @@ index fdedd9d..f0534f7 100644
      });
      dispatch_resume(ended);
      g_under_way++;
-@@ -520,13 +725,85 @@ uint64_t bloodcast_paste_rights(void) {
+@@ -520,13 +727,85 @@ uint64_t bloodcast_paste_rights(void) {
      return trusted(nil, false) ? 2 : AXIsProcessTrusted() ? 1 : 0;
  }
  
@@ -11227,7 +11238,7 @@ index fdedd9d..f0534f7 100644
  }
  
  // Whether our settings window still has to make room for System Settings.
-@@ -638,32 +915,60 @@ static void press_cmd_v(void) {
+@@ -638,32 +917,60 @@ static void press_cmd_v(void) {
      if (source) CFRelease(source);
  }
  
@@ -11294,7 +11305,7 @@ index fdedd9d..f0534f7 100644
      return 1;
  }
  
-@@ -738,12 +1043,14 @@ static const struct { const char *name, *svg; } k_icons[] = {
+@@ -738,12 +1045,14 @@ static const struct { const char *name, *svg; } k_icons[] = {
      {"folder", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.25 11.25 V4.75 a1.5 1.5 0 0 1 1.5 -1.5 H6.1 L7.75 5.25 H12.25 a1.5 1.5 0 0 1 1.5 1.5 V11.25 a1.5 1.5 0 0 1 -1.5 1.5 H3.75 a1.5 1.5 0 0 1 -1.5 -1.5 Z\"/></svg>"},
      {"image", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.75 2.75 H12.25 a1.5 1.5 0 0 1 1.5 1.5 V11.75 a1.5 1.5 0 0 1 -1.5 1.5 H3.75 a1.5 1.5 0 0 1 -1.5 -1.5 V4.25 a1.5 1.5 0 0 1 1.5 -1.5 Z M4.5 13 L9.5 8 L13.5 11.5 M5.75 6.25 h0.01\"/></svg>"},
      {"book", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.75 10.75 H4.75 a1.5 1.5 0 0 0 0 3 H12.75 V2.25 H4.75 a1.5 1.5 0 0 0 -1.5 1.5 V12.25\"/></svg>"},
@@ -11310,7 +11321,7 @@ index fdedd9d..f0534f7 100644
  };
  
  NSImage *bloodcast_icon_named(NSString *name) {
-@@ -808,11 +1115,9 @@ static void choose(uint64_t row) {
+@@ -808,11 +1117,9 @@ static void choose(uint64_t row) {
      bloodcast_wake_loop();
  }
  
@@ -11325,7 +11336,7 @@ index fdedd9d..f0534f7 100644
      static NSURLSession *session;
      if (!session) {
          NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-@@ -820,23 +1125,34 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
+@@ -820,23 +1127,34 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
          how.timeoutIntervalForResource = 30;
          how.HTTPShouldSetCookies = NO;
          how.URLCache = nil;
@@ -11369,7 +11380,7 @@ index fdedd9d..f0534f7 100644
  // Writes the version GitHub told, once. Returns its length, 0 when there was no usable answer, or -1 while
  // there is none yet.
  int64_t bloodcast_latest(uint8_t *out, size_t cap) {
-@@ -846,6 +1162,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
+@@ -846,6 +1164,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
      return (int64_t)bloodcast_put_text(tag, out, cap);
  }
  
@@ -11394,7 +11405,7 @@ index fdedd9d..f0534f7 100644
  static int64_t g_right = -1;
  
  // Where the palette was right-clicked since the last call, as x * 65536 + y in whole points from its top left,
-@@ -1043,10 +1377,35 @@ static bool g_gave_up;
+@@ -1043,10 +1379,35 @@ static bool g_gave_up;
  // Whether a new start would lose something under way, or a shortcut pressed just then: it waits until the
  // user pauses.
  uint64_t bloodcast_busy(void) {
@@ -11431,7 +11442,7 @@ index fdedd9d..f0534f7 100644
  #define FRESH @"--fresh"
  
  // What a new Bloodcast gets from the one it replaces: memory that both have, with the copies after this.
-@@ -1055,6 +1414,7 @@ struct handover {
+@@ -1055,6 +1416,7 @@ struct handover {
      pid_t old;
      uint64_t length;
      uint64_t pictures; // How many bytes of copied pictures follow the text.
@@ -11439,7 +11450,7 @@ index fdedd9d..f0534f7 100644
      uint32_t reopened; // The user opened the app while the old one was already leaving.
  };
  
-@@ -1120,16 +1480,18 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
+@@ -1120,16 +1482,18 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
      int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
      if (fd < 0) return 0;
      NSData *pictures = bloodcast_pictures_packed();
@@ -11459,7 +11470,7 @@ index fdedd9d..f0534f7 100644
      @autoreleasepool {
          NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
          how.createsNewApplicationInstance = YES;
-@@ -1186,7 +1548,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
+@@ -1186,7 +1550,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
      if (len > g_handover_size - sizeof *g_handover) return 0;
      if (len > cap) return len;
      memcpy(out, g_handover + 1, len);
@@ -11473,7 +11484,7 @@ index fdedd9d..f0534f7 100644
      munmap(g_handover, g_handover_size);
      g_handover = NULL;
      return len;
-@@ -1204,6 +1571,9 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
+@@ -1204,6 +1573,9 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
      EventHotKeyID which;
      if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof which, NULL, &which) != noErr
          || which.signature != 'BLcr') return eventNotHandledErr;
@@ -11483,7 +11494,7 @@ index fdedd9d..f0534f7 100644
      if (!g_pressed) g_pressed = which.id;
      bloodcast_wake_loop();
      return noErr;
-@@ -1221,8 +1591,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
+@@ -1221,8 +1593,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
      return 1;
  }
  
@@ -11498,7 +11509,7 @@ index fdedd9d..f0534f7 100644
  
  // Gives the shortcuts back.
  void bloodcast_drop_keys(void) {
-@@ -1302,9 +1676,9 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
+@@ -1302,9 +1678,9 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
  }
  
  // The pixels of a file's icon for the palette, or nil while they are being made: the loop is woken when they
@@ -11511,7 +11522,7 @@ index fdedd9d..f0534f7 100644
      static NSMutableDictionary *made;
      static NSMutableSet *making;
      static bool slow;
-@@ -1322,30 +1696,66 @@ static NSData *file_icon(NSString *path, size_t side) {
+@@ -1322,30 +1698,66 @@ static NSData *file_icon(NSString *path, size_t side) {
          dispatch_async(dispatch_get_main_queue(), ^{
              if (![making containsObject:key]) return;
              [making removeObject:key];
@@ -11582,7 +11593,7 @@ index fdedd9d..f0534f7 100644
          if (kind == 1) {
              NSData *mask = icon_coverage(n, pt, scale, side);
              if (!mask) return 0;
-@@ -1362,20 +1772,60 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
+@@ -1362,20 +1774,60 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
              }
              return side;
          }
@@ -12251,10 +12262,10 @@ index 0000000..2f8848b
 +}
 diff --git a/native/mac/windows.m b/native/mac/windows.m
 new file mode 100644
-index 0000000..c9fbf46
+index 0000000..6175619
 --- /dev/null
 +++ b/native/mac/windows.m
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,262 @@
 +// Windows of other apps, through the accessibility interface: the one in front, moving it, and the list of all.
 +// macOS counts them in points from the top left corner of the main display, as windows.blood does.
 +#import "shared.h"
@@ -12307,7 +12318,8 @@ index 0000000..c9fbf46
 +}
 +
 +// What macOS lets Bloodcast do with windows, see windows.blood. Everything, once the user has allowed it.
-+uint64_t bloodcast_window_powers(void) { return 1 | 2 | 8 | 16 | (AXIsProcessTrusted() ? 0 : 4); }
++bool bloodcast_flag(char c);
++uint64_t bloodcast_window_powers(void) { return 1 | 2 | 8 | 16 | (AXIsProcessTrusted() || bloodcast_flag('w') ? 0 : 4); }
 +
 +// The window that `bloodcast_window_front` told of last.
 +static id g_window;
@@ -12404,13 +12416,19 @@ index 0000000..c9fbf46
 +    return title.length && ![kind isEqual:(__bridge NSString *)kAXFloatingWindowSubrole] && ![kind isEqual:(__bridge NSString *)kAXSystemFloatingWindowSubrole];
 +}
 +
-+// Goes through the windows of `apps`, in the background. Those on screen come first, the last used one at the top, but
-+// the one the user came from after them. Then those that are hidden, and the minimized ones.
-+static NSArray *list_windows(NSArray<NSRunningApplication *> *apps, uint64_t from) {
++// How many windows are in front of each one on screen, by its number. Only the main thread asks for that: while macOS
++// answers another one, it can keep the palette from appearing for half a second.
++static NSDictionary<NSNumber *, NSNumber *> *window_depths(void) {
 +    NSMutableDictionary<NSNumber *, NSNumber *> *depth = [NSMutableDictionary dictionary];
 +    for (NSDictionary *w in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID))) {
 +        depth[w[(__bridge NSString *)kCGWindowNumber]] = @(depth.count);
 +    }
++    return depth;
++}
++
++// Goes through the windows of `apps`, in the background. Those on screen come first, the last used one at the top, but
++// the one the user came from after them. Then those that are hidden, and the minimized ones.
++static NSArray *list_windows(NSArray<NSRunningApplication *> *apps, NSDictionary<NSNumber *, NSNumber *> *depth, uint64_t from) {
 +    NSMutableArray *found = [NSMutableArray array];
 +    // One app that hangs does not hold up the others.
 +    dispatch_apply(apps.count, DISPATCH_APPLY_AUTO, ^(size_t i) {
@@ -12449,10 +12467,11 @@ index 0000000..c9fbf46
 +        if (app.activationPolicy == NSApplicationActivationPolicyRegular && app.processIdentifier != getpid()) [apps addObject:app];
 +    }
 +    pid_t target = (pid_t)bloodcast_target();
++    NSDictionary *depth = window_depths();
 +    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
 +        @autoreleasepool {
 +            id front = front_window(target);
-+            NSArray *found = list_windows(apps, front ? number_of((__bridge AXUIElementRef)front) : 0);
++            NSArray *found = list_windows(apps, depth, front ? number_of((__bridge AXUIElementRef)front) : 0);
 +            NSMutableDictionary *open = [NSMutableDictionary dictionary];
 +            NSMutableString *all = [NSMutableString stringWithString:@"\n"];
 +            for (NSArray *f in found) {

@@ -21,10 +21,14 @@ start() { [ "$now" = "$1" ] && return; pkill -x bloodcast; sleep 1; now=$1; [ -z
 app() { case $2 in *d*) start $1:d;; *) start $1;; esac; } # The d is read when it starts.
 for turn in $(seq ${TURNS:-2}); do for step in $PLAN; do
   IFS=: read n flags mode rounds <<< "$step"
-  printf '%s' "${flags}p" > /tmp/bloodcast-flags; app $n "$flags"
+  printf '%s' "$flags" > /tmp/bloodcast-flags; app $n "$flags"
   ./opening $mode $rounds $n${flags:+-$flags} | tee -a out/seen.txt | grep -E 'stuck|not-hidden'
 done; done
+# Opened by its own shortcut with the open windows in it. The w lets the measured builds list them without the permission.
 start ""
+printf 'view:windows\t\tctrl+alt+w\n' > ~/.bloodcast/bindings.tsv; printf w > /tmp/bloodcast-flags
+for n in ${WINDOWS:-}; do start $n; KEY=13 MODS="ctrl alt" ./opening warm-windows 10 $n | tee -a out/seen.txt | grep stuck; done
+start ""; rm ~/.bloodcast/bindings.tsv
 cp /tmp/bloodcast-marks.txt out/marks.txt
 python3 $S/sum.py out/seen.txt out/marks.txt | tee out/summary.txt
 for n in ${STRIPS:-}; do # Films, as text in the log: `base64 -d` makes pictures of them.
@@ -36,7 +40,7 @@ for n in ${STRIPS:-}; do # Films, as text in the log: `base64 -d` makes pictures
 done
 for step in ${STACKS:-}; do # NAME:MODE:FLAGS
   IFS=: read n mode flags <<< "$step"
-  printf '%s' "${flags}sp" > /tmp/bloodcast-flags; app $n "$flags"
+  printf '%s' "${flags}s" > /tmp/bloodcast-flags; app $n "$flags"
   ./opening $mode 2 stacks > /dev/null; rm -f /tmp/bloodcast-stacks.txt; ./opening $mode 1 stacks > /dev/null; sleep 1
   echo "== stacks, $step"; python3 $S/stacks.py /tmp/bloodcast-stacks.txt /tmp/bloodcast-marks.txt | tee out/stacks-$n-$mode.txt
 done

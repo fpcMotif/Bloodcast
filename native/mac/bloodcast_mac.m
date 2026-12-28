@@ -596,11 +596,12 @@ uint64_t bloodcast_version(uint8_t *out, size_t cap) {
 // The app that was in front when the palette opened; pasting goes there and nowhere else.
 static pid_t g_target;
 
-// Writes the frontmost app's name, or nothing when that is this app. With `remember`, it becomes the
+// Writes the frontmost app's name, or nothing when that is this app or none is. With `remember`, it becomes the
 // paste target. Returns the byte count.
 uint64_t bloodcast_front_app(uint64_t remember, uint8_t *out, size_t cap) {
     NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
-    if (app.processIdentifier == getpid()) app = nil;
+    // The login window stands in when the app in front ended and no other came forward.
+    if (app.processIdentifier == getpid() || [app.bundleIdentifier isEqualToString:@"com.apple.loginwindow"]) app = nil;
     if (remember) g_target = app ? app.processIdentifier : 0;
     return bloodcast_put_text(app.localizedName, out, cap);
 }

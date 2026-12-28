@@ -33,10 +33,10 @@ test "shortcuts read as macOS shows them" {
 test "the menus are listed in their order, under the name of each" {
     let s = over_notes()
     assert s.app_menus.state is .Read
-    assert found_titles(s) == "Settings…|New Note|PDF…|Paste and Match Style|Find Next|Show Folders|Enter Full Screen"
+    assert found_titles(s) == "New Note|PDF…|Paste and Match Style|Find Next|Show Folders|Enter Full Screen|Settings…"
     let sections: Vec<str> = [r.section.clone() for r in s.results]
-    assert sections == ["Notes", "File", "File", "Edit", "Edit", "View", "View"]
-    assert menu_place(s, s.results[2]) == "File › Export as" && menu_place(s, s.results[5]).ends_with("✓")
+    assert sections == ["File", "File", "Edit", "Edit", "View", "View", "Notes"]
+    assert menu_place(s, s.results[1]) == "File › Export as" && menu_place(s, s.results[4]).ends_with("✓")
 }
 
 test "an item is found by its name, its menus and the start of its words" {
@@ -48,12 +48,11 @@ test "an item is found by its name, its menus and the start of its words" {
     update(mut s, .SetQuery("edit"))
     assert found_titles(s) == "Paste and Match Style|Find Next"
     update(mut s, .SetQuery("zzz"))
-    assert s.results.len() == 0u64 && empty_title(s) == "No results"
+    assert s.results.len() == 0u64 && empty_title(s) == "No results" && empty_subtitle(s).starts_with("Nothing you can choose in ")
 }
 
 test "Return chooses the item, and the menu of a row can copy its name" {
     let s = over_notes()
-    update(mut s, .Move(1))
     update(mut s, .Move(1))
     update(mut s, .ActivateSelected)
     assert s.action == .ChooseMenu(3u64) && s.habits.len() == 0u64
@@ -119,10 +118,10 @@ test "the empty view says why it is empty" {
 
 test "VoiceOver hears the menu, the tick and the shortcut" {
     let s = over_notes()
-    s.sel = 5u64
-    assert spoken(s) == "Show Folders, View, ticked, Option Control Command S, 6 of 7, Choose" || spoken(s) == "Show Folders, View, ticked, Control Option Command S, 6 of 7, Choose"
-    s.sel = 2u64
-    assert spoken(s) == "PDF…, File, Export as, 3 of 7, Choose"
+    s.sel = 4u64
+    assert spoken(s) == "Show Folders, View, ticked, Option Control Command S, 5 of 7, Choose" || spoken(s) == "Show Folders, View, ticked, Control Option Command S, 5 of 7, Choose"
+    s.sel = 1u64
+    assert spoken(s) == "PDF…, File, Export as, 2 of 7, Choose"
 }
 
 test "the view opens by its name, a shortcut hides it again, and Tab never leads there" {

@@ -15,12 +15,23 @@ test "a question and what a command prints show their own sign" {
     assert what_symbol(s) == s.mode.symbol()
     update(mut s, .SetQuery("new link"))
     update(mut s, .ActivateSelected)
-    assert is_asking(s) && what_symbol(s) == "link" && wanted_art(s).contains(empty_art(s))
+    assert is_asking(s) && what_symbol(s) == "link" && empty_icon(s) == .Link
     update(mut s, .SetQuery("Docs"))
     assert s.results[0].payload == "link"
     let t = State {}
     show_printed(mut t, Shell { name: "Disk", command: "df", users: true, printed: .Shown }, 7u64)
-    assert what_symbol(t) == "terminal" && wanted_art(t).contains(empty_art(t))
+    assert what_symbol(t) == "terminal" && empty_icon(t) == .Terminal
+}
+
+test "an empty view shows the sign of its view" {
+    let s = State {}
+    let modes: Vec<Mode> = [.All, .Clipboard, .Files, .Screenshots, .Snippets, .Emoji, .Menus, .Bookmarks, .Processes]
+    for m in modes {
+        s.mode = m
+        assert empty_icon(s).name() == m.symbol()
+    }
+    s.mode = .Windows
+    assert empty_icon(s) == .Copy
 }
 
 test "a frame asks for the icons of its rows and controls" {

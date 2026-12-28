@@ -517,10 +517,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 // Spotlight or the app answers in a moment. Words that flash by would only be in the way.
                 v.spacer("wait", .Fill, .Fill)
             } else if s.results.len() == 0u64 {
-                v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets { left: 24.0, right: 24.0, bottom: FOOTER_H }, style: view_st }) { mut v =>
-                    icon(mut v, s, "empty_ic", empty_art(s), plain)
+                v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 24.0, right: 24.0, bottom: FOOTER_H }, style: view_st }) { mut v =>
                     let title = fit(mut v, empty_title(s), ui.Font.sized(s.theme.font_sm, ui.FACE_MEDIUM), WIN_W - 80.0)
-                    hero.empty_state(mut v, "hero", s.theme, hero.EmptyState { title, description: empty_subtitle(s) }) { mut v =>
+                    hero.empty_state(mut v, "hero", s.theme, hero.EmptyState { icon: .Some(empty_icon(s)), title, description: empty_subtitle(s) }) { mut v =>
                         if s.query.len() > 0u64 { hero.button(mut v, "clear", "Clear Search", s.theme, hero.Button {}, .SetQuery("")) }
                     }
                 }

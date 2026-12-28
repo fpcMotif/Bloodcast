@@ -296,6 +296,7 @@ pub fn builtin_commands() -> Vec<CommandEntry> {
         CommandEntry { name: "Files", kind: "files", value: "folder" }
         CommandEntry { name: "Screenshots", kind: "screenshots", value: "image" }
         CommandEntry { name: "Snippets", kind: "snippets", value: "file-text" }
+        CommandEntry { name: "Menu Items", kind: "menus", value: "command" }
         CommandEntry { name: "Bloodcast Settings", kind: "settings", value: "sliders" }
         CommandEntry { name: "Reload Commands and Snippets", kind: "reload", value: "refresh" }
     ]

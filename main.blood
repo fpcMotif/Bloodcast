@@ -491,6 +491,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         }
         if state.want_quit { break }
         poll_files(mut state, p.visible)
+        poll_app_menus(mut state, p.visible)
         if p.visible { follow_file(mut state) }
         let now_said = if p.visible { spoken(state) } else { "" }
         if now_said != said {

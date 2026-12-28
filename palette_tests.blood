@@ -54,6 +54,7 @@ priv fn action_tag(a: Action) -> str {
         .Answer(_) => "answer"
         .Fill(_) => "fill"
         .SaveSnippet { .. } => "save"
+        .ChooseMenu(_) => "choose-menu"
     }
 }
 
@@ -86,8 +87,8 @@ test "empty query lists every source in its own section, apps first" {
     assert in_section(s, "Commands") == "GitHub|Open config folder|Bloodcast Settings|Reload Commands and Snippets"
     assert in_section(s, "Snippets") == "Welcome"
     // The views come first, so that a new user finds them.
-    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets"
-    assert s.results[0u64].section == "Suggestions" && s.results[4u64].kind is .App
+    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Menu Items"
+    assert s.results[0u64].section == "Suggestions" && s.results[5u64].kind is .App
     assert s.sel == 0u64 && s.scroll == 0.0
 }
 
@@ -406,7 +407,7 @@ test "the loop does not wait while icons are missing" {
 test "favorites lead the empty list, then what is used most, with no repeats" {
     let s = fixture()
     s.now = 1000000
-    update(mut s, .Activate(5u64))
+    update(mut s, .Activate(6u64))
     assert s.habits_dirty && heat_of(s.habits, "app:/Applications/Safari.app", s.now) == 1.0
     rebuild(mut s)
     assert in_section(s, "Suggestions") == "Safari|Clipboard History|Files|Screenshots|Snippets"
@@ -570,7 +571,7 @@ test "escape asks to hide the search, and other flags are explicit" {
 
 test "a row notes only what its title and section do not tell" {
     let s = fixture()
-    assert row_note(s.results[0u64]) == "View" && row_note(s.results[4u64]) == ""
+    assert row_note(s.results[0u64]) == "View" && row_note(s.results[5u64]) == ""
     update(mut s, .SetQuery("welcome"))
     assert s.results[0u64].note == "Snippet" && row_note(s.results[0u64]) == "Snippet"
     s.settings = settings_panes(.Mac)
@@ -881,15 +882,15 @@ test "a new copy never moves the row that Enter is about to use" {
 
 test "a new app list keeps the selection on its app" {
     let s = fixture()
-    for _ in 0..5 { update(mut s, .Move(1)) }
+    for _ in 0..6 { update(mut s, .Move(1)) }
     s.dirty = false
     take_apps(mut s, s.apps.clone())
-    assert !s.dirty && s.sel == 5u64
+    assert !s.dirty && s.sel == 6u64
     let more = s.apps.clone()
     more.push(AppEntry { name: "Books", path: "/System/Applications/Books.app" })
     settle_apps(mut more, "")
     take_apps(mut s, more)
-    assert s.dirty && s.results[s.sel].title == "Safari" && s.sel == 6u64
+    assert s.dirty && s.results[s.sel].title == "Safari" && s.sel == 7u64
 }
 
 test "a huge paste into the search field is cut at a whole character" {
@@ -915,7 +916,7 @@ test "sources can be left out of All and still have their mode" {
     assert in_section(s, "Snippets") == "" && in_section(s, "System actions") == ""
     // The way back to the settings stays.
     assert in_section(s, "Commands") == "Bloodcast Settings|Reload Commands and Snippets"
-    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets"
+    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Menu Items"
     assert s.changed.len() == 3u64 && s.changed[0].0 == "commands" && s.changed[0].1 == "off"
     update(mut s, .SetMode(.Snippets))
     assert titles(s) == "Welcome"

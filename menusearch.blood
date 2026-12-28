@@ -1,0 +1,247 @@
+/// The menus of the app the palette was opened over, in a view of their own. Reading and using them is in
+/// `native/mac/menusearch.m`.
+namespace bloodcast
+
+/// How far it is known what the app in front has in its menus.
+@derive(Copy, Eq, Show)
+pub enum MenusState {
+    /// The view is not open.
+    Unread
+    Reading
+    /// The app takes its time.
+    Slow
+    Read
+    /// macOS does not let Bloodcast use that app.
+    Denied
+    /// The app did not answer.
+    Silent
+    /// There is no app to ask, as when Bloodcast was opened from Applications.
+    NoApp
+}
+
+/// One item, and whether it can be chosen right now is known only when it is.
+pub struct AppMenuItem {
+    /// Its number for `Native.menus_choose`.
+    pub id: u64
+    /// The menus it is in, such as `View › Zoom`.
+    pub path: str
+    pub title: str
+    /// Its shortcut, one text for each key.
+    pub keys: Vec<str> = []
+    /// It has a tick.
+    pub on: bool = false
+}
+
+pub struct AppMenus {
+    pub state: MenusState = .Unread
+    pub items: Vec<AppMenuItem> = []
+}
+
+/// What stands between a menu and the one inside it.
+priv const INSIDE: str = " › "
+
+/// The keys that have a sign or a name instead of a letter: the character an app gives for one, or 0, the number
+/// of its glyph in Apple's Menus.h, or 0, its key code, and what macOS shows.
+priv const NAMED_KEYS: [(u64, u64, u64, str); 21] = [
+    (0x20u64, 0x09u64, 49u64, "Space"), (0x09u64, 0x02u64, 48u64, "⇥"), (0x19u64, 0x03u64, 0u64, "⇤"), (0x0Du64, 0x0Bu64, 36u64, "↩"), (0x0Au64, 0x0Du64, 0u64, "↩")
+    (0x03u64, 0x04u64, 76u64, "⌤"), (0x1Bu64, 0x1Bu64, 53u64, "⎋"), (0x08u64, 0x17u64, 51u64, "⌫"), (0x7Fu64, 0x0Au64, 117u64, "⌦"), (0xF728u64, 0u64, 0u64, "⌦"), (0xF739u64, 0x1Cu64, 71u64, "⌧")
+    (0xF700u64, 0x68u64, 126u64, "↑"), (0xF701u64, 0x6Au64, 125u64, "↓"), (0xF702u64, 0x64u64, 123u64, "←"), (0xF703u64, 0x65u64, 124u64, "→")
+    (0xF729u64, 0x66u64, 115u64, "↖"), (0xF72Bu64, 0x69u64, 119u64, "↘"), (0xF72Cu64, 0x62u64, 116u64, "⇞"), (0xF72Du64, 0x6Bu64, 121u64, "⇟"), (0xF746u64, 0x67u64, 114u64, "Help"), (0u64, 0x6Eu64, 0u64, "⌽")
+]
+
+/// The key codes of F1 to F20.
+priv const F_KEYS: [u64; 20] = [122u64, 120u64, 99u64, 118u64, 96u64, 97u64, 98u64, 100u64, 101u64, 109u64, 103u64, 111u64, 105u64, 107u64, 113u64, 106u64, 64u64, 79u64, 80u64, 90u64]
+
+/// What the key of a shortcut is called, or `""` when there is none.
+priv fn key_name(ch: u64, glyph: u64, code: u64) -> str {
+    for k in NAMED_KEYS { if ch > 0u64 && k.0 == ch { return k.3.clone() } }
+    if ch >= 0xF704u64 && ch <= 0xF726u64 { return "F${ch - 0xF703u64}" }
+    if ch > 0x20u64 {
+        let out = ""
+        std.text.push_scalar(mut out, if ch >= 97u64 && ch <= 122u64 { (ch - 32u64).to_u32() } else { ch.to_u32() })
+        return out
+    }
+    for k in NAMED_KEYS { if glyph > 0u64 && k.1 == glyph { return k.3.clone() } }
+    if glyph >= 0x6Fu64 && glyph <= 0x7Au64 { return "F${glyph - 0x6Eu64}" }
+    if glyph >= 0x87u64 && glyph <= 0x89u64 { return "F${glyph - 0x7Au64}" }
+    if glyph >= 0x8Fu64 && glyph <= 0x92u64 { return "F${glyph - 0x7Fu64}" }
+    // Every other code belongs to a letter, and 0 is also what an item without a shortcut has.
+    for k in NAMED_KEYS { if code > 0u64 && k.2 == code { return k.3.clone() } }
+    for i in 0..F_KEYS.len() { if F_KEYS[i] == code { return "F${i + 1u64}" } }
+    ""
+}
+
+/// The keys of a shortcut in the order macOS shows them. `mods` counts as Accessibility does: Shift 1, Option 2,
+/// Control 4, no Command 8, Fn 16.
+pub fn menu_keys(ch: u64, glyph: u64, code: u64, mods: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let key = key_name(ch, glyph, code)
+    if key.len() == 0u64 { return out }
+    for m in [(16u64, "fn"), (4u64, "⌃"), (2u64, "⌥"), (1u64, "⇧")] { if mods / m.0 % 2u64 == 1u64 { out.push(m.1.clone()) } }
+    if mods / 8u64 % 2u64 == 0u64 { out.push("⌘") }
+    out.push(key)
+    out
+}
+
+/// A shortcut as it is read aloud.
+pub fn spoken_keys(keys: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for k in keys {
+        out.push(match k {
+            "fn" => "Function"
+            "⌃" => "Control"
+            "⌥" => "Option"
+            "⇧" => "Shift"
+            "⌘" => "Command"
+            "⇥" => "Tab"
+            "⇤" => "Back Tab"
+            "↩" => "Return"
+            "⌤" => "Enter"
+            "⎋" => "Escape"
+            "⌫" => "Delete"
+            "⌦" => "Forward Delete"
+            "⌧" => "Clear"
+            "↑" => "Up Arrow"
+            "↓" => "Down Arrow"
+            "←" => "Left Arrow"
+            "→" => "Right Arrow"
+            "↖" => "Home"
+            "↘" => "End"
+            "⇞" => "Page Up"
+            "⇟" => "Page Down"
+            "⌽" => "Power"
+            _ => k.clone()
+        })
+    }
+    std.text.join(out, " ")
+}
+
+priv fn parse_menu_item(line: str) -> Option<AppMenuItem> {
+    let p = line.split("\t")
+    if p.len() != 8u64 { return .None }
+    let n: Vec<u64> = [parse_count(p[i]).to_u64() for i in 3u64..7u64]
+    .Some(AppMenuItem { id: parse_count(p[0]).to_u64(), path: p[1].clone(), title: p[2].clone(), keys: menu_keys(n[0], n[1], n[2], n[3]), on: p[7] == "1" })
+}
+
+/// Take what was read since the last time. The list only grows, and the selection stays on its item.
+pub fn take_menus(mut s: State, text: str) {
+    if s.app_menus.state is .Unread { return }
+    let held: Action = if s.mode is .Menus && (s.sel > 0u64 || s.menu.open) { if s.results.get_view(s.sel) is .Some(r) { r.action.clone() } else { .None } } else { .None }
+    for line in text.lines() {
+        match line {
+            "more" => {}
+            "slow" => s.app_menus.state = .Slow,
+            "done" => s.app_menus.state = .Read,
+            "silent" => s.app_menus.state = .Silent,
+            _ => if parse_menu_item(line) is .Some(item) { s.app_menus.items.push(item) }
+        }
+    }
+    s.dirty = true
+    if !(s.mode is .Menus) { return }
+    let at = s.scroll
+    rebuild(mut s)
+    if held is .None { return }
+    if s.results.find_index(|r| r.action == held) is .Some(i) { s.sel = i }
+    if at == s.scroll { reveal_selection(mut s) }
+}
+
+/// Whether the view has nothing to say yet. Words that flash by would only be in the way.
+pub fn menus_pending(s: State) -> bool { s.mode is .Menus && s.app_menus.items.len() == 0u64 && s.app_menus.state is .Unread | .Reading }
+
+/// How well an item fits, by its name or else by its name and the menus it is in. Letters that are far apart mean
+/// nothing among hundreds of items.
+priv fn menu_score(q: str, item: AppMenuItem) -> i64 {
+    let own = score_plain(q, plain(item.title))
+    if own >= 420 { return own }
+    if text_score(q, plain("${item.path} ${item.title}")) > 0 { return 400 }
+    if own >= 250 { own } else { -1 }
+}
+
+priv fn add_app_menus(mut out: Vec<ResultItem>, s: State, f: Search) {
+    if s.app_menus.state is .Denied {
+        add(mut out, ResultItem { kind: .Command, title: "Allow Bloodcast to use the menus of ${menus_owner(s)}", payload: "lock", action: .AllowPaste, section: "macOS wants your permission for this first" })
+        return
+    }
+    for i in 0..s.app_menus.items.len() {
+        let item = s.app_menus.items[i]
+        let score = if f.q.len() == 0u64 { 0 } else { menu_score(f.q, item) }
+        if score < 0 { continue }
+        add(mut out, ResultItem {
+            kind: .MenuItem, title: item.title.clone(), note: item.path.clone(), payload: "command", action: .ChooseMenu(item.id), source: i, score
+            section: if f.q.len() > 0u64 { "Results" } else { item.path.split(INSIDE)[0].clone() }
+        })
+    }
+}
+
+/// The app whose menus are searched, in words.
+pub fn menus_owner(s: State) -> str { if s.front_app.len() > 0u64 { s.front_app.clone() } else { "the app in front" } }
+
+/// The menus an item is in, for beside its title.
+pub fn menu_place(s: State, item: ResultItem) -> str {
+    let on = if s.app_menus.items.get_view(item.source) is .Some(m) { m.on } else { false }
+    if on { "${item.note}  ✓" } else { item.note.clone() }
+}
+
+/// The same for VoiceOver, with the shortcut.
+pub fn spoken_menu_item(s: State, item: ResultItem) -> str {
+    let out = item.note.replace(INSIDE, ", ")
+    let .Some(m) = s.app_menus.items.get_view(item.source) else { return out }
+    if m.on { out.push(", ticked") }
+    if m.keys.len() > 0u64 { out.push(", ${spoken_keys(m.keys)}") }
+    out
+}
+
+pub fn menu_item_keys(s: State, item: ResultItem) -> Vec<str> {
+    if s.app_menus.items.get_view(item.source) is .Some(m) { m.keys.clone() } else { [] }
+}
+
+/// What the empty view says, in a title and a line below it.
+pub fn no_menus(s: State) -> (str, str) {
+    let app = menus_owner(s)
+    match s.app_menus.state {
+        .NoApp => ("No app in front", "Open Bloodcast over the app whose menus you want to search")
+        .Slow => ("Reading the menus of $app", "The first time takes a moment")
+        .Silent => ("$app does not answer", "It may be busy. Try again in a moment")
+        _ => ("No menu items", "$app has nothing in its menus")
+    }
+}
+
+/// Read the menus when their view opens, take what came, and let go of everything when it closes.
+fn poll_app_menus(mut s: State, visible: bool) needs { Native } {
+    let want = visible && s.mode is .Menus
+    if !want {
+        if !(s.app_menus.state is .Unread) {
+            s.app_menus = AppMenus {}
+            if !s.sandbox { Native.menus_drop() }
+        }
+        return
+    }
+    if s.app_menus.state is .Unread {
+        if s.sandbox { made_up_menus(mut s) } else {
+            s.app_menus.state = match Native.menus_read() {
+                0 => .NoApp
+                1 => .Reading
+                _ => .Denied
+            }
+            rebuild(mut s)
+        }
+        s.dirty = true
+    }
+    if s.sandbox { return }
+    let nothing: Vec<u8> = []
+    let n = Native.menus_found(mut nothing)
+    if n > 0u64 { take_menus(mut s, text_from(n) { mut out => Native.menus_found(mut out) }) }
+}
+
+/// Choose an item, once the palette is out of the way.
+fn choose_menu(mut s: State, id: u64) needs { Native } {
+    let at = s.app_menus.items.find_index(|m| m.id == id)
+    let name = if at is .Some(i) { head_of(s.app_menus.items[i].title, 40u64) } else { "This item" }
+    finish(mut s, Native.menus_choose(id, "“$name” can't be chosen in ${menus_owner(s)} now") == 1u64, "“$name” is not in the menus any more")
+}
+
+/// What an app would answer in the self-check.
+fn made_up_menus(mut s: State) {
+    s.app_menus.state = .Reading
+    take_menus(mut s, "more\n1\tNotes\tSettings…\t44\t0\t0\t0\t0\n2\tFile\tNew Note\t78\t0\t0\t0\t0\n3\tFile › Export as\tPDF…\t0\t0\t0\t0\t0\nmore\n4\tEdit\tPaste and Match Style\t86\t0\t0\t3\t0\n5\tEdit › Find\tFind Next\t71\t0\t0\t0\t0\n6\tView\tShow Folders\t83\t0\t0\t6\t1\ndone\n7\tView\tEnter Full Screen\t70\t0\t0\t24\t0\n")
+}

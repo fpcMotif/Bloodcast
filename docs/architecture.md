@@ -19,6 +19,7 @@
 | `asking.blood` | The questions that a snippet, link or command asks before it is used |
 | `printed.blood` | What a command prints, line by line |
 | `look.blood` | Files and screenshots: what is asked for, what came back, the grid |
+| `menusearch.blood`, `native/mac/menusearch.m` | The menus of the app in front: reading them, finding an item, choosing it |
 | `updates.blood` | Asking GitHub for the latest version, and telling of a newer one |
 | `bindings.blood` | Aliases, and global shortcuts for what the search finds |
 | `raycast.blood` | Importing Raycast's snippets and quicklinks: reading, what becomes of each, the preview |

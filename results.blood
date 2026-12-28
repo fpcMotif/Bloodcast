@@ -14,6 +14,7 @@ pub enum Kind {
     File
     /// A line that a command printed.
     Printed
+    MenuItem
 }
 
 /// The section of what `settings_panes` lists.
@@ -57,6 +58,8 @@ pub enum Action {
     LockScreen
     Reload
     OpenSettings
+    /// Choose a menu item of the app in front, by its number.
+    ChooseMenu(u64)
     /// Open a view of the palette.
     Go(Mode)
     /// Ask what to put into a text, and then use it.
@@ -240,12 +243,15 @@ priv fn view_named(kind: str) -> Option<Mode> {
         "files" => .Some(.Files)
         "screenshots" => .Some(.Screenshots)
         "snippets" => .Some(.Snippets)
+        "menus" => .Some(.Menus)
         _ => .None
     }
 }
 
-priv fn add_builtin(mut out: Vec<ResultItem>, f: Search) {
+priv fn add_builtin(mut out: Vec<ResultItem>, s: State, f: Search) {
     for c in builtin_commands() {
+        // Few apps on Linux let others see their menus.
+        if c.kind == "menus" && s.os is .Linux { continue }
         // Only the views are worth remembering: the rest is housekeeping.
         let view = view_named(c.kind) is .Some(_)
         let key = if view { "view:${c.kind}" } else { "" }
@@ -386,7 +392,7 @@ pub fn sort_results(mut out: Vec<ResultItem>) {
 priv fn add_all(mut out: Vec<ResultItem>, s: State, f: Search, every: bool) {
     add_apps(mut out, s, f)
     if every || s.prefs.commands { add_commands(mut out, s, f) }
-    add_builtin(mut out, f)
+    add_builtin(mut out, s, f)
     if every || s.prefs.snippets { add_snippets(mut out, s, f) }
     if every || s.prefs.panes { add_settings(mut out, s, f) }
     if every || s.prefs.system { add_system(mut out, s, f) }
@@ -455,6 +461,7 @@ pub fn rebuild(mut s: State) {
             add_snippets(mut out, s, f)
             if !empty { for r in mut out { r.section = "Results" } }
         }
+        .Menus => add_app_menus(mut out, s, f),
     }
     sort_results(mut out)
     if s.mode is .All && !empty && !is_busy(s) {

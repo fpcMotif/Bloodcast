@@ -1,6 +1,6 @@
 name: Speed
 
-# Temporary. Times how the palette opens.
+# Temporary. Times how the palette opens, warm and after a rest.
 on:
   push:
     branches: [opening]

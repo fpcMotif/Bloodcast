@@ -409,16 +409,14 @@ pub fn read_moved(text: str, mut out: Vec<Moved>) -> bool {
     if p.len() % 11u64 != 0u64 { return false }
     for i in 0..p.len() / 11u64 {
         let at = i * 11u64
-        out.push(Moved { id: whole(p[at]).to_u64(), before: frame_at(p, at + 1u64), after: frame_at(p, at + 5u64), cycle: whole(p[at + 9u64]), step: whole(p[at + 10u64]) })
+        out.push(Moved { id: parse_count(p[at]).to_u64(), before: frame_at(p, at + 1u64), after: frame_at(p, at + 5u64), cycle: parse_count(p[at + 9u64]), step: parse_count(p[at + 10u64]) })
     }
     true
 }
 
-priv fn whole(text: str) -> i64 { try { std.text.parse_i64(text)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
-
 priv fn frame_at(parts: Vec<str>, from: u64) -> Frame {
     if parts.len() < from + 4u64 { return Frame {} }
-    Frame { x: whole(parts[from]), y: whole(parts[from + 1u64]), w: whole(parts[from + 2u64]), h: whole(parts[from + 3u64]) }
+    Frame { x: parse_count(parts[from]), y: parse_count(parts[from + 1u64]), w: parse_count(parts[from + 2u64]), h: parse_count(parts[from + 3u64]) }
 }
 
 /// Read what `Native.window_front` tells: a line with the window's number, frame, and whether it has a fixed size
@@ -433,7 +431,7 @@ pub fn read_front(told: str) -> (Option<Front>, Vec<Frame>) {
     if lines.len() == 0u64 { return (.None, move areas) }
     let p = lines[0].split("\t")
     if p.len() != 7u64 { return (.None, move areas) }
-    (.Some(Front { id: whole(p[0]).to_u64(), frame: frame_at(p, 1u64), fixed: p[5] == "1", full_screen: p[6] == "1" }), move areas)
+    (.Some(Front { id: parse_count(p[0]).to_u64(), frame: frame_at(p, 1u64), fixed: p[5] == "1", full_screen: p[6] == "1" }), move areas)
 }
 
 /// Read the list of open windows: lines of a number, whether it is minimized, the path and name of its app, and its title.
@@ -443,7 +441,7 @@ pub fn read_windows(told: str) -> Vec<OpenWindow> {
         let p = line.split("\t")
         if p.len() != 5u64 { continue }
         let title = one_line(p[4], 200u64)
-        out.push(OpenWindow { id: whole(p[0]).to_u64(), minimized: p[1] == "1", path: p[2].clone(), app: p[3].clone(), title: if title.len() > 0u64 { title } else { p[3].clone() } })
+        out.push(OpenWindow { id: parse_count(p[0]).to_u64(), minimized: p[1] == "1", path: p[2].clone(), app: p[3].clone(), title: if title.len() > 0u64 { title } else { p[3].clone() } })
     }
     out
 }

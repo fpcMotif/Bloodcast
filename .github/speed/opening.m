@@ -109,6 +109,7 @@ int main(int c, char **v) { @autoreleasepool {
         @synchronized (g_frames) { while (g_frames.count > 1) [g_frames removeObjectAtIndex:0]; }
         FILE *m = fopen("/tmp/bloodcast-marks.txt", "a");
         uint64_t t0 = now(); if (m) { fprintf(m, "0 %llu POST %s %s %d\n", t0, v[3], v[1], i); fclose(m); }
+        NSData *none = shots ? shot() : nil; // What is there before.
         t0 = now(); key(code, flags, true);
         uint64_t on = 0, half = 0, full = 0; bool up = false;
         if (shots) { // The time of a picture is that of its end, and how long it took is told as well.
@@ -118,9 +119,18 @@ int main(int c, char **v) { @autoreleasepool {
                 uint64_t from = now(); NSData *x = shot(); if (x) [all addObject:@[@((now() - t0) / 1e6), x]];
                 longest = MAX(longest, (now() - from) / 1e6);
             }
-            NSArray *a = all.firstObject, *z = all.lastObject; double whole = all.count ? apart(a[1], z[1]) : 0, a1 = -1, a2 = -1;
-            NSMutableString *how = [NSMutableString string]; NSData *was = a[1];
-            for (NSArray *x in all) { double part = apart(a[1], x[1]) / MAX(whole, 1e-9), at = [x[0] doubleValue]; if (part > 0.1 && a1 < 0) a1 = at; if (apart(x[1], z[1]) < 0.1 * whole && a2 < 0) a2 = at; if (apart(x[1], was) > 0.02 * whole) [how appendFormat:@" %.0f:%.0f%%", at, 100 * part]; was = x[1]; }
+            NSData *z = all.lastObject[1], *was = none; double whole = apart(none, z), a1 = -1, a2 = -1, most = 0, flash = 0;
+            NSMutableString *how = [NSMutableString string];
+            for (NSArray *x in all) {
+                double part = apart(none, x[1]) / MAX(whole, 1e-9), at = [x[0] doubleValue];
+                if (part > 0.1 && a1 < 0) a1 = at;
+                if (apart(x[1], z) < 0.1 * whole && a2 < 0) a2 = at;
+                // How much of it went away again. More than a little is a flash.
+                most = MAX(most, part); flash = MAX(flash, most - part);
+                if (apart(x[1], was) > 0.02 * whole) [how appendFormat:@" %.0f:%.0f%%", at, 100 * part];
+                was = x[1];
+            }
+            printf("%s %s %d flash %.0f\n", v[3], v[1], i, 100 * flash);
             printf("%s %s %d first-light %.1f\n%s %s %d there %.1f\n%s %s %d slowest-shot %.1f\nshots %s %s, %lu:%s\n", v[3], v[1], i, a1, v[3], v[1], i, a2, v[3], v[1], i, longest, v[3], v[1], (unsigned long)all.count, how.UTF8String);
         }
         while (!shots && now() - t0 < (film ? 900e6 : 700e6)) {

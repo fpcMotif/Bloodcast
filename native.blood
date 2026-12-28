@@ -77,6 +77,7 @@ extern service Native {
     fn clipboard_stamp() -> i64 = "bloodcast_clipboard_stamp"
     fn clipboard_text(stamp: i64, mut out: [u8]) -> i64 = "bloodcast_clipboard_text"
     fn clipboard_denied() -> u64 = "bloodcast_clipboard_denied"
+    fn mark_secret() = "bloodcast_mark_secret"
     fn lock_screen() -> u64 = "bloodcast_lock_screen"
     fn window_powers() -> u64 = "bloodcast_window_powers"
     fn window_front(mut out: [u8]) -> u64 = "bloodcast_window_front"

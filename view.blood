@@ -589,7 +589,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: tall - ROW_GAP }, align: .Center, gap: 8.0, style: if on { row_sel_st } else { row_st } }) { mut v =>
                                 v.on_click(.Activate(i))
                                 if on { v.describe(ui.SELECTED, "") }
-                                let color: Option<u32> = if item.kind is .Clipboard { hex_color(item.title) } else { .None }
+                                let color: Option<u32> = if item.kind is .Clipboard { hex_color(item.title) } else if item.kind is .Calculator { color_in(item.title) } else { .None }
                                 if item.kind is .Printed {
                                     // Columns line up only at the edge.
                                     v.spacer("icon", .Fixed { pt: 2.0 }, .Fixed { pt: 1.0 })

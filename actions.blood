@@ -10,6 +10,7 @@ fn finish(mut s: State, ok: bool, problem: str) {
 
 fn put_on_clipboard(mut s: State, mut sh: ui.Window, text: str) needs { ui.WindowHost, Native } {
     let ok = sh.clipboard_write(text)
+    if ok && s.chance.secret.len() > 0u64 && text == s.chance.secret { Native.mark_secret() }
     // This change is ours: it must not come back as something the user copied.
     if ok { s.clip_stamp = Native.clipboard_stamp() }
     finish(mut s, ok, "Could not copy it. Try again")

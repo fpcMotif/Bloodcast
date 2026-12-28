@@ -475,6 +475,7 @@ priv fn add_aliased(mut out: Vec<ResultItem>, s: State, typed: str) {
 /// Recompute `results` from the current query, mode, and data sources.
 pub fn rebuild(mut s: State) {
     s.rows += 1
+    s.chance.secret = ""
     let out: Vec<ResultItem> = []
     let typed = s.query.trim()
     let empty = typed.len() == 0u64
@@ -493,7 +494,7 @@ pub fn rebuild(mut s: State) {
                 let sum = answer(typed, Moment { now: s.now, offset: s.utc_offset, zone: s.zone.clone(), style: s.style })
                 let row: Option<ResultItem> = if sum is .Some(a) {
                     .Some(ResultItem { kind: .Calculator, title: a.text.clone(), note: a.note.clone(), payload: "equals", action: .Copy(if a.copy.len() > 0u64 { a.copy.clone() } else { a.text.clone() }), score: SUM_SCORE, section: "Answer" })
-                } else { money_row(s, typed, SUM_SCORE) }
+                } else if color_row(typed, SUM_SCORE) is .Some(r) { .Some(r) } else if money_row(s, typed, SUM_SCORE) is .Some(r) { .Some(r) } else { made_row(mut s, typed, SUM_SCORE) }
                 if out.len() == 0u64 && row is .None {
                     f.guess = true
                     add_all(mut out, s, f, false)

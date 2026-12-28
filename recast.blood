@@ -112,6 +112,7 @@ pub fn recast_menu(s: State, item: ResultItem) -> Menu {
 /// The text of a copy or a snippet that can be turned into another one, or `""`.
 pub fn recast_text(s: State, item: ResultItem) -> str {
     if item.kind is .Clipboard { if s.clipboard.get_view(item.source) is .Some(c) { if c.image.id == 0u64 { return c.text.clone() } } }
+    if item.kind is .Calculator && color_in(item.title) is .Some(_) { return item.title.clone() }
     if item.kind is .Snippet { if s.snippets.get_view(item.source) is .Some(n) { if n.fills.len() == 0u64 && !n.body.contains("\\{") { return n.body.clone() } } }
     ""
 }
@@ -345,6 +346,28 @@ pub fn color_in(text: str) -> Option<u32> {
         out = out * 256u32 + ((light - reach * slope) * 255.0 + 0.5).to_u32()
     }
     .Some(out)
+}
+
+/// The row for a colour that was typed: written another way, or the way that is asked for, as in `#c8152f to hsl`.
+pub fn color_row(typed: str, score: i64) -> Option<ResultItem> {
+    let text = std.text.lower(typed)
+    let into: Option<Recast> = .None
+    for (word, r) in [("hex", Recast.Hex), ("rgb", Recast.Rgb), ("hsl", Recast.Hsl)] {
+        for link in [" to ", " in ", " as "] {
+            if text.ends_with("$link$word") {
+                into = .Some(r)
+                text = text[0u64..text.len() - link.len() - word.len()].trim()
+                break
+            }
+        }
+    }
+    // Nobody types the last parenthesis before looking.
+    if text.contains("(") && !text.contains(")") { text.push(")") }
+    let .Some(c) = color_in(text) else { return .None }
+    let hex = text.starts_with("#")
+    let title = Recast.of(into ?? (if hex { Recast.Rgb } else { Recast.Hex }), hex_text(c)) ?? hex_text(c)
+    let note = if title.starts_with("hsl") { if hex { "rgb(${c >> 16u32}, ${(c >> 8u32) & 255u32}, ${c & 255u32})" } else { hex_text(c) } } else { hsl_text(c) }
+    .Some(ResultItem { kind: .Calculator, title: title.clone(), note, payload: "equals", action: .Copy(title), score, section: "Answer" })
 }
 
 /// `text` without any `end` at its end.

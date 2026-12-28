@@ -473,6 +473,13 @@ int64_t bloodcast_clipboard_stamp(void) {
     return [pb availableTypeFromArray:marks] ? -count : count;
 }
 
+// Marks what Bloodcast just copied as a secret, so that apps that keep copies leave it alone.
+void bloodcast_mark_secret(void) {
+    NSPasteboard *pb = NSPasteboard.generalPasteboard;
+    [pb addTypes:@[@"org.nspasteboard.ConcealedType"] owner:nil];
+    [pb setData:NSData.data forType:@"org.nspasteboard.ConcealedType"];
+}
+
 // Copies the clipboard's text, for a `stamp` just returned by `bloodcast_clipboard_stamp`. Returns its
 // byte count, 0 when there is none or it does not fit, or -1 when the clipboard changed or was marked
 // while being read, so that the text may not belong to `stamp`.

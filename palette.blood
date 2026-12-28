@@ -173,6 +173,8 @@ pub enum MenuAct {
     /// Ask what to turn a text into, and use what it becomes.
     AskRecast
     Recast(Recast)
+    /// Make up another password, number or whatever it is.
+    Another
 }
 
 pub struct MenuItem {
@@ -229,6 +231,7 @@ pub struct State {
     pub emoji: EmojiBook = EmojiBook {}
     pub app_menus: AppMenus = AppMenus {}
     pub bookmarks: Bookmarks = Bookmarks {}
+    pub chance: Chance = Chance {}
     pub sel: u64 = 0
     /// How far the list is scrolled, in points.
     pub scroll: f32 = 0.0
@@ -815,6 +818,10 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
         first.push(MenuItem { label: "Copy All", act: .Run(.Copy(all_printed(s))), hint: "⌘↩" })
         first.push(MenuItem { label: "Run Again", act: .Run(.RunShell(s.showing.shell.clone())) })
     }
+    if item.kind is .Calculator {
+        if s.can_paste { if main is .Copy(text) { first.push(MenuItem { label: "Paste", act: .Run(.Paste(text.clone())) }) } }
+        if wish_of(s.query.trim()) is .Some(_) && s.chance.bytes.len() > 0u64 { first.push(MenuItem { label: "Make Another", act: .Another }) }
+    }
     if item.kind is .Emoji { for m in emoji_actions(s, item) { first.push(m.clone()) } }
     if item.kind is .App {
         first.push(MenuItem { label: s.os.show_label(), act: .Run(.Reveal(item.payload.clone())), hint: "⌘↩" })
@@ -1115,6 +1122,7 @@ priv fn pick(mut s: State, index: u64) {
         .Recast(r) => if item is .Some(it) {
             if r.of(recast_text(s, it)) is .Some(text) { run_item(mut s, "", if s.can_paste { .Paste(text) } else { .Copy(text) }) }
         }
+        .Another => make_another(mut s),
         .AskClear => {
             s.menu = Menu {
                 open: true
@@ -1424,6 +1432,7 @@ pub fn reset_after_hide(mut s: State) {
     s.only = ""
     s.emoji = EmojiBook {}
     s.bookmarks = Bookmarks {}
+    s.chance = Chance {}
     s.look = Look { unread: s.look.unread, slow: s.look.slow, peeked: s.look.peeked.clone() }
     s.action = .None
     s.toggle = false

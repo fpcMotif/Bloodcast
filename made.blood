@@ -1,0 +1,217 @@
+/// What is made up when the search asks for it: passwords, PINs, identifiers, random numbers, coins and dice.
+namespace bloodcast
+
+/// The random bytes that all of it comes from. They stay while the palette is open, so that nothing changes under
+/// Return, and none are kept once it is hidden.
+pub struct Chance {
+    pub bytes: Vec<u8> = []
+    /// Something was asked for that needs them.
+    pub wanted: bool = false
+    /// The password or PIN that is shown, which other apps must not keep when it is copied.
+    pub secret: str = ""
+}
+
+@derive(Eq, Show)
+pub enum Wish {
+    /// With so many characters.
+    Password(u64)
+    Pin(u64)
+    Uuid
+    Number { from: i64, to: i64 }
+    Coin
+    Dice { count: u64, sides: u64 }
+}
+
+/// More than the longest password needs, even when a few tries are thrown away.
+priv const CHANCE_BYTES: u64 = 1024
+/// Not `I`, `l`, `O`, `0` and `1`, which look alike when a password has to be typed.
+priv const PASSWORD_LETTERS: str = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+/// A hyphen follows as many characters. It makes a password easier to type, and is the sign that many sites ask for.
+priv const PASSWORD_PART: u64 = 6
+/// They only say that something is wanted.
+priv const WISH_WORDS: [str; 8] = ["a", "an", "new", "random", "generate", "make", "create", "strong"]
+priv const DEFAULT_PASSWORD: u64 = 20
+priv const DEFAULT_PIN: u64 = 6
+
+priv struct Draw {
+    bytes: Vec<u8>
+    at: u64 = 0
+}
+
+/// A number below `n`, each as likely as the others, or nothing when the bytes ran out.
+priv fn Draw.below(mut d: Draw, n: u64) -> Option<u64> {
+    if n < 2u64 { return .Some(0u64) }
+    let width: u64 = 0
+    let left = n - 1u64
+    while left > 0u64 {
+        width += 1u64
+        left = left >> 8u64
+    }
+    // Every number that so many bytes can hold, without the last ones that would favour the small numbers.
+    let all = if width == 8u64 { 0u64 } else { 1u64 << (8u64 * width) }
+    let fair = if width == 8u64 { n * (0xffffffffffffffffu64 / n) } else { all - all % n }
+    while d.at + width <= d.bytes.len() {
+        let v: u64 = 0
+        for i in 0..width { v = (v << 8u64) | d.bytes[d.at + i].to_u64() }
+        d.at += width
+        if v < fair { return .Some(v % n) }
+    }
+    .None
+}
+
+/// A whole number in `word`, when it has nothing else.
+priv fn whole_number(word: str) -> Option<i64> {
+    if word.len() == 0u64 || word.len() > 15u64 { return .None }
+    let digits = if word.starts_with("-") { word[1u64..].clone() } else { word.clone() }
+    if digits.len() == 0u64 { return .None }
+    for i in 0..digits.len() { if digits.byte(i) < 48u8 || digits.byte(i) > 57u8 { return .None } }
+    (try std.text.parse_i64(word)).ok()
+}
+
+/// `1-100`, `1..100`, `1 to 100`, `1 and 100`, or one number to count up to.
+priv fn ends_of(words: Vec<str>) -> Option<Wish> {
+    let ends: Vec<i64> = []
+    for w in words {
+        if w == "to" || w == "and" || w == "between" || w == "from" || w == "-" || w == "–" { continue }
+        if whole_number(w) is .Some(n) {
+            ends.push(n)
+            continue
+        }
+        for sign in ["..", "–", "-"] {
+            // Not the minus of a first number below zero.
+            let .Some(at) = find_ci(sign, w, 1u64) else { continue }
+            let (.Some(a), .Some(b)) = (whole_number(w[0u64..at]), whole_number(w[at + sign.len()..])) else { return .None }
+            ends.push(a)
+            ends.push(b)
+            break
+        }
+        if ends.len() == 0u64 { return .None }
+    }
+    if ends.len() == 1u64 && ends[0u64] > 1 { return .Some(.Number { from: 1, to: ends[0u64] }) }
+    if ends.len() != 2u64 || ends[0u64] == ends[1u64] { return .None }
+    .Some(.Number { from: if ends[0u64] < ends[1u64] { ends[0u64] } else { ends[1u64] }, to: if ends[0u64] < ends[1u64] { ends[1u64] } else { ends[0u64] } })
+}
+
+/// `d20` or `2d6`.
+priv fn dice_of(word: str) -> Option<Wish> {
+    let .Some(at) = find_ci("d", word, 0u64) else { return .None }
+    let count = if at == 0u64 { 1 } else { whole_number(word[0u64..at]) ?? 0 }
+    let sides = whole_number(word[at + 1u64..]) ?? 0
+    if count < 1 || count > 20 || sides < 2 || sides > 1000 { return .None }
+    .Some(.Dice { count: count.to_u64(), sides: sides.to_u64() })
+}
+
+/// What `query` asks to make up, and whether it can hardly mean anything else: `password` could be an app.
+pub fn wish_of(query: str) -> Option<(Wish, bool)> {
+    if query.len() > 60u64 { return .None }
+    let all: Vec<str> = [w.clone() for w in std.text.ascii_lower_str(query).split(" ") if w.len() > 0u64]
+    let words: Vec<str> = [w.clone() for w in all if !WISH_WORDS.any(|x| x == w)]
+    let asked = words.len() < all.len()
+    if words.len() == 0u64 { return if all.contains("random") { .Some((.Number { from: 1, to: 100 }, all.len() > 1u64)) } else { .None } }
+    let first = words[0u64].clone()
+    let size: Option<i64> = if words.len() == 2u64 { whole_number(words[1u64]) } else { .None }
+    if first == "password" || first == "pin" {
+        if words.len() > 1u64 && size is .None { return .None }
+        let n = size ?? (if first == "pin" { DEFAULT_PIN } else { DEFAULT_PASSWORD }).to_i64()
+        if n < (if first == "pin" { 3 } else { 8 }) || n > (if first == "pin" { 12 } else { 64 }) { return .None }
+        return .Some((if first == "pin" { Wish.Pin(n.to_u64()) } else { Wish.Password(n.to_u64()) }, asked || words.len() > 1u64))
+    }
+    if words.len() == 1u64 && (first == "uuid" || first == "guid") { return .Some((.Uuid, true)) }
+    let line = std.text.join(words, " ")
+    if line == "coin" { return .Some((.Coin, asked)) }
+    if ["flip coin", "coin flip", "toss coin", "coin toss", "heads or tails"].any(|x| x == line) { return .Some((.Coin, true)) }
+    if line == "dice" || line == "die" || line == "roll" { return .Some((.Dice { count: 1, sides: 6 }, asked)) }
+    if ["roll dice", "roll die", "dice roll"].any(|x| x == line) { return .Some((.Dice { count: 1, sides: 6 }, true)) }
+    if words.len() == 2u64 && first == "roll" { return dice_of(words[1u64]).map { move d => (d, true) } }
+    if words.len() == 1u64 { if dice_of(first) is .Some(d) { return .Some((d, true)) } }
+    if !all.contains("random") { return .None }
+    let rest: Vec<str> = if first == "number" { [words[i].clone() for i in 1..words.len()] } else { words.clone() }
+    if rest.len() == 0u64 { return .Some((.Number { from: 1, to: 100 }, true)) }
+    ends_of(rest).map { move n => (n, true) }
+}
+
+/// `n` characters with a capital, a small letter and a digit among them.
+priv fn password_from(mut d: Draw, n: u64) -> Option<str> {
+    loop {
+        let out = ""
+        let (large, small, digit) = (false, false, false)
+        for i in 0..n {
+            if i % (PASSWORD_PART + 1u64) == PASSWORD_PART && i + 1u64 < n {
+                out.push("-")
+                continue
+            }
+            let .Some(at) = d.below(PASSWORD_LETTERS.len()) else { return .None }
+            let b = PASSWORD_LETTERS.byte(at)
+            if b < 58u8 { digit = true } else if b < 91u8 { large = true } else { small = true }
+            std.text.push_scalar(mut out, b.to_u32())
+        }
+        if large && small && digit { return .Some(out) }
+    }
+}
+
+priv fn uuid_from(mut d: Draw) -> Option<str> {
+    let hex = "0123456789abcdef"
+    let out = ""
+    for i in 0..32 {
+        if i == 8 || i == 12 || i == 16 || i == 20 { out.push("-") }
+        let .Some(digit) = d.below(16u64) else { return .None }
+        // The version, and the variant that goes with it.
+        let v = if i == 12 { 4u64 } else if i == 16 { 8u64 + digit % 4u64 } else { digit }
+        std.text.push_scalar(mut out, hex.byte(v).to_u32())
+    }
+    .Some(out)
+}
+
+/// The answer to `w` and what to say beside it.
+pub fn made_up(w: Wish, bytes: Vec<u8>) -> Option<(str, str)> {
+    let d = Draw { bytes: bytes.clone() }
+    match w {
+        .Password(n) => password_from(mut d, n).map { move p => (p, "$n characters") }
+        .Pin(n) => {
+            let out = ""
+            for _ in 0..n {
+                let .Some(digit) = d.below(10u64) else { return .None }
+                out.push("$digit")
+            }
+            .Some((out, "$n digits"))
+        }
+        .Uuid => uuid_from(mut d).map { move id => (id, "Version 4") }
+        .Number { from, to } => d.below((to - from).to_u64() + 1u64).map { move n => ("${from + n.to_i64()}", "$from to $to") }
+        .Coin => d.below(2u64).map { move n => (if n == 0u64 { "Heads" } else { "Tails" }, "") }
+        .Dice { count, sides } => {
+            let sum: u64 = 0
+            let each: Vec<str> = []
+            for _ in 0..count {
+                let .Some(n) = d.below(sides) else { return .None }
+                sum += n + 1u64
+                each.push("${n + 1u64}")
+            }
+            .Some(("$sum", if count == 1u64 { "1 to $sides" } else { std.text.join(each, " + ") }))
+        }
+    }
+}
+
+/// The row for something to make up, above everything else only when that is clearly what is meant.
+pub fn made_row(mut s: State, typed: str, sure: i64) -> Option<ResultItem> {
+    let .Some((wish, clear)) = wish_of(typed) else { return .None }
+    s.chance.wanted = true
+    let .Some((text, note)) = made_up(wish, s.chance.bytes) else { return .None }
+    if wish is .Password(_) | .Pin(_) { s.chance.secret = text.clone() }
+    .Some(ResultItem { kind: .Calculator, title: text.clone(), note, payload: "dice", action: .Copy(text), score: if clear { sure } else { 1 }, section: "Answer" })
+}
+
+/// Get the random bytes once something needs them. The self-check always gets the same.
+fn poll_chance(mut s: State) needs { std.sys.Random } {
+    if !s.chance.wanted || s.chance.bytes.len() > 0u64 { return }
+    s.chance.wanted = false
+    s.chance.bytes = if s.sandbox { [(i * 73u64 % 251u64).to_u8() for i in 0u64..CHANCE_BYTES] } else { (try std.sys.Random.bytes(CHANCE_BYTES)).ok() ?? Vec.filled<u8>(0u64, 0u8) }
+    if s.chance.bytes.len() == 0u64 { return }
+    rebuild(mut s)
+    s.dirty = true
+}
+
+/// Make up another one in place of what is shown.
+pub fn make_another(mut s: State) {
+    s.chance = Chance {}
+    rebuild(mut s)
+}

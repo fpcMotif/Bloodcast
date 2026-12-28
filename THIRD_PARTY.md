@@ -3,7 +3,7 @@
 ## IconMCP icons
 
 `native/icons.inc` holds icons from [iconmcp.com](https://iconmcp.com). The bolt in the app icon,
-`assets/Bloodcast.icon`, and in `native/bloodcast_mac.m` comes from there too. They are used under this
+`assets/Bloodcast.icon`, and in `native/mac/bloodcast_mac.m` comes from there too. They are used under this
 license:
 
 > MIT License

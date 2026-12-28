@@ -2,7 +2,7 @@
 ///
 /// It posts input into the window queues and reports PASS or FAIL for each
 /// expectation on stderr. It works on made-up data in a sandbox: the user's files are neither read nor
-/// written, nothing is opened or run, and the clipboard and the shortcut are left alone.
+/// written, nothing is opened, only one `echo` runs, and the clipboard and the shortcut are left alone.
 namespace bloodcast
 
 /// Time for macOS to deliver a step's input and show what it did.
@@ -28,10 +28,10 @@ fn load_fixture(mut s: State) needs { std.sys.Fs } {
     s.home = "/Users/you"
     add_apps_from(mut s.apps, "/System/Applications", 1u64)
     settle_apps(mut s.apps, s.home)
-    s.system = builtin_system()
-    s.settings = settings_panes()
+    s.system = builtin_system(s.os)
+    s.settings = settings_panes(s.os)
     let skipped: Vec<u64> = []
-    s.commands = parse_commands(DEFAULT_COMMANDS, mut skipped)
+    s.commands = parse_commands(default_commands(s.os, s.os.own_folder()), mut skipped)
     s.commands.push(CommandEntry { name: "Free disk space", kind: "shell", value: "df -h / | pbcopy" })
     let texts: Vec<(str, str)> = [("Address", "1 Infinite Loop\nCupertino, CA 95014"), ("Reply: thanks", "Thank you for the report. I will look into it this week."), ("Signature", "Kind regards,\nYou")]
     for t in texts { s.snippets.push(SnippetEntry { name: t.0.clone(), preview: preview_of(t.1), body: t.1.clone() }) }
@@ -39,6 +39,7 @@ fn load_fixture(mut s: State) needs { std.sys.Fs } {
     for i in 0..clips.len() { s.clipboard.push(Clip { text: clips[i].0.clone(), at: s.now - 90 * (i.to_i64() + 1), from: clips[i].1.clone() }) }
     for name in ["Notes", "Calendar"] { s.habits.push(Habit { key: "app:/System/Applications/$name.app", heat: 3.0, at: s.now }) }
     s.bindings = [Binding { target: "view:clipboard", alias: "cb", shortcut: "shift+cmd+v" }, Binding { target: "app:/System/Applications/Notes.app", alias: "nt" }]
+    settle_snippets(mut s.snippets)
     s.can_paste = true
     s.front_app = "Notes"
     rebuild(mut s)
@@ -74,7 +75,7 @@ fn expect(mut c: SelfCheck, name: str, ok: bool) needs { Native, std.sys.Stdio }
 fn icons_complete() -> bool needs { Native } {
     let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "choose", "clipboard", "command", "equals", "external-link", "file-text", "globe", "info", "link", "more", "out", "return", "search", "sliders", "terminal"]
     for c in builtin_commands() { names.push(c.value.clone()) }
-    for e in builtin_system() { names.push(e.symbol.clone()) }
+    for e in builtin_system(this_os()) { names.push(e.symbol.clone()) }
     let bytes = Vec.filled<u8>(4096u64, 0u8)
     for n in names {
         if Native.draw_icon(1u64, 16.0, 16.0, 1.0, 0xFFFFFFu32, n, mut bytes) != 16u64 { return false }
@@ -163,6 +164,7 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         50 => p.visible
         51 => s.results.len() > 0u64 && shows_picture(s)
         55 => s.headless || Native.looking() == 0u64
+        74 => s.showing.over
         _ => true
     }
     if !there && now < c.due + 5000000000u64 { return }
@@ -500,7 +502,7 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         61 => post_text(p.sh, "search google"),
         62 => post_key(p.sh, 13),
         63 => {
-            expect(mut c, "a link with a placeholder asks what to put there", s.asking.name == "Search Google" && s.query == "" && c.dropped == 2u64)
+            expect(mut c, "a link with a placeholder asks what to put there", s.asking.what.name == "Search Google" && s.query == "" && c.dropped == 2u64)
             post_text(p.sh, "blood")
         }
         64 => {
@@ -514,7 +516,7 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             post_click(p.sh, files.x + files.w / 2.0, files.y + files.h / 2.0)
         }
         66 => {
-            expect(mut c, "the button of a view opens it", p.visible && s.mode is .Files && s.asking.link == "")
+            expect(mut c, "the button of a view opens it", p.visible && s.mode is .Files && !is_asking(s))
             let _ = p.sh.post_event(ui.engine.EV_KEY, 1u32, 112, 0)
         }
         67 => {
@@ -524,6 +526,76 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         }
         68 => {
             expect(mut c, "and Return narrows the view to that", !s.menu.open && s.mode is .Files && s.only == "t" && c.dropped == 3u64)
+            s.prefs.clipboard = true
+            for t in ["third", "second", "first"] { clipboard_push(mut s.clipboard, Clip { text: t.clone(), at: s.now, from: "Notes" }) }
+            update(mut s, .SetMode(.Clipboard))
+            update(mut s, .Move(1))
+            s.dirty = true
+            let _ = p.sh.post_event(ui.engine.EV_KEY, 1u32, 102, 0)
+        }
+        69 => {
+            expect(mut c, "Cmd+F pins a copy to the top", s.results.len() == 3u64 && s.results[0].title == "second" && s.results[0].section == "Pinned" && s.sel == 0u64)
+            save_palette(mut c, s, p, "29-pinned")
+            let body = "Hello {argument name=\"who\"}, see you {argument name=\"day\" options=\"today, tomorrow, on Friday\"} at the {argument name=\"place\" default=\"office\"}."
+            s.snippets.push(SnippetEntry { name: "Meeting", preview: preview_of(body), body })
+            settle_snippets(mut s.snippets)
+            update(mut s, .SetMode(.Snippets))
+            update(mut s, .SetQuery("meeting"))
+            s.dirty = true
+        }
+        70 => {
+            save_palette(mut c, s, p, "30-placeholders")
+            post_key(p.sh, 13)
+        }
+        71 => {
+            expect(mut c, "a snippet asks what to fill in", is_asking(s) && field_hint(s) == "Meeting: who (1 of 3)…" && c.dropped == 3u64)
+            post_text(p.sh, "Ann")
+            post_key(p.sh, 13)
+        }
+        72 => {
+            expect(mut c, "and offers what there is to choose from", s.results.len() == 3u64 && s.query == "")
+            save_palette(mut c, s, p, "31-choices")
+            post_key(p.sh, 63233)
+            post_key(p.sh, 13)
+            post_key(p.sh, 13)
+        }
+        73 => {
+            expect(mut c, "and is used after the last answer", c.dropped == 4u64)
+            let sh = Shell { name: "Free disk space", command: "echo 'Size   Used   Avail'; echo '460G   212G   231G'; echo oops >&2; exit 3", users: true, printed: .Shown }
+            // The one thing that runs here, because nothing else shows that what it prints arrives.
+            let run = Native.run(1u64, 2u64, sh.command)
+            started(mut s, run, sh.name, .Showing)
+            show_printed(mut s, sh, run)
+            s.dirty = true
+        }
+        74 => {
+            expect(mut c, "what a command prints is shown, and that it failed", s.showing.over && s.showing.code == 3u64 && s.results.len() == 3u64 && s.results[1].title == "460G   212G   231G" && s.status_bad)
+            save_palette(mut c, s, p, "32-printed")
+            let mine = words_of("")
+            let french = words_of("fr-FR") ?? DateWords {}
+            expect(mut c, "macOS says how dates are written", mine is .Some(_) && french.days[0] == "lundi" && french.months[11] == "décembre" && words_of("xx-XX") is .None && words_of("tlh") is .None)
+            update(mut s, .SetMode(.Menus))
+            s.dirty = true
+        }
+        75 => {
+            expect(mut c, "Menu Items lists what the app in front has", s.app_menus.state is .Read && s.results.len() == 7u64)
+            save_palette(mut c, s, p, "33-menus")
+            post_text(p.sh, "folders")
+        }
+        76 => {
+            expect(mut c, "typing finds a menu item", s.results.len() == 1u64 && s.results[0].title == "Show Folders")
+            post_key(p.sh, 13)
+        }
+        77 => {
+            expect(mut c, "Return chooses it once", c.dropped == 5u64)
+            update(mut s, .SetQuery(""))
+            s.app_menus = AppMenus { state: .Denied }
+            rebuild(mut s)
+            s.dirty = true
+        }
+        78 => {
+            expect(mut c, "without the permission one row asks for it", s.results.len() == 1u64 && s.results[0].action is .AllowPaste)
+            save_palette(mut c, s, p, "34-menus-not-allowed")
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)
@@ -542,7 +614,7 @@ fn made_up_import(mut s: State) {
         Exported { name: "GitHub", body: "https://github.com/explore" }
         Exported { name: "DuckDuckGo", body: "https://duckduckgo.com/?q={argument}" }
         Exported { name: "Long", body: "https://example.com/a/long/address/that/goes/on/over/more/than/one/line/so/that/it/has/to/wrap?and=on&then=some", extra: "Safari" }
-        Exported { name: "Paste into a search", body: "https://example.com/{clipboard}" }
+        Exported { name: "Paste into a search", body: "https://example.com/{selection}" }
     ]
     let own = Own { commands: "GitHub\turl\thttps://github.com\n" }
     p.known = known_of(.Links, own)

@@ -10,7 +10,7 @@ test "parse_commands skips comments, blank lines, and malformed rows" {
     assert bad == [4u64, 5u64, 7u64]
     bad.clear()
     assert parse_commands("", mut bad).len() == 0u64
-    assert parse_commands(DEFAULT_COMMANDS, mut bad).len() == 4u64 && bad.len() == 0u64
+    assert parse_commands(default_commands(.Mac, "~/.bloodcast"), mut bad).len() == 4u64 && bad.len() == 0u64
 }
 
 test "preview_of collapses whitespace and caps length" {
@@ -50,7 +50,7 @@ test "strip_suffix removes app and snippet extensions" {
 }
 
 test "built-in sources are complete" {
-    let sys = builtin_system()
+    let sys = builtin_system(.Mac)
     assert sys.len() == 10u64
     for i in 0..sys.len() {
         assert sys[i].name.len() > 0u64
@@ -58,7 +58,7 @@ test "built-in sources are complete" {
         assert sys[i].symbol.len() > 0u64
     }
     let cmds = builtin_commands()
-    assert cmds.len() == 6u64 && cmds[0u64].kind == "clipboard" && cmds[3u64].kind == "snippets" && cmds[4u64].kind == "settings" && cmds[5u64].kind == "reload"
+    assert cmds.len() == 7u64 && cmds[0u64].kind == "clipboard" && cmds[3u64].kind == "snippets" && cmds[4u64].kind == "menus" && cmds[5u64].kind == "settings" && cmds[6u64].kind == "reload"
     for en in sys {
         let ends = en.name == "Restart" || en.name == "Shut Down" || en.name == "Log Out" || en.name == "Empty Trash"
         assert en.confirm == ends
@@ -74,7 +74,7 @@ test "scan_apps indexes bundles, subfolders, and ignores plain files" {
         std.sys.Fs.make_dir_all("/System/Applications/Notes.app")?
         std.sys.Fs.make_dir_all("/home/tester/Applications/Extra.app")?
         std.sys.Fs.write("/Applications/readme.txt", [1u8])?
-        let apps = scan_apps()
+        let apps = scan_apps(.Mac)
         assert apps.len() == 4u64
         assert apps[0u64].name == "Extra"
         assert apps[1u64].name == "Notes"
@@ -91,7 +91,7 @@ test "load_commands seeds defaults and reloads edited files" {
         let first = load_commands(mut bad)
         assert first.len() == 4u64
         assert load_commands(mut bad).len() == 4u64
-        std.sys.write_text("/home/tester/.bloodcast/commands.tsv", "Mine\tshell\techo hi\n")?
+        std.sys.write_text("${tester()}/commands.tsv", "Mine\tshell\techo hi\n")?
         let edited = load_commands(mut bad)
         assert edited.len() == 1u64 && edited[0u64].name == "Mine" && edited[0u64].kind == "shell"
     }
@@ -103,10 +103,10 @@ test "load_snippets seeds a welcome note and reads md and txt files" {
         let bad: Vec<str> = []
         let first = load_snippets(mut bad)
         assert first.len() == 1u64 && first[0u64].name == "Welcome"
-        std.sys.write_text("/home/tester/.bloodcast/snippets/Reply.md", "Hello there\n")?
-        std.sys.write_text("/home/tester/.bloodcast/snippets/Note.txt", "Plain text")?
-        std.sys.write_text("/home/tester/.bloodcast/snippets/Empty.txt", "  \n")?
-        std.sys.write_text("/home/tester/.bloodcast/snippets/ignore.json", "{}")?
+        std.sys.write_text("${tester()}/snippets/Reply.md", "Hello there\n")?
+        std.sys.write_text("${tester()}/snippets/Note.txt", "Plain text")?
+        std.sys.write_text("${tester()}/snippets/Empty.txt", "  \n")?
+        std.sys.write_text("${tester()}/snippets/ignore.json", "{}")?
         let more = load_snippets(mut bad)
         assert more.len() == 3u64
         let seen_reply = false
@@ -128,8 +128,8 @@ test "load_snippets seeds a welcome note and reads md and txt files" {
 test "commands survive Windows line ends, a byte order mark, capitals and lined-up tabs" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         std.sys.Env.Test.set("HOME", "/home/tester")
-        std.sys.Fs.make_dir_all("/home/tester/.bloodcast")?
-        std.sys.write_text("/home/tester/.bloodcast/commands.tsv", "\u{FEFF}Mail\tURL\tmailto:a@b.c\r\nBuild\t\tShell\t\tmake all\r\noops\r\n")?
+        std.sys.Fs.make_dir_all(tester())?
+        std.sys.write_text("${tester()}/commands.tsv", "\u{FEFF}Mail\tURL\tmailto:a@b.c\r\nBuild\t\tShell\t\tmake all\r\noops\r\n")?
         let bad: Vec<str> = []
         let rows = load_commands(mut bad)
         assert rows.len() == 2u64
@@ -144,10 +144,10 @@ test "snippets are found by any capitals, in order, and bad ones are named" {
     assert snippet_name(".hidden.md") == "" && snippet_name("x.json") == "" && snippet_name(".md") == ""
     provide { std.sys.Env.Test, std.sys.MemFs } {
         std.sys.Env.Test.set("HOME", "/home/tester")
-        std.sys.Fs.make_dir_all("/home/tester/.bloodcast/snippets")?
-        std.sys.write_text("/home/tester/.bloodcast/snippets/b.txt", "second")?
-        std.sys.write_text("/home/tester/.bloodcast/snippets/A.MD", "first")?
-        std.sys.Fs.write("/home/tester/.bloodcast/snippets/broken.md", [0xFFu8, 0xFEu8])?
+        std.sys.Fs.make_dir_all("${tester()}/snippets")?
+        std.sys.write_text("${tester()}/snippets/b.txt", "second")?
+        std.sys.write_text("${tester()}/snippets/A.MD", "first")?
+        std.sys.Fs.write("${tester()}/snippets/broken.md", [0xFFu8, 0xFEu8])?
         let bad: Vec<str> = []
         let got = load_snippets(mut bad)
         assert got.len() == 2u64 && got[0].name == "A" && got[1].name == "b"
@@ -205,8 +205,8 @@ test "a shell command keeps the tabs in it, and a note after a link is not part 
 test "a snippet does not start with a byte order mark" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         std.sys.Env.Test.set("HOME", "/home/tester")
-        std.sys.Fs.make_dir_all("/home/tester/.bloodcast/snippets")?
-        std.sys.write_text("/home/tester/.bloodcast/snippets/a.txt", "\u{FEFF}Hello")?
+        std.sys.Fs.make_dir_all("${tester()}/snippets")?
+        std.sys.write_text("${tester()}/snippets/a.txt", "\u{FEFF}Hello")?
         let bad: Vec<str> = []
         assert load_snippets(mut bad)[0].body == "Hello" && bad.len() == 0u64
     }
@@ -215,8 +215,8 @@ test "a snippet does not start with a byte order mark" {
 test "a snippets folder that can't be read is reported" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         std.sys.Env.Test.set("HOME", "/home/tester")
-        std.sys.Fs.make_dir_all("/home/tester/.bloodcast")?
-        std.sys.write_text("/home/tester/.bloodcast/snippets", "a file")?
+        std.sys.Fs.make_dir_all(tester())?
+        std.sys.write_text("${tester()}/snippets", "a file")?
         let bad: Vec<str> = []
         assert load_snippets(mut bad).len() == 0u64 && bad.len() == 1u64
     }
@@ -236,6 +236,6 @@ test "an app and a link to it are one, and a link to nothing is none" {
         std.sys.Fs.symlink("/Applications/Mail.app", "/home/tester/Applications/Mail.app")?
         std.sys.Fs.symlink("/hidden/Safari.app", "/Applications/Safari.app")?
         std.sys.Fs.symlink("/gone/Old.app", "/Applications/Old.app")?
-        assert std.text.join([a.path.clone() for a in scan_apps()], " ") == "/Applications/Mail.app /Applications/Safari.app"
+        assert std.text.join([a.path.clone() for a in scan_apps(.Mac)], " ") == "/Applications/Mail.app /Applications/Safari.app"
     }
 }

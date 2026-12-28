@@ -1,4 +1,4 @@
-/// The AppKit side of Bloodcast, implemented in `native/bloodcast_mac.m`.
+/// The AppKit side of Bloodcast, implemented in `native/mac`.
 namespace bloodcast
 
 const SCRIM_ALPHA: f32 = 0.80
@@ -68,7 +68,9 @@ extern service Native {
     fn quit_app(path: [u8]) -> u64 = "bloodcast_quit_app"
     fn open(as_text: u64, what: [u8]) -> u64 = "bloodcast_open"
     fn reveal(path: [u8]) -> u64 = "bloodcast_reveal"
-    fn run(own_rights: u64, command: [u8]) -> u64 = "bloodcast_run"
+    fn run(own_rights: u64, keep: u64, command: [u8]) -> u64 = "bloodcast_run"
+    fn run_over() -> u64 = "bloodcast_run_over"
+    fn run_text(run: u64, mut out: [u8]) -> u64 = "bloodcast_run_text"
     fn run_failure() -> u64 = "bloodcast_run_failure"
     fn clipboard_stamp() -> i64 = "bloodcast_clipboard_stamp"
     fn clipboard_text(stamp: i64, mut out: [u8]) -> i64 = "bloodcast_clipboard_text"
@@ -81,13 +83,14 @@ extern service Native {
     fn version(mut out: [u8]) -> u64 = "bloodcast_version"
     fn app_name(path: [u8], mut out: [u8]) -> u64 = "bloodcast_app_name"
     fn utc_offset() -> i64 = "bloodcast_utc_offset"
+    fn date_words(locale: [u8], mut out: [u8]) -> u64 = "bloodcast_date_words"
     fn front_app(remember: u64, mut out: [u8]) -> u64 = "bloodcast_front_app"
     fn target() -> i64 = "bloodcast_target"
     fn paste_rights() -> u64 = "bloodcast_paste_rights"
     fn can_paste() -> u64 = "bloodcast_can_paste"
     fn ask_paste() -> u64 = "bloodcast_ask_paste"
     fn step_aside() = "bloodcast_step_aside"
-    fn paste() -> u64 = "bloodcast_paste"
+    fn paste(back: i64) -> u64 = "bloodcast_paste"
     fn tell(text: [u8]) = "bloodcast_tell"
     fn key_code(ch: u64, cmd: u64, fallback: u64) -> u64 = "bloodcast_key_code"
     fn shortcut_taken(code: u64, mods: u64) -> u64 = "bloodcast_shortcut_taken"
@@ -95,6 +98,10 @@ extern service Native {
     fn scale(settings: u64) -> f32 = "bloodcast_scale"
     fn name_key(name: [u8], mut out: [u8]) -> u64 = "bloodcast_name_key"
     fn draw_icon(kind: u64, box: f32, pt: f32, scale: f32, ink: u32, name: [u8], mut out: [u8]) -> u64 = "bloodcast_draw_icon"
+    fn menus_read() -> u64 = "bloodcast_menus_read"
+    fn menus_found(mut out: [u8]) -> u64 = "bloodcast_menus_found"
+    fn menus_drop() = "bloodcast_menus_drop"
+    fn menus_choose(id: u64, sorry: [u8]) -> u64 = "bloodcast_menus_choose"
     fn photograph(settings: u64, path: [u8]) -> u64 = "bloodcast_photograph"
 }
 

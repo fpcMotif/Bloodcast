@@ -1,0 +1,625 @@
+/// What `{date}`, `{clipboard}` and the like in a snippet, a link or a command stand for, and filling them in.
+/// Anything in braces that is not known stays as it is written, and so does what follows a backslash.
+namespace bloodcast
+
+/// One placeholder.
+@derive(Eq)
+pub struct Mark {
+    /// `clipboard`, `date`, `time`, `datetime`, `day`, `uuid`, `cursor`, `argument` or `snippet`.
+    pub word: str
+    /// As it is written, with its braces.
+    pub text: str
+    pub name: str = ""
+    /// What an answer belongs to. Marks with the same one ask once.
+    pub key: str = ""
+    pub offset: str = ""
+    pub format: str = ""
+    pub locale: str = ""
+    pub choices: Vec<str> = []
+    pub otherwise: Option<str> = Option.None
+    /// `uppercase` and the like, in order.
+    pub changes: Vec<str> = []
+}
+
+@derive(Eq)
+pub enum Piece {
+    Plain(str)
+    Fill(Mark)
+}
+
+/// Something to ask before a text can be filled in.
+@derive(Eq)
+pub struct Question {
+    pub key: str
+    /// What to call it, or `""` when it has no name.
+    pub name: str = ""
+    pub choices: Vec<str> = []
+    pub otherwise: Option<str> = Option.None
+}
+
+/// Names of months and days, and how the user writes a date and a time, as Unicode patterns.
+@derive(Eq)
+pub struct DateWords {
+    pub months: Vec<str> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    pub short_months: Vec<str> = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    /// From Monday on.
+    pub days: Vec<str> = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    pub short_days: Vec<str> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    pub halves: Vec<str> = ["AM", "PM"]
+    pub date: str = "d MMM yyyy"
+    pub time: str = "HH:mm"
+    pub both: str = "d MMM yyyy, HH:mm"
+}
+
+/// Everything that a text is filled in with.
+pub struct Given {
+    /// Wall clock in seconds, and how far local time is ahead of UTC.
+    pub now: i64 = 0
+    pub utc_offset: i64 = 0
+    /// By locale. `""` is the user's own.
+    pub words: Vec<(str, DateWords)> = []
+    /// Copied texts, newest first.
+    pub copies: Vec<str> = []
+    /// As many as there are `{uuid}`.
+    pub ids: Vec<str> = []
+    /// By the key of their question.
+    pub answers: Vec<(str, str)> = []
+}
+
+/// What the text is for, which says how a value has to be written in it.
+@derive(Copy, Eq, Show)
+pub enum Into {
+    Text
+    /// An address, where values are percent-encoded.
+    Link
+    /// A path, or something else that takes values as they are.
+    Path
+    /// A command line, where a value must never be run.
+    Shell
+}
+
+pub struct Filled {
+    pub text: str = ""
+    /// How many characters come after `{cursor}`, less than 0 where text runs from right to left.
+    pub back: i64 = 0
+}
+
+priv const MARKS: [str; 9] = ["clipboard", "date", "time", "datetime", "day", "uuid", "cursor", "argument", "snippet"]
+priv const CHANGES: [str; 6] = ["uppercase", "lowercase", "trim", "percent-encode", "json-stringify", "raw"]
+
+// Reading
+
+priv fn is_blank(b: u8) -> bool { b == 32u8 || b == 9u8 }
+
+/// A word with what belongs to it: what stands between blanks, with quotes that can hold blanks.
+priv struct Words {
+    list: Vec<str>
+    /// Where the closing brace is.
+    end: u64
+}
+
+/// What is between the brace at `open` and the one that closes it, with `|` as a word of its own. `None` when
+/// that is on another line, or a quote stays open.
+priv fn words_in(text: str, open: u64) -> Option<Words> {
+    let list: Vec<str> = []
+    let from = open + 1u64
+    let at = from
+    while at < text.len() {
+        let b = text.byte(at)
+        if b == 10u8 || b == 13u8 || b == 123u8 { return .None }
+        if is_blank(b) || b == 124u8 || b == 125u8 {
+            if at > from { list.push(text[from..at].clone()) }
+            if b == 125u8 { return .Some(Words { list, end: at }) }
+            if b == 124u8 { list.push("|") }
+            from = at + 1u64
+        } else if b == 34u8 {
+            let .Some(close) = (try text.find_from("\"", at + 1u64)).ok() else { return .None }
+            if text[at..close].contains("\n") { return .None }
+            at = close
+        }
+        at += 1u64
+    }
+    .None
+}
+
+priv fn bare_value(text: str) -> str {
+    if text.len() >= 2u64 && text.starts_with("\"") && text.ends_with("\"") { text[1u64..text.len() - 1u64].clone() } else { text.clone() }
+}
+
+/// The placeholder that starts at the brace at `open`, or `None`.
+pub fn mark_at(text: str, open: u64) -> Option<Mark> {
+    let .Some(words) = words_in(text, open) else { return .None }
+    if words.list.len() == 0u64 { return .None }
+    // Two braces on each side are the placeholders of other programs.
+    if open > 0u64 && text.byte(open - 1u64) == 123u8 && words.end + 1u64 < text.len() && text.byte(words.end + 1u64) == 125u8 { return .None }
+    let word = std.text.ascii_lower_str(words.list[0u64])
+    let m = Mark { word, text: text[open..words.end + 1u64].clone() }
+    if m.word == "query" {
+        m.word = "argument"
+        m.name = "query"
+    }
+    let known = false
+    for k in MARKS { if k == m.word { known = true } }
+    if !known { return .None }
+    let dated = m.word == "date" || m.word == "time" || m.word == "datetime" || m.word == "day"
+    let changing = false
+    let due = false
+    for i in 1..words.list.len() {
+        let w = words.list[i]
+        if w == "|" {
+            if due { return .None }
+            changing = true
+            due = true
+            continue
+        }
+        if changing {
+            let change = std.text.ascii_lower_str(w)
+            let there = false
+            for c in CHANGES { if c == change { there = true } }
+            if !there || !due { return .None }
+            m.changes.push(change)
+            due = false
+            continue
+        }
+        let .Some(eq) = (try w.find("=")).ok() else { return .None }
+        let value = bare_value(w[eq + 1u64..].clone())
+        match w[0u64..eq] {
+            "offset" => {
+                if !(dated && offsets_in(value) is .Some(_)) && !(m.word == "clipboard" && (try std.num.parse_u64(value)).ok() is .Some(_)) { return .None }
+                m.offset = value
+            }
+            "format" => {
+                if !dated { return .None }
+                m.format = value
+            }
+            "locale" => {
+                if !dated { return .None }
+                m.locale = value
+            }
+            "name" => {
+                if m.word != "argument" && m.word != "snippet" { return .None }
+                m.name = value.trim()
+            }
+            "default" => {
+                if m.word != "argument" { return .None }
+                m.otherwise = .Some(value)
+            }
+            "options" => {
+                if m.word != "argument" { return .None }
+                for o in value.split(",") { if o.trim().len() > 0u64 && !m.choices.contains(o.trim()) { m.choices.push(o.trim()) } }
+            }
+            _ => return .None
+        }
+    }
+    if due || (m.word == "snippet" && (m.name.len() == 0u64 || m.changes.len() > 0u64)) { return .None }
+    .Some(m)
+}
+
+pub fn read_pieces(text: str) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let plain = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    loop {
+        let open = text.find_from("{", at) ?? text.len()
+        if open == text.len() { break }
+        at = open + 1u64
+        let .Some(m) = mark_at(text, open) else { continue }
+        at = open + m.text.len()
+        if open > from && text.byte(open - 1u64) == 92u8 {
+            // `\{date}` is how to write {date}.
+            plain.push(text[from..open - 1u64])
+            plain.push(m.text)
+        } else {
+            plain.push(text[from..open])
+            if plain.len() > 0u64 { out.push(.Plain(plain.clone())) }
+            plain = ""
+            out.push(.Fill(m))
+        }
+        from = at
+    }
+    plain.push(text[from..])
+    if plain.len() > 0u64 { out.push(.Plain(plain)) }
+    out
+}
+
+/// Take `text` apart. Each `{snippet name="…"}` gives way to that snippet, whose own ones stay as they are
+/// written: two snippets could name each other.
+pub fn pieces_of(text: str, snippets: Vec<SnippetEntry>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for p in read_pieces(text) {
+        match p {
+            .Fill(m) => {
+                if m.word != "snippet" {
+                    out.push(p.clone())
+                    continue
+                }
+                let .Some(at) = snippets.find_index(|s| same_alias(s.name, file_name_of(m.name))) else {
+                    out.push(.Plain(m.text.clone()))
+                    continue
+                }
+                for inner in read_pieces(snippets[at].body) { out.push(match inner { .Fill(i) => if i.word == "snippet" { Piece.Plain(i.text.clone()) } else { inner.clone() }, .Plain(_) => inner.clone() }) }
+            }
+            .Plain(_) => out.push(p.clone())
+        }
+    }
+    // Every one without a name asks for something of its own.
+    let unnamed: u64 = 0
+    for i in 0..out.len() {
+        let .Fill(found) = out[i] else { continue }
+        if found.word != "argument" { continue }
+        let m = found.clone()
+        if m.name.len() == 0u64 { unnamed += 1u64 }
+        m.key = if m.name.len() == 0u64 { "$unnamed" } else { "=${std.text.lower(m.name)}" }
+        out[i] = .Fill(m)
+    }
+    out
+}
+
+/// Whether anything in `text` is filled in.
+pub fn has_marks(text: str) -> bool {
+    if !text.contains("{") { return false }
+    for p in read_pieces(text) { if p is .Fill(_) { return true } }
+    false
+}
+
+/// `text` so that it comes out as it is.
+pub fn as_written(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    loop {
+        let open = text.find_from("{", at) ?? text.len()
+        if open == text.len() { break }
+        at = open + 1u64
+        let .Some(m) = mark_at(text, open) else { continue }
+        out.push(text[from..open])
+        out.push("\\")
+        out.push(m.text)
+        at = open + m.text.len()
+        from = at
+    }
+    out.push(text[from..])
+    out
+}
+
+/// What has to be asked, in the order it is written.
+pub fn questions_of(pieces: Vec<Piece>) -> Vec<Question> {
+    let out: Vec<Question> = []
+    for p in pieces {
+        let .Fill(m) = p else { continue }
+        if m.word != "argument" { continue }
+        if out.find_index(|q| q.key == m.key) is .Some(at) {
+            // It is enough to say it once.
+            if out[at].choices.len() == 0u64 { out[at].choices = m.choices.clone() }
+            if out[at].otherwise is .None { out[at].otherwise = m.otherwise.clone() }
+        } else {
+            out.push(Question { key: m.key.clone(), name: m.name.clone(), choices: m.choices.clone(), otherwise: m.otherwise.clone() })
+        }
+    }
+    out
+}
+
+/// Whether filling in takes anything that has to be looked up at that moment, such as the time.
+pub fn needs_now(pieces: Vec<Piece>) -> bool {
+    for p in pieces { if p is .Fill(m) { if m.word != "argument" { return true } } }
+    false
+}
+
+/// How often `word` is there.
+pub fn mark_count(pieces: Vec<Piece>, word: str) -> u64 {
+    let n: u64 = 0
+    for p in pieces { if p is .Fill(m) { if m.word == word { n += 1u64 } } }
+    n
+}
+
+/// The number of the oldest copy that is filled in. The newest is 0.
+pub fn oldest_copy(pieces: Vec<Piece>) -> u64 {
+    let most: u64 = 0
+    for p in pieces {
+        let .Fill(m) = p else { continue }
+        if m.word != "clipboard" { continue }
+        let n: u64 = (try std.num.parse_u64(m.offset)).ok() ?? 0u64
+        if n > most { most = n }
+    }
+    most
+}
+
+/// Whether the text starts with something that was copied.
+pub fn starts_with_copy(pieces: Vec<Piece>) -> bool {
+    if pieces.len() == 0u64 { return false }
+    if pieces[0u64] is .Fill(m) { m.word == "clipboard" } else { false }
+}
+
+/// Go on with the history after what is on the clipboard now, up to number `most`.
+pub fn add_copies(mut out: Vec<str>, history: Vec<Clip>, most: u64) {
+    let now = if out.len() > 0u64 { out[0u64].clone() } else { "" }
+    for c in history {
+        if out.len() > most { return }
+        if c.image.id == 0u64 && c.text != now { out.push(c.text.clone()) }
+    }
+}
+
+/// The locales that dates are written in. `""` is the user's own.
+pub fn locales_of(pieces: Vec<Piece>) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in pieces {
+        let .Fill(m) = p else { continue }
+        if (m.word == "date" || m.word == "time" || m.word == "datetime" || m.word == "day") && !out.contains(m.locale) { out.push(m.locale.clone()) }
+    }
+    out
+}
+
+/// What is filled in, in words, such as "date, clipboard".
+pub fn marks_in_words(pieces: Vec<Piece>) -> str {
+    let out: Vec<str> = []
+    for p in pieces {
+        let .Fill(m) = p else { continue }
+        let word = match m.word {
+            "argument" => if m.name.len() > 0u64 { m.name.clone() } else { "what you type" }
+            "datetime" => "date and time"
+            "uuid" => "UUID"
+            _ => m.word.clone()
+        }
+        if !out.contains(word) { out.push(word) }
+    }
+    std.text.join(out, ", ")
+}
+
+// Dates
+
+/// The steps in an offset such as `+2y -5M`, or `None` when it is not one.
+priv fn offsets_in(text: str) -> Option<Vec<(i64, u8)>> {
+    let out: Vec<(i64, u8)> = []
+    for part in text.split(" ") {
+        if part.len() == 0u64 { continue }
+        if part.len() < 3u64 || part.len() > 8u64 || !(part.starts_with("+") || part.starts_with("-")) { return .None }
+        let unit = part.byte(part.len() - 1u64)
+        if !(unit == 109u8 || unit == 104u8 || unit == 100u8 || unit == 119u8 || unit == 77u8 || unit == 121u8) { return .None }
+        let .Some(n) = (try std.num.parse_u64(part[1u64..part.len() - 1u64])).ok() else { return .None }
+        out.push((if part.starts_with("-") { -n.to_i64() } else { n.to_i64() }, unit))
+    }
+    if out.len() == 0u64 { .None } else { .Some(out) }
+}
+
+/// The local time at `now`, moved by `offset`. Days, months and years are those of the calendar, so that the
+/// time of day stays. What leaves the years 1 to 9999 changes nothing.
+priv fn moment(now: i64, utc_offset: i64, offset: str) -> std.time.DateTime {
+    let steps: Vec<(i64, u8)> = offsets_in(offset) ?? []
+    let seconds: i64 = now
+    for s in steps {
+        if s.1 == 109u8 { seconds += s.0 * 60 }
+        if s.1 == 104u8 { seconds += s.0 * 3600 }
+    }
+    let far = seconds - now > 3000000000 || now - seconds > 3000000000
+    let at = std.time.at_offset(std.time.Timestamp { ns: (if far { now } else { seconds }) * 1000000000 }, utc_offset)
+    for s in steps {
+        let there = match s.1 {
+            100u8 => std.time.add_days_checked(at.date, s.0) ?? at.date
+            119u8 => std.time.add_days_checked(at.date, s.0 * 7) ?? at.date
+            77u8 => std.time.add_months_checked(at.date, s.0) ?? at.date
+            121u8 => std.time.add_months_checked(at.date, s.0 * 12) ?? at.date
+            _ => at.date
+        }
+        if there.year >= 1i32 && there.year <= 9999i32 { at.date = there }
+    }
+    at
+}
+
+priv fn padded(n: i64, width: u64) -> str {
+    let out = "$n"
+    while out.len() < width { out = "0$out" }
+    out
+}
+
+/// Days from Monday, 0 to 6.
+priv fn day_index(d: std.time.Date) -> u64 {
+    match std.time.weekday(d) { .Mon => 0u64, .Tue => 1u64, .Wed => 2u64, .Thu => 3u64, .Fri => 4u64, .Sat => 5u64, .Sun => 6u64 }
+}
+
+/// The ISO week that `d` is in, and the year that this week belongs to.
+priv fn week_of(d: std.time.Date) -> (i64, i64) {
+    // The week belongs to the year of its Thursday.
+    let thursday = std.time.add_days(d, 3 - day_index(d).to_i64())
+    let first = std.time.days_from_civil(std.time.Date { year: thursday.year, month: 1, day: 1 })
+    ((std.time.days_from_civil(thursday) - first) / 7 + 1, thursday.year.to_i64())
+}
+
+priv fn zone_text(utc_offset: i64, colon: bool) -> str {
+    let minutes = (if utc_offset < 0 { -utc_offset } else { utc_offset }) / 60
+    "${if utc_offset < 0 { "-" } else { "+" }}${padded(minutes / 60, 2u64)}${if colon { ":" } else { "" }}${padded(minutes % 60, 2u64)}"
+}
+
+/// `at` in a Unicode pattern such as `yyyy-MM-dd`. Quotes hold text, and two of them are one.
+pub fn format_moment(at: std.time.DateTime, utc_offset: i64, pattern: str, w: DateWords) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < pattern.len() {
+        let b = pattern.byte(i)
+        if b == 39u8 {
+            if i + 1u64 < pattern.len() && pattern.byte(i + 1u64) == 39u8 {
+                out.push("'")
+                i += 2u64
+                continue
+            }
+            i += 1u64
+            while i < pattern.len() {
+                let close = pattern.find_from("'", i) ?? pattern.len()
+                out.push(pattern[i..close])
+                i = close + 1u64
+                if i < pattern.len() && pattern.byte(i) == 39u8 {
+                    out.push("'")
+                    i += 1u64
+                } else { break }
+            }
+            continue
+        }
+        if !((b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8)) {
+            let next = i + 1u64
+            while next < pattern.len() && !pattern.is_char_boundary(next) { next += 1u64 }
+            out.push(pattern[i..next])
+            i = next
+            continue
+        }
+        let end = i
+        while end < pattern.len() && pattern.byte(end) == b { end += 1u64 }
+        let n = end - i
+        let year = at.date.year.to_i64()
+        let month = at.date.month.to_i64()
+        let day = at.date.day.to_i64()
+        let hour = at.time.hour.to_i64()
+        out.push(match pattern[i..i + 1u64] {
+            "y" | "u" => if n == 2u64 { padded(year % 100, 2u64) } else { padded(year, n) }
+            "Y" => if n == 2u64 { padded(week_of(at.date).1 % 100, 2u64) } else { padded(week_of(at.date).1, n) }
+            "M" | "L" => if n >= 5u64 { head_letter(w.months[(month - 1).to_u64()]) } else if n == 4u64 { w.months[(month - 1).to_u64()].clone() } else if n == 3u64 { w.short_months[(month - 1).to_u64()].clone() } else { padded(month, n) }
+            "Q" | "q" => padded((month + 2) / 3, n)
+            "w" => padded(week_of(at.date).0, n)
+            "d" => padded(day, n)
+            "D" => padded(std.time.days_from_civil(at.date) - std.time.days_from_civil(std.time.Date { year: at.date.year, month: 1, day: 1 }) + 1, n)
+            "E" | "c" | "e" => if n >= 5u64 { head_letter(w.days[day_index(at.date)]) } else if n == 4u64 { w.days[day_index(at.date)].clone() } else { w.short_days[day_index(at.date)].clone() }
+            "a" | "b" | "B" => w.halves[if hour < 12 { 0u64 } else { 1u64 }].clone()
+            "H" => padded(hour, n)
+            "h" => padded((hour + 11) % 12 + 1, n)
+            "K" => padded(hour % 12, n)
+            "k" => padded(if hour == 0 { 24 } else { hour }, n)
+            "m" => padded(at.time.minute.to_i64(), n)
+            "s" => padded(at.time.second.to_i64(), n)
+            "S" => padded(0, n)
+            "Z" => zone_text(utc_offset, n > 3u64)
+            "X" => if utc_offset == 0 { "Z" } else { zone_text(utc_offset, n > 2u64) }
+            "x" => zone_text(utc_offset, n > 2u64)
+            _ => pattern[i..end].clone()
+        })
+        i = end
+    }
+    out
+}
+
+priv fn head_letter(word: str) -> str { if word.len() == 0u64 { "" } else { word[0u64..std.text.next_grapheme(word, 0u64)].clone() } }
+
+/// `DateWords` from the lines that the system gave: months, short months, days from Sunday on, short days and
+/// halves of the day, each with tabs between them, and then the patterns for a date, a time and both. `None`
+/// when that is not what came.
+pub fn date_words(text: str) -> Option<DateWords> {
+    let lines = text.split("\n")
+    if lines.len() < 8u64 { return .None }
+    let months = lines[0u64].split("\t")
+    let short_months = lines[1u64].split("\t")
+    let days = lines[2u64].split("\t")
+    let short_days = lines[3u64].split("\t")
+    let halves = lines[4u64].split("\t")
+    if months.len() != 12u64 || short_months.len() != 12u64 || days.len() != 7u64 || short_days.len() != 7u64 || halves.len() != 2u64 { return .None }
+    for i in 5..8 { if lines[i].trim().len() == 0u64 { return .None } }
+    .Some(DateWords {
+        months, short_months, days: from_monday(days), short_days: from_monday(short_days), halves
+        // macOS puts a narrow space before AM, which looks like a plain one and matches nothing.
+        date: lines[5u64].replace("\u{202F}", " "), time: lines[6u64].replace("\u{202F}", " "), both: lines[7u64].replace("\u{202F}", " ")
+    })
+}
+
+priv fn from_monday(days: Vec<str>) -> Vec<str> { [days[(i + 1u64) % 7u64].clone() for i in 0..7u64] }
+
+// Filling in
+
+/// What a mark stands for, or `None` when it stays as it is written.
+priv fn value_of(m: Mark, g: Given, mut ids: u64) -> Option<str> {
+    match m.word {
+        "argument" => .Some(if g.answers.find_index(|a| a.0 == m.key) is .Some(at) { g.answers[at].1.clone() } else { m.otherwise.clone() ?? "" })
+        "clipboard" => {
+            let at: u64 = (try std.num.parse_u64(m.offset)).ok() ?? 0u64
+            .Some(g.copies.get_cloned(at) ?? "")
+        }
+        "uuid" => {
+            ids += 1u64
+            .Some(g.ids.get_cloned(ids - 1u64) ?? "")
+        }
+        _ => {
+            let .Some(at) = g.words.find_index(|w| w.0 == m.locale) else { return .None }
+            let w = g.words[at].1
+            let when = moment(g.now, g.utc_offset, m.offset)
+            .Some(format_moment(when, g.utc_offset, if m.format.len() > 0u64 { m.format } else { match m.word { "date" => w.date, "time" => w.time, "day" => "EEEE", _ => w.both } }, w))
+        }
+    }
+}
+
+priv fn changed_by(changes: Vec<str>, value: str) -> str {
+    let out = value.clone()
+    for c in changes {
+        out = match c {
+            "uppercase" => std.text.upper(out)
+            "lowercase" => std.text.lower(out)
+            "trim" => out.trim()
+            "percent-encode" => url_encode(out)
+            "json-stringify" => std.json.encode(out)
+            _ => out
+        }
+    }
+    out
+}
+
+/// `text` as one word of a command line that is nothing but text.
+pub fn shell_quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+/// Which quotes are open at the end of a piece of a command line: none (0), `'` or `"`.
+priv fn quotes_after(text: str, open: u8) -> u8 {
+    let now = open
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 92u8 && now != 39u8 {
+            i += 2u64
+            continue
+        }
+        if now == 0u8 && (b == 39u8 || b == 34u8) { now = b } else if b == now { now = 0u8 }
+        i += 1u64
+    }
+    now
+}
+
+/// Put everything into the text. In a command line the values come first, as variables: what is typed or was
+/// copied is then never read as part of the command.
+pub fn fill_in(pieces: Vec<Piece>, g: Given, into: Into) -> Filled {
+    let out = ""
+    let first = ""
+    let names: u64 = 0
+    let ids: u64 = 0
+    let quotes: u8 = 0
+    let cursor: Option<u64> = .None
+    for p in pieces {
+        match p {
+            .Plain(t) => {
+                out.push(t)
+                if into is .Shell { quotes = quotes_after(t, quotes) }
+            }
+            .Fill(m) => {
+                if m.word == "cursor" {
+                    if cursor is .None { cursor = .Some(out.len()) }
+                    continue
+                }
+                let .Some(value) = value_of(m, g, mut ids) else {
+                    out.push(m.text)
+                    continue
+                }
+                let done = changed_by(m.changes, value)
+                match into {
+                    .Text | .Path => out.push(done)
+                    // At the start stands a whole address.
+                    .Link => out.push(if out.len() == 0u64 || m.changes.contains("raw") || m.changes.contains("percent-encode") { done } else { url_encode(done) })
+                    .Shell => {
+                        names += 1u64
+                        first.push("bc$names=${shell_quoted(done)}; ")
+                        out.push(if quotes == 34u8 { "$${bc$names}" } else if quotes == 39u8 { "'\"$${bc$names}\"'" } else { "\"$${bc$names}\"" })
+                    }
+                }
+            }
+        }
+    }
+    let back: i64 = 0
+    if into is .Text {
+        if cursor is .Some(at) {
+            back = std.text.grapheme_count(out[at..]).to_i64()
+            if is_rtl(out[at..]) { back = -back }
+        }
+    }
+    Filled { text: "$first$out", back }
+}

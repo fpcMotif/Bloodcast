@@ -1,7 +1,7 @@
 /// The settings window: its state, its update function and what it says. Every change applies at once and
 /// goes to `~/.bloodcast/settings.txt`.
 ///
-/// The window is made of the controls macOS has for this, in `native/settings_mac.m`, so it looks, reads aloud
+/// The window is made of the controls macOS has for this, in `native/mac/settings_mac.m`, so it looks, reads aloud
 /// and takes keys like any other. Everything it shows comes from `form` as text, and what is clicked or typed
 /// comes back as a key and a value, which `pane_event` turns into a message.
 namespace bloodcast
@@ -217,7 +217,7 @@ pub fn update_pane(mut s: State, move msg: PaneMsg) {
                 s.pane.recording = false
                 s.pane.try_hotkey = text.clone()
             }
-            .NeedsModifier => pane_note(mut s, "Hold ⌘, ⌥ or ⌃ with it", true)
+            .NeedsModifier => pane_note(mut s, s.os.pick("Hold ⌘, ⌥ or ⌃ with it", "Hold Ctrl, Alt or Super with it"), true)
             .Unusable => pane_note(mut s, "Use a letter, a digit, Space or F1 to F12", true)
         }
         .Login(on) => s.pane.want_login = .Some(on),
@@ -236,7 +236,10 @@ pub fn update_pane(mut s: State, move msg: PaneMsg) {
                 s.paused = false
                 if !on { s.clipboard.clear() }
             }
-            if w is .Images && !on { s.clipboard.retain(|c| c.image.id == 0u64) }
+            if w is .Images && !on {
+                s.clipboard.retain(|c| c.image.id == 0u64)
+                settle_pins(mut s.clipboard)
+            }
             if w is .Updates { s.news.ask_at = 0 }
             rebuild(mut s)
         }
@@ -275,7 +278,7 @@ pub fn update_pane(mut s: State, move msg: PaneMsg) {
             }
             match what {
                 .ClearHistory => {
-                    s.clipboard.clear()
+                    s.clipboard.retain(|c| c.pin > 0u64)
                     pane_note(mut s, "History cleared", false)
                 }
                 .ResetRanking => {
@@ -346,8 +349,8 @@ pub fn paste_line(s: State) -> str {
     if s.pane.rights == 1u64 { return "Only into the apps you chose in System Settings" }
     match s.pane.asked {
         .Some(true) => "In System Settings, click + and choose Bloodcast"
-        .Some(false) => "Turn on Bloodcast in the System Settings list"
-        .None => "Return only copies until macOS allows it"
+        .Some(false) => s.os.pick("Turn on Bloodcast in the System Settings list", "Allow it in the window your desktop shows")
+        .None => "Return only copies until ${s.os.pick("macOS", "your desktop")} allows it"
     }
 }
 
@@ -398,11 +401,11 @@ priv fn general_groups(s: State) -> Vec<FormGroup> {
     }
     [
         FormGroup { rows: [
-            FormRow { key: "hotkey", title: "Open Bloodcast", sub: if recording { "Esc cancels" } else { "Shows and hides it from any app" }, also: "shortcut hotkey keyboard", controls: [Control.Keys { target: "", caps: std.text.join(hotkey_caps(s.prefs.hotkey), " ") }] }
+            FormRow { key: "hotkey", title: "Open Bloodcast", sub: if recording { "Esc cancels" } else { "Shows and hides it from any app" }, also: "shortcut hotkey keyboard", controls: [Control.Keys { target: "", caps: std.text.join(s.os.caps(s.prefs.hotkey), " ") }] }
         ] }
         FormGroup { rows: [
             FormRow { key: "login", title: "Open at login", sub: login, bad: s.pane.login == 2u64, also: "start startup launch", controls: if s.pane.login == 3u64 { [] } else { [Control.Toggle { key: "login", on: s.pane.login != 0u64 }] } }
-            FormRow { key: "menu_bar", title: "Show in the menu bar", sub: "A bolt that opens Bloodcast, a view or Settings", also: "icon", controls: [switch_of(s.prefs, .MenuBar)] }
+            FormRow { key: "menu_bar", title: s.os.pick("Show in the menu bar", "Show in the system tray"), sub: "A bolt that opens Bloodcast, a view or Settings", also: "icon", controls: [switch_of(s.prefs, .MenuBar)] }
         ] }
         FormGroup { rows: [
             FormRow { key: "paste", title: "Paste into other apps", sub: paste_line(s), also: "permission accessibility", controls: [Control.Toggle { key: "switch:paste", on: pastes(s) }] }
@@ -411,7 +414,7 @@ priv fn general_groups(s: State) -> Vec<FormGroup> {
 }
 
 priv fn clipboard_groups(s: State) -> Vec<FormGroup> {
-    let sub = if s.pane.denied { "Allow it in System Settings, Privacy & Security, Paste from Other Apps" } else if s.paused { "Paused from the menu bar" } else { "The last $MAX_CLIPBOARD copies" }
+    let sub = if s.pane.denied { "Allow it in System Settings, Privacy & Security, Paste from Other Apps" } else if s.paused { s.os.pick("Paused from the menu bar", "Paused from the system tray") } else { "The last $MAX_CLIPBOARD copies" }
     let first: Vec<FormRow> = [FormRow { key: "clipboard", title: "Clipboard history", sub, bad: s.pane.denied, controls: [switch_of(s.prefs, .Clipboard)] }]
     if !s.prefs.clipboard { return [FormGroup { rows: first }] }
     first.push(FormRow { key: "images", title: "Keep images", sub: "The newest ones, up to ${MAX_IMAGE_BYTES / 1000000} MB together", also: "pictures screenshots", controls: [switch_of(s.prefs, .Images)] })
@@ -420,25 +423,27 @@ priv fn clipboard_groups(s: State) -> Vec<FormGroup> {
     first.push(FormRow { key: "keep", title: "Forget each copy", also: "expire delete hours", controls: [Control.Choose { key: "keep", value: "${s.prefs.clip_hours}", choices: hours }] })
     let skipped = [FormRow { key: "skip:$name", title: name.clone(), also: "ignored disabled apps", controls: [button("unskip:$name", "Remove")] } for name in s.prefs.skip]
     skipped.push(FormRow { key: "skip_add", title: if s.prefs.skip.len() == 0u64 { "No apps" } else { "" }, also: "ignored disabled apps", controls: [button("skip_add", "Add App…")] })
+    let pins = pin_count(s.clipboard)
+    let loose = s.clipboard.len() - pins
     [
         FormGroup { rows: first, foot: "Copies stay in memory and are never saved to disk." }
         FormGroup { title: "Never keep copies from", rows: skipped, foot: "What an app marks as secret is never kept, whichever app it is." }
-        FormGroup { rows: [FormRow { key: "history", title: "Clear history", sub: count_of(s.clipboard.len(), "item"), also: "delete empty", controls: if s.clipboard.len() > 0u64 { [danger(s, .ClearHistory, "clear", "Clear")] } else { [] } }] }
+        FormGroup { rows: [FormRow { key: "history", title: "Clear history", sub: if pins > 0u64 { "${count_of(loose, "item")}. The $pins you pinned stay" } else { count_of(loose, "item") }, also: "delete empty pins", controls: if loose > 0u64 { [danger(s, .ClearHistory, "clear", "Clear")] } else { [] } }] }
     ]
 }
 
 priv fn files_groups(s: State) -> Vec<FormGroup> {
-    let places = [(p.0.clone(), p.1.clone()) for p in PLACES]
+    let places = [(p.0.clone(), p.1.clone()) for p in places(s.os)]
     [
         FormGroup {
             rows: [
                 FormRow { key: "files_in", title: "Look in", also: "folder scope where search files", controls: [Control.Choose { key: "files_in", value: s.prefs.files_in.clone(), choices: places }] }
                 FormRow { key: "files", title: "Show files in the main search", sub: "Below everything else, from three letters on", controls: [switch_of(s.prefs, .Files)] }
             ]
-            foot: "Bloodcast asks Spotlight, which keeps its list on this Mac. Folders you hide from Spotlight stay hidden here."
+            foot: s.os.pick("Bloodcast asks Spotlight, which keeps its list on this Mac. Folders you hide from Spotlight stay hidden here.", "Bloodcast looks through your folders itself, and keeps no list. Hidden folders and what Git ignores are left out.")
         }
-        FormGroup { title: "Screenshots", rows: [FormRow { key: "read", title: "Find screenshots by their text", sub: "Read on this Mac and kept in a private file. Turning this off deletes it", also: "ocr image words", controls: [switch_of(s.prefs, .ReadScreenshots)] }] }
-        FormGroup { rows: [FormRow { key: "access", title: "Something missing?", sub: "macOS may keep some folders from Bloodcast", also: "permission full disk access privacy", controls: [button("access", "Open System Settings…")] }] }
+        FormGroup { title: "Screenshots", rows: [FormRow { key: "read", title: "Find screenshots by their text", sub: s.os.pick("Read on this Mac and kept in a private file. Turning this off deletes it", "Read on this computer by Tesseract, and kept in a private file. Turning this off deletes it"), also: "ocr image words", controls: [switch_of(s.prefs, .ReadScreenshots)] }] }
+        if s.os is .Linux { FormGroup { rows: [] } } else { FormGroup { rows: [FormRow { key: "access", title: "Something missing?", sub: "macOS may keep some folders from Bloodcast", also: "permission full disk access privacy", controls: [button("access", "Open System Settings…")] }] } }
     ]
 }
 
@@ -450,7 +455,7 @@ priv fn search_groups(s: State) -> Vec<FormGroup> {
             FormRow { key: "snippets", title: "Snippets", sub: count_of(s.snippets.len(), "text file"), controls: [button("open_snippets", "Open Folder…"), switch_of(s.prefs, .Snippets)] }
             FormRow { key: "panes", title: "System Settings", controls: [switch_of(s.prefs, .Panes)] }
             FormRow { key: "system", title: "System actions", sub: "Lock, sleep, dark mode, Empty Trash and more", controls: [switch_of(s.prefs, .System)] }
-        ], foot: "After you edit a file, press ⌘R." }
+        ], foot: "After you edit a file, press ${s.os.press("⌘R")}." }
         FormGroup { rows: [
             FormRow { key: "web", title: "Search the web with", also: "google duckduckgo engine", controls: [Control.Choose { key: "web", value: s.prefs.web.clone(), choices: engines }] }
             FormRow { key: "ranking", title: "What you use most comes first", sub: "Favorites stay when you reset it", also: "habits learned order", controls: if s.habits.len() > 0u64 { [danger(s, .ResetRanking, "reset", "Reset")] } else { [] } }
@@ -530,9 +535,11 @@ pub fn kind_name(item: ResultItem) -> str {
         .System => "System action"
         .Setting => "System Settings"
         .File => item.note.clone()
-        .Calculator | .Clipboard | .Fallback => ""
+        .Calculator | .Clipboard | .Fallback | .Printed | .MenuItem => ""
         .Command => match item.action {
             .Go(_) => "View"
+            .Ask(a) => if a.what.then is .Open { "Link" } else { "Command" }
+            .Fill(t) => if t.then is .Open { "Link" } else { "Command" }
             .Open(what) => if what.starts_with("/") { "Command" } else { "Link" }
             _ => "Command"
         }
@@ -571,7 +578,7 @@ pub fn binding_rows(s: State) -> Vec<BindingRow> {
     for i in 0..out.len() {
         let target = out[i].target.clone()
         if s.bindings.find_index(|b| b.target == target && (b.refused || b.kept)) is .Some(at) {
-            out[i].about = if s.bindings[at].kept { "Another app keeps this shortcut" } else { "macOS refused this shortcut" }
+            out[i].about = if s.bindings[at].kept { "Another app keeps this shortcut" } else { s.os.pick("macOS refused this shortcut", "Your desktop refused this shortcut") }
             out[i].bad = true
         }
         if s.pane.recording && s.pane.record_for == target {
@@ -623,7 +630,7 @@ pub fn form(s: State) -> str {
             let at = s.bindings.find_index(|b| b.target == r.target)
             let alias = if at is .Some(i) { s.bindings[i].alias.clone() } else { "" }
             let keys = if at is .Some(i) { s.bindings[i].shortcut.clone() } else { "" }
-            put(mut out, ["B", r.target.clone(), r.name.clone(), r.about.clone(), flag(r.bad), r.icon.clone(), alias, if keys.len() > 0u64 { std.text.join(hotkey_caps(keys), " ") } else { "" }])
+            put(mut out, ["B", r.target.clone(), r.name.clone(), r.about.clone(), flag(r.bad), r.icon.clone(), alias, if keys.len() > 0u64 { std.text.join(s.os.caps(keys), " ") } else { "" }])
         }
         return out
     }
@@ -659,7 +666,7 @@ pub fn form(s: State) -> str {
 pub fn pane_event(s: State, key: str, value: str) -> Option<PaneMsg> {
     let at = key.find(":") ?? key.len()
     let rest = if at < key.len() { key[at + 1u64..].clone() } else { "" }
-    let dir = "${s.home}/.bloodcast"
+    let dir = s.own_dir.clone()
     match key[0u64..at] {
         "page" => .Some(.Go(page_at((std.num.parse_i64(rest) ?? 0).to_u64())))
         "back" => .Some(.Back)
@@ -676,7 +683,7 @@ pub fn pane_event(s: State, key: str, value: str) -> Option<PaneMsg> {
         "chord" => {
             let parts = value.split(" ")
             if parts.len() != 2u64 { return .None }
-            .Some(.Recorded(chord_of((std.num.parse_i64(parts[0]) ?? 0).to_u32(), (std.num.parse_i64(parts[1]) ?? 0).to_i32())))
+            .Some(.Recorded(chord_on(s.os, (std.num.parse_i64(parts[0]) ?? 0).to_u32(), (std.num.parse_i64(parts[1]) ?? 0).to_i32())))
         }
         "alias" => .Some(.SetAlias { target: rest, text: value.clone() })
         "login" => .Some(.Login(value == "1"))

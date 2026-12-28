@@ -1,0 +1,80 @@
+/// What differs between the systems Bloodcast runs on. Everything else is shared, and so are most words: those
+/// that are not stand side by side in a `pick`. What the system itself does is behind `native.blood`.
+namespace bloodcast
+
+@derive(Copy, Eq, Show)
+pub enum Os {
+    Mac
+    Linux
+}
+
+/// The system this Bloodcast is built for. `State.os` has it too, so that tests can choose.
+pub fn this_os() -> Os { if std.os.target() is .Linux { .Linux } else { .Mac } }
+
+/// The words for this system.
+pub fn Os.pick(o: Os, mac: str, linux: str) -> str { if o is .Linux { linux.clone() } else { mac.clone() } }
+
+/// Where the user's own files are: Linux keeps them where XDG says, `xdg` being `$XDG_CONFIG_HOME`.
+pub fn Os.own_dir(o: Os, home: str, xdg: str) -> str {
+    if !(o is .Linux) { return if home.len() == 0u64 { "" } else { std.path.join(home, ".bloodcast") } }
+    // A relative one is to be ignored.
+    if xdg.starts_with("/") { return std.path.join(xdg, "bloodcast") }
+    if home.len() == 0u64 { "" } else { std.path.join(home, ".config/bloodcast") }
+}
+
+/// The same folder in a sentence.
+pub fn Os.own_folder(o: Os) -> str { o.pick("~/.bloodcast", "~/.config/bloodcast") }
+
+/// What to call a file manager.
+pub fn Os.show_label(o: Os) -> str { o.pick("Show in Finder", "Show in Files") }
+
+/// A key inside Bloodcast, as one sign or one word. Shortcuts are written the Mac's way everywhere, such as `⌘K`,
+/// and Ctrl is what Cmd is there.
+priv fn Os.key(o: Os, sign: str) -> str {
+    if !(o is .Linux) { return sign.clone() }
+    match sign {
+        "⌘" => "Ctrl"
+        "⌥" => "Alt"
+        "⇧" => "Shift"
+        "⌃" => "Super"
+        "↩" => "Enter"
+        "⇥" => "Tab"
+        _ => sign.clone()
+    }
+}
+
+/// The keys of `signs`, such as `⌘K`, one for each cap to draw.
+pub fn Os.keys(o: Os, signs: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for ch in signs.chars() {
+        let sign = ""
+        std.text.push_scalar(mut sign, ch)
+        out.push(o.key(sign))
+    }
+    out
+}
+
+/// The same in a sentence: `⌘K`, or `Ctrl+K`.
+pub fn Os.press(o: Os, signs: str) -> str { std.text.join(o.keys(signs), o.pick("", "+")) }
+
+/// A global shortcut from the settings as the caps to draw. There the Mac's Cmd is the key between Ctrl and Alt
+/// that has a logo on it, and Ctrl is Ctrl.
+pub fn Os.caps(o: Os, shortcut: str) -> Vec<str> {
+    let out = hotkey_caps(shortcut)
+    if !(o is .Linux) { return out }
+    [match c {
+        "⌘" => "Super"
+        "⌥" => "Alt"
+        "⇧" => "Shift"
+        "⌃" => "Ctrl"
+        _ => c.clone()
+    } for c in out]
+}
+
+/// The same in a sentence: `⌥ Space`, or `Alt+Space`.
+pub fn Os.shortcut(o: Os, shortcut: str) -> str { std.text.join(o.caps(shortcut), o.pick(" ", "+")) }
+
+/// A recorded shortcut the way people on this system would write it in the settings file.
+pub fn Os.written(o: Os, shortcut: str) -> str {
+    if o is .Linux { shortcut.replace("cmd+", "super+").replace("option+", "alt+") } else { shortcut.clone() }
+}

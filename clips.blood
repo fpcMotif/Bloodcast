@@ -5,8 +5,11 @@ pub const MAX_CLIPBOARD: u64 = 60
 /// Longer copies are left out of the history, in bytes.
 pub const MAX_CLIP: u64 = 100000
 
-/// All kept images together take at most this many bytes, or the newest one alone.
+/// All kept images together take at most this many bytes, not counting the newest one when it needs more.
 pub const MAX_IMAGE_BYTES: u64 = 16000000
+
+/// The most pinned copies. They come on top of `MAX_CLIPBOARD`.
+pub const MAX_PINS: u64 = 40
 
 /// A copied picture. Its bytes stay on the native side, under `id`, which comes from what is in them: the same
 /// picture copied twice has the same one. 0 is no picture.
@@ -28,14 +31,18 @@ pub struct Clip {
     /// The clipboard change it came with, so that it can be found again when its mark comes late.
     pub stamp: i64 = 0
     pub image: Picture = Picture {}
+    /// Its place among the pinned copies, counted from 1, or 0 when it is not pinned.
+    pub pin: u64 = 0
 }
 
 /// Whether two copies are of the same thing.
 pub fn Clip.same(a: Clip, b: Clip) -> bool { a.image.id == b.image.id && (a.image.id != 0u64 || a.text == b.text) }
 
-/// Put `clip` first, dropping an older copy of the same text and anything past the limit.
+/// Put `clip` first, dropping an older copy of the same text and anything past the limit. Pinned copies stay,
+/// and one that is copied again keeps its pin.
 pub fn clipboard_push(mut items: Vec<Clip>, move clip: Clip) {
     if clip.text.trim().len() == 0u64 { return }
+    for c in items { if c.same(clip) { clip.pin = c.pin } }
     items.retain(|c| !c.same(clip))
     items.push(move clip)
     let i = items.len() - 1u64
@@ -43,12 +50,17 @@ pub fn clipboard_push(mut items: Vec<Clip>, move clip: Clip) {
         items.swap(i, i - 1u64)
         i -= 1u64
     }
-    items.truncate(MAX_CLIPBOARD)
-    let room = MAX_IMAGE_BYTES
+    let loose: u64 = 0
+    items.retain { c =>
+        if c.pin == 0u64 { loose += 1u64 }
+        c.pin > 0u64 || loose <= MAX_CLIPBOARD
+    }
+    let pinned = pinned_bytes(items)
+    let room = if pinned > MAX_IMAGE_BYTES { 0u64 } else { MAX_IMAGE_BYTES - pinned }
     let full = false
     let first = true
     items.retain { c =>
-        if c.image.id == 0u64 { return true }
+        if c.image.id == 0u64 || c.pin > 0u64 { return true }
         full = full || (!first && c.image.bytes > room)
         first = false
         if !full { room = if c.image.bytes > room { 0u64 } else { room - c.image.bytes } }
@@ -56,9 +68,46 @@ pub fn clipboard_push(mut items: Vec<Clip>, move clip: Clip) {
     }
 }
 
-/// Forget copies that are `hours` old. With 0 hours they stay.
+/// The bytes of the pinned pictures.
+priv fn pinned_bytes(items: Vec<Clip>) -> u64 {
+    let sum: u64 = 0
+    for c in items { if c.pin > 0u64 { sum += c.image.bytes } }
+    sum
+}
+
+pub fn pin_count(items: Vec<Clip>) -> u64 {
+    let n: u64 = 0
+    for c in items { if c.pin > 0u64 { n += 1u64 } }
+    n
+}
+
+/// Pin the copy at `at` after the ones that are pinned, or take its pin away. Returns why that can't be done, or
+/// `""`.
+pub fn flip_pin(mut items: Vec<Clip>, at: u64) -> str {
+    let place = items[at].pin
+    if place > 0u64 {
+        items[at].pin = 0
+        for c in mut items { if c.pin > place { c.pin -= 1u64 } }
+        return ""
+    }
+    let n = pin_count(items)
+    if n >= MAX_PINS { return "$MAX_PINS copies are pinned, which is the most. Unpin one first" }
+    let bytes = items[at].image.bytes
+    if bytes > 0u64 && n > 0u64 && pinned_bytes(items) + bytes > MAX_IMAGE_BYTES { return "Pinned images take at most ${MAX_IMAGE_BYTES / 1000000u64} MB together. Unpin one first" }
+    items[at].pin = n + 1u64
+    ""
+}
+
+/// Close the gaps that pinned copies left when they went.
+pub fn settle_pins(mut items: Vec<Clip>) {
+    let places: Vec<u64> = [c.pin for c in items if c.pin > 0u64]
+    places.sort()
+    for c in mut items { if c.pin > 0u64 { c.pin = (places.find_index(|p| p == c.pin) ?? 0u64) + 1u64 } }
+}
+
+/// Forget copies that are `hours` old. With 0 hours they stay, and pinned ones always do.
 pub fn drop_expired(mut items: Vec<Clip>, now: i64, hours: i64) {
-    if hours > 0 { items.retain(|c| now - c.at < hours * 3600) }
+    if hours > 0 { items.retain(|c| c.pin > 0u64 || now - c.at < hours * 3600) }
 }
 
 pub fn is_link(text: str) -> bool {

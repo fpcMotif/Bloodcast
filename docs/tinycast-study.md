@@ -32,11 +32,11 @@ proportions. No code, text or assets were copied, and Bloodcast shares no source
 | Favorites, suggestions | Both, plus learned ranking and Cmd+F | Done |
 | Aliases | One for each app, command, view, snippet, settings pane or system action, with an optional global shortcut | Done |
 | Calculator | Arithmetic, percentages, units | Partial: no currency or dates |
-| Clipboard history | 60 copies in memory, images included, preview, delete, expiry, secrets skipped | Partial: no pins or saving |
+| Clipboard history | 60 copies in memory, images included, preview, pins, delete, expiry, secrets skipped | Partial: pins last until it quits, no saving |
 | Paste into the previous app | Return, once macOS allows it | Done |
-| Snippets | Files, with preview and pasting | Partial: no placeholders or keyword expansion |
-| Quicklinks | `url` lines, with `{query}` | Done |
-| Custom commands | `shell` lines in `commands.tsv`, failures reported | Partial: no arguments, output or confirmation |
+| Snippets | Files, with preview, pasting and placeholders | Partial: no keyword expansion |
+| Quicklinks | `url` lines, with `{query}` and other placeholders | Done |
+| Custom commands | `shell` lines in `commands.tsv`, with arguments, output, confirmation, failures reported | Done |
 | System actions | Ten actions, confirmation where it matters | Done |
 | System Settings panes | 32 panes | Done |
 | Action menu (Cmd+K) | Glass menu at the row, also on a right click | Done |

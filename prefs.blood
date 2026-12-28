@@ -1,12 +1,22 @@
-/// User settings: `~/.bloodcast/settings.txt`, one `name = value` per line. The settings window changes
+/// User settings: `settings.txt`, one `name = value` per line. The settings window changes
 /// single lines of it, so comments and order survive.
 namespace bloodcast
 
-pub const DEFAULT_SETTINGS: str = "# Bloodcast settings. Change them in the settings window (Cmd+,), or here and then press Cmd+R.\n#\n# The shortcut that shows and hides Bloodcast: one or more of cmd, option, ctrl and shift, then a\n# letter, a digit, space, or f1 to f12, joined by +\nhotkey = option+space\n#\n# Clipboard history, and how many hours to keep a copy. 0 keeps it until Bloodcast quits.\nclipboard = on\nclipboard_hours = 0\n#\n# Keep copied images too, and the apps whose copies are never kept, separated by commas.\nclipboard_images = on\nclipboard_skip = Passwords, Keychain Access\n#\n# What the search looks through, besides apps.\ncommands = on\nsnippets = on\nsystem_settings = on\nsystem_actions = on\nfiles = on\n#\n# Where files are looked for: home, documents (Desktop, Documents and Downloads) or mac.\nfiles_in = home\n#\n# Read the text in screenshots on this Mac, so that they can be found by what they say.\nscreenshot_text = on\n#\n# Where Search the web goes: google, duckduckgo, bing, ecosia or kagi.\nweb = google\n#\n# Paste a chosen copy or snippet into the app you came from, instead of only copying it.\npaste = on\n#\n# The icon in the menu bar.\nmenu_bar = on\n#\n# Ask GitHub every four hours whether a newer version is out.\nupdates = on\n"
+priv const SETTINGS: str = "# Bloodcast settings. Change them in the settings window (Cmd+,), or here and then press Cmd+R.\n#\n# The shortcut that shows and hides Bloodcast: one or more of cmd, option, ctrl and shift, then a\n# letter, a digit, space, or f1 to f12, joined by +\nhotkey = option+space\n#\n# Clipboard history, and how many hours to keep a copy. 0 keeps it until Bloodcast quits.\nclipboard = on\nclipboard_hours = 0\n#\n# Keep copied images too, and the apps whose copies are never kept, separated by commas.\nclipboard_images = on\nclipboard_skip = Passwords, Keychain Access\n#\n# What the search looks through, besides apps.\ncommands = on\nsnippets = on\nsystem_settings = on\nsystem_actions = on\nfiles = on\n#\n# Where files are looked for: home, documents (Desktop, Documents and Downloads) or mac.\nfiles_in = home\n#\n# Read the text in screenshots on this Mac, so that they can be found by what they say.\nscreenshot_text = on\n#\n# Where Search the web goes: google, duckduckgo, bing, ecosia or kagi.\nweb = google\n#\n# Paste a chosen copy or snippet into the app you came from, instead of only copying it.\npaste = on\n#\n# The icon in the menu bar.\nmenu_bar = on\n#\n# Ask GitHub every four hours whether a newer version is out.\nupdates = on\n"
 
 pub const DEFAULT_HOTKEY: str = "option+space"
+
 /// Apps that hold passwords. Most mark what they copy as secret, and this covers the rest.
-pub const DEFAULT_SKIP: str = "Passwords, Keychain Access"
+pub fn default_skip(os: Os) -> str { os.pick("Passwords, Keychain Access", "KeePassXC, Bitwarden, 1Password, Secrets, Passwords and Keys") }
+
+/// The settings file to start with.
+pub fn default_settings(os: Os) -> str {
+    if !(os is .Linux) { return SETTINGS.clone() }
+    let out = SETTINGS.replace("Cmd+", "Ctrl+").replace("of cmd, option, ctrl", "of super, alt, ctrl").replace("option+space", "alt+space")
+    out = out.replace(default_skip(.Mac), default_skip(.Linux)).replace("or mac.", "or mac, which is this whole computer.")
+    out.replace("on this Mac", "on this computer").replace("in the menu bar", "in the system tray")
+}
+
 /// Ten years, which is as good as forever and keeps the arithmetic safe.
 priv const MAX_CLIP_HOURS: i64 = 87600
 
@@ -25,8 +35,8 @@ pub struct Prefs {
     pub images: bool = true
     pub files: bool = true
     pub read_screenshots: bool = true
-    /// Apps whose copies are never kept, by the names macOS shows.
-    pub skip: Vec<str> = names_of(DEFAULT_SKIP)
+    /// Apps whose copies are never kept, by the names the system shows.
+    pub skip: Vec<str> = names_of(default_skip(this_os()))
     pub files_in: str = "home"
     pub web: str = "google"
 }
@@ -51,11 +61,13 @@ pub const ENGINES: [(str, str, str); 5] = [
 ]
 
 /// The places files are looked for in.
-pub const PLACES: [(str, str); 3] = [
-    ("home", "Your home folder")
-    ("documents", "Desktop, Documents and Downloads")
-    ("mac", "This whole Mac")
-]
+pub fn places(os: Os) -> Vec<(str, str)> {
+    [
+        ("home", "Your home folder")
+        ("documents", "Desktop, Documents and Downloads")
+        ("mac", os.pick("This whole Mac", "This whole computer"))
+    ]
+}
 
 pub fn engine_of(p: Prefs) -> (str, str, str) {
     for e in ENGINES { if e.0 == p.web { return e.clone() } }
@@ -166,7 +178,7 @@ pub fn parse_hotkey(text: str) -> Option<Hotkey> {
     for raw in text.split("+") {
         let part = raw.trim()
         if part.len() == 0u64 { return .None }
-        if eq_ci(part, "cmd") || eq_ci(part, "command") {
+        if eq_ci(part, "cmd") || eq_ci(part, "command") || eq_ci(part, "super") || eq_ci(part, "meta") || eq_ci(part, "win") {
             hk.cmd = true
         } else if eq_ci(part, "option") || eq_ci(part, "opt") || eq_ci(part, "alt") {
             hk.opt = true
@@ -227,6 +239,15 @@ pub fn chord_of(mods: u32, key: i32) -> Chord {
     if (mods & 1u32) != 0u32 { out.push("cmd+") }
     out.push(name)
     .Good(out)
+}
+
+/// The same, written the way people on this system do.
+pub fn chord_on(os: Os, mods: u32, key: i32) -> Chord {
+    match chord_of(mods, key) {
+        .Good(text) => .Good(os.written(text))
+        .NeedsModifier => .NeedsModifier
+        .Unusable => .Unusable
+    }
 }
 
 /// A shortcut as the keycaps to draw: `⌥`, `Space`.
@@ -321,7 +342,7 @@ pub fn parse_prefs(text: str, mut problems: Vec<str>) -> Prefs {
     if has_setting(text, "clipboard_skip") { p.skip = names_of(setting(text, "clipboard_skip")) }
     let place = std.text.ascii_lower_str(setting(text, "files_in"))
     if place.len() > 0u64 {
-        if PLACES.find_index(|x| x.0 == place) is .Some(_) { p.files_in = place } else { problems.push("settings.txt: files_in should be home, documents or mac") }
+        if places(.Mac).find_index(|x| x.0 == place) is .Some(_) { p.files_in = place } else { problems.push("settings.txt: files_in should be home, documents or mac") }
     }
     let web = std.text.ascii_lower_str(setting(text, "web"))
     if web.len() > 0u64 {
@@ -332,7 +353,7 @@ pub fn parse_prefs(text: str, mut problems: Vec<str>) -> Prefs {
 
 /// Load the settings, creating the file on first run.
 pub fn load_prefs(mut problems: Vec<str>) -> Prefs needs { std.sys.Fs, std.sys.Env } {
-    seed_own("settings.txt", DEFAULT_SETTINGS)
+    seed_own("settings.txt", default_settings(this_os()))
     let text = read_own("settings.txt", mut problems)
     parse_prefs(text, mut problems)
 }
@@ -341,7 +362,7 @@ pub fn load_prefs(mut problems: Vec<str>) -> Prefs needs { std.sys.Fs, std.sys.E
 pub fn save_setting(name: str, value: str) -> bool needs { std.sys.Fs, std.sys.Env } {
     let text = match load_exact("settings.txt") {
         .Ready(t) => t.clone()
-        .Missing => DEFAULT_SETTINGS.clone()
+        .Missing => default_settings(this_os())
         .Unreadable => return false
     }
     write_own("settings.txt", with_setting(text, name, value))

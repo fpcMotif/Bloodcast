@@ -1,5 +1,5 @@
 /// The menus macOS draws: the one behind the icon in the menu bar, and Bloodcast's own rows in the app and
-/// Help menus, which show while Settings is open. The words are here; `native/bloodcast_mac.m` only shows them.
+/// Help menus, which show while Settings is open. The words are here; `native/mac/bloodcast_mac.m` only shows them.
 namespace bloodcast
 
 /// What a menu row does.

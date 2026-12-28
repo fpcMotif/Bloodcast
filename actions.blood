@@ -27,23 +27,106 @@ pub fn open_name(what: str) -> str {
     if !what.starts_with("/") { return "The link" }
     let parts = what.split("/")
     let file = parts[parts.len() - 1u64].clone()
-    std.text.strip_suffix(file, ".app") ?? file
+    std.text.strip_suffix(file, ".app") ?? std.text.strip_suffix(file, ".desktop") ?? file
+}
+
+/// The same for something of the user's: an app is called what the list calls it.
+priv fn name_of(s: State, what: str) -> str {
+    if s.apps.find_index(|a| a.path == what) is .Some(i) { s.apps[i].name.clone() } else { open_name(what) }
 }
 
 /// What to say when a file is gone. A long name would push the reason off the end of the line.
 pub fn gone(path: str) -> str { "${head_of(open_name(path), 60u64)} is not there any more" }
 
 fn open_thing(mut s: State, what: str, as_text: bool) needs { Native } {
-    let name = open_name(what)
+    let name = name_of(s, what)
     let run = Native.open(if as_text { 1u64 } else { 0u64 }, what)
     if run > 0u64 { started(mut s, run, name, .Opening) }
     finish(mut s, run > 0u64, if what.starts_with("/") { gone(what) } else { "No app opens this link" })
 }
 
-fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.WindowHost, Native } {
+/// How `locale` writes dates, or the user when it is `""`. `None` for one that the system doesn't know.
+fn words_of(locale: str) -> Option<DateWords> needs { Native } {
+    let known = date_words(text_from(4096u64) { mut out => Native.date_words(locale, mut out) })
+    if known is .None && locale.len() == 0u64 { .Some(DateWords {}) } else { known }
+}
+
+/// The copied texts that `pieces` need, newest first, or why there are none to fill in.
+fn copies_for(s: State, pieces: Vec<Piece>) -> Result<Vec<str>, str> needs { Native } {
+    let most: u64 = oldest_copy(pieces)
+    let stamp = Native.clipboard_stamp()
+    if stamp < 0 { return .Err("What you copied last is secret, so Bloodcast does not fill it in") }
+    let out: Vec<str> = []
+    if s.fill_stamp != 0 && stamp == s.fill_stamp {
+        // This is what was filled in last. The user copied nothing since, and means what they copied before.
+        out.push(s.fill_from.clone())
+    } else {
+        let bytes = Vec.filled<u8>(MAX_CLIP, 0u8)
+        let n = Native.clipboard_text(stamp, mut bytes)
+        if n < 0 { return .Err("The clipboard just changed. Try again") }
+        if n > 0 { out.push(std.text.from_utf8_slice(bytes.view_of()[0u64..n.to_u64()]) ?? "") }
+    }
+    add_copies(mut out, s.clipboard, most)
+    if out.len() > most { return .Ok(out) }
+    .Err(if most == 0u64 { "There is no copied text to fill in" } else if !s.prefs.clipboard { "This needs an older copy, and clipboard history is off" } else { "This needs an older copy than there is" })
+}
+
+/// Look up what goes into `t` and use it.
+fn fill_and_use(mut s: State, mut sh: ui.Window, t: Template) needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Random } {
+    let pieces = pieces_of(t.text, s.snippets)
+    let g = Given { now: wall_seconds(), utc_offset: Native.utc_offset(), answers: t.answers.clone() }
+    for l in locales_of(pieces) { if words_of(l) is .Some(w) { g.words.push((l.clone(), w)) } }
+    for _ in 0..mark_count(pieces, "uuid") { g.ids.push(if (try std.Uuid.v4()).ok() is .Some(id) { id.text() } else { "" }) }
+    let copied = mark_count(pieces, "clipboard") > 0u64
+    if copied {
+        match copies_for(s, pieces) {
+            .Ok(copies) => g.copies = copies.clone()
+            .Err(problem) => {
+                finish(mut s, false, problem)
+                return
+            }
+        }
+    }
+    let done = fill_in(pieces, g, t.into)
+    let act = use_filled(t, done.text, s.home)
+    if act is .Open(what) {
+        // A copy that is the whole address could be anything, and opening a file can run it.
+        if starts_with_copy(pieces) && !is_link(what) {
+            finish(mut s, false, "What you copied is not a web address")
+            return
+        }
+    }
+    execute_action(mut s, mut sh, act)
+    if s.want_paste { s.paste_back = done.back }
+    if copied && t.then is .Paste | .Copy && !s.status_bad {
+        s.fill_stamp = s.clip_stamp
+        s.fill_from = g.copies[0u64].clone()
+    }
+}
+
+/// Keep `text` as a snippet and show it among the others.
+fn save_snippet(mut s: State, name: str, text: str) needs { std.sys.Fs, std.sys.Env } {
+    // What was copied is pasted as it is, even with {date} in it.
+    let body = as_written(text)
+    let made = try std.sys.Fs.make_dir_all(own_path("snippets"))
+    if made is .Err || !make_file("snippets/$name.md", body) {
+        complain(mut s, "Could not save it in ${own_folder(s)}/snippets")
+        s.dirty = true
+        return
+    }
+    s.snippets.push(SnippetEntry { name: name.clone(), preview: preview_of(body), body })
+    settle_snippets(mut s.snippets)
+    show_snippet(mut s, name)
+    say(mut s, "Saved as “$name”")
+    s.dirty = true
+}
+
+fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Random } {
     match move act {
-        // Views are opened by `update` itself.
-        .None | .Go(_) | .Ask(_) => {}
+        // Views are opened, and questions asked, by `update` itself.
+        .None | .Go(_) | .Ask(_) | .Answer(_) => {}
+        .Fill(t) => fill_and_use(mut s, mut sh, t),
+        .SaveSnippet { name, text } => save_snippet(mut s, name, text),
         .Copy(text) => put_on_clipboard(mut s, mut sh, text),
         .Paste(text) => {
             put_on_clipboard(mut s, mut sh, text)
@@ -66,7 +149,7 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
                 rebuild(mut s)
                 say(mut s, "Moved to the Trash")
             } else {
-                complain(mut s, "macOS did not let Bloodcast move it to the Trash. Try it in Finder")
+                complain(mut s, s.os.pick("macOS did not let Bloodcast move it to the Trash. Try it in Finder", "It could not be moved to the Trash. Try it in your file manager"))
             }
             s.dirty = true
         }
@@ -79,13 +162,19 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
         .Open(what) => open_thing(mut s, what, false),
         .Edit(path) => open_thing(mut s, path, true),
         .RunShell(cmd) => {
-            let run = Native.run(if cmd.users { 1u64 } else { 0u64 }, cmd.command)
-            if run > 0u64 { started(mut s, run, cmd.name, if cmd.users { .Users } else { .BuiltIn }) }
-            finish(mut s, run > 0u64, "Could not run the command")
+            // Copied is what it says, and not what it complains of.
+            let run = Native.run(if cmd.users { 1u64 } else { 0u64 }, match cmd.printed { .Dropped => 0u64, .Copied => 1u64, .Shown => 2u64 }, cmd.command)
+            if run > 0u64 { started(mut s, run, cmd.name, match cmd.printed { .Shown => Doing.Showing, .Copied => .Copying, .Dropped => if cmd.users { .Users } else { .BuiltIn } }) }
+            if run > 0u64 && cmd.printed is .Shown {
+                show_printed(mut s, cmd, run)
+                s.summon = true
+                s.dirty = true
+            } else { finish(mut s, run > 0u64, "Could not run the command") }
         }
         .Reveal(path) => finish(mut s, Native.reveal(path) == 1u64, gone(path)),
-        .QuitApp(path) => finish(mut s, Native.quit_app(path) > 0u64, "${head_of(open_name(path), 60u64)} is not running any more"),
-        .LockScreen => finish(mut s, Native.lock_screen() == 1u64, "macOS did not lock the screen"),
+        .QuitApp(path) => finish(mut s, Native.quit_app(path) > 0u64, "${head_of(name_of(s, path), 60u64)} is not running any more"),
+        .LockScreen => finish(mut s, Native.lock_screen() == 1u64, s.os.pick("macOS did not lock the screen", "The screen did not lock. Your desktop may need a screen locker")),
+        .ChooseMenu(id) => choose_menu(mut s, id),
         .Reload => s.need_reload = true,
         .OpenSettings => s.pane.show = true,
     }
@@ -108,6 +197,29 @@ fn poll_menus(mut s: State) needs { Native } {
     }
 }
 
+/// Take what commands printed that ended since the last turn.
+fn poll_printed(mut s: State, mut sh: ui.Window, visible: bool) needs { ui.WindowHost, Native } {
+    loop {
+        let over = Native.run_over()
+        if over == 0u64 { break }
+        let bytes = Vec.filled<u8>(MOST_PRINTED, 0u8)
+        let n = Native.run_text(over / 256u64, mut bytes)
+        let copy = take_printed(mut s, over / 256u64, over % 256u64, std.text.from_utf8_lossy(bytes.view_of()[0u64..n]))
+        if copy.len() > 0u64 {
+            if sh.clipboard_write(copy) {
+                s.clip_stamp = Native.clipboard_stamp()
+            } else {
+                s.told = ""
+                complain(mut s, "Could not copy it. Try again")
+            }
+        }
+        if s.told.len() > 0u64 { if visible { say(mut s, s.told.clone()) } else { Native.tell(s.told) } }
+        s.told = ""
+        if visible { s.notice = "" }
+        s.dirty = true
+    }
+}
+
 /// Report what went wrong in the background since the last turn.
 fn poll_failures(mut s: State, visible: bool) needs { Native } {
     loop {
@@ -127,6 +239,10 @@ fn poll_clipboard(mut s: State) -> bool needs { Native, std.sys.Clock } {
     if picture_count(s) != s.pictures { keep_pictures(mut s) }
     let stamp = Native.clipboard_stamp()
     if stamp == s.clip_stamp { return false }
+    if s.fill_stamp != 0 {
+        s.fill_stamp = 0
+        s.fill_from = ""
+    }
     let from = if stamp > 0 && stamp != s.clip_fresh { front_app(false) } else { "" }
     if !clipboard_turn(mut s, stamp, (std.sys.Clock.now() / 1000000u64).to_i64(), from) { return stamp != s.clip_stamp }
     if s.prefs.skip.find_index(|name| same_alias(skip_name(name), skip_name(s.clip_from))) is .Some(_) {
@@ -213,8 +329,8 @@ fn apply_hotkeys(mut s: State, mut sh: ui.Window) needs { ui.WindowHost, Native 
         let took = s.sandbox || register(mut sh, HOTKEY_ID + s.bound.len().to_u32(), s.bindings[i].shortcut)
         s.bindings[i].refused = !took
     }
-    let caps = std.text.join(hotkey_caps(s.prefs.hotkey), " ")
-    tell_refusal(mut s, if ok { "" } else { "${if kept { "Another app keeps" } else { "macOS refused" }} $caps. Choose another shortcut in Settings" })
+    let caps = s.os.shortcut(s.prefs.hotkey)
+    tell_refusal(mut s, if ok { "" } else { "${if kept { "Another app keeps" } else { s.os.pick("macOS refused", "Your desktop refused") }} $caps. Choose another shortcut in Settings" })
 }
 
 /// Switch to the shortcut that was just recorded, for Bloodcast itself or for a target. When it cannot be
@@ -226,7 +342,7 @@ fn try_hotkey(mut s: State, mut sh: ui.Window) needs { ui.WindowHost, Native } {
     s.dirty = true
     let hk = parse_hotkey(text) ?? Hotkey {}
     let mods = mods_of(hk)
-    let caps = std.text.join(hotkey_caps(text), " ")
+    let caps = s.os.shortcut(text)
     let owner = shortcut_owner(s, text, target)
     let old = if target.len() > 0u64 { shortcut_of(s, target) } else { s.prefs.hotkey.clone() }
     let problem = if owner.len() > 0u64 {
@@ -234,12 +350,12 @@ fn try_hotkey(mut s: State, mut sh: ui.Window) needs { ui.WindowHost, Native } {
     } else if target.len() > 0u64 && old.len() == 0u64 && shortcut_count(s.bindings) >= MAX_SHORTCUTS {
         "All $MAX_SHORTCUTS shortcuts are in use. Remove one first"
     } else if Native.shortcut_taken(hotkey_code(text, hk).to_u64(), mods) == 1u64 {
-        "macOS uses $caps itself. Record another one"
+        "${s.os.pick("macOS", "Your desktop")} uses $caps itself. Record another one"
     } else if !s.sandbox && Native.shortcut_kept(hotkey_code(text, hk).to_u64(), mods) == 1u64 {
         "Another app keeps $caps for itself. Record another one"
     } else if !s.sandbox && !register(mut sh, HOTKEY_ID, text) {
         // Tried under Bloodcast's own number, which is free while recording.
-        "macOS refused $caps. Record another one"
+        "${s.os.pick("macOS", "Your desktop")} refused $caps. Record another one"
     } else { "" }
     if problem.len() > 0u64 {
         pane_note(mut s, problem, true)

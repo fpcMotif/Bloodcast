@@ -9,11 +9,11 @@
 | Cmd+Return | The next most useful thing: show an app in Finder, copy without pasting |
 | Cmd+1 to Cmd+9 | Run that result |
 | Cmd+K | What else you can do with the item. Type to pick a line of the menu |
-| Cmd+F | Add to or remove from favorites |
+| Cmd+F | Add to or remove from favorites, or pin a copy |
 | Tab, Shift+Tab | Search, Clipboard History, Files, Screenshots, Snippets, or the rows of an open menu |
 | Cmd+P | Narrow the clipboard history or the files to one kind |
 | Cmd+Y | Quick Look at a file or a screenshot |
-| Esc | One step back: the menu, the text, the view, then hide |
+| Esc | One step back: the menu, the text, the question, the view, then hide |
 | Cmd+, | Settings |
 | Cmd+R, Cmd+Q | Reload your files, or quit |
 
@@ -48,6 +48,8 @@ The bolt in the menu bar opens Bloodcast, a view or Settings. It can also pause 
 
 The last 60 copies, with a preview and the app each came from. Images count too, the newest ones up to 16 MB together. In Settings you can turn it off, leave out images or some apps, or have it forget each copy after an hour, 8 hours, a day or a week.
 
+Cmd+F pins a copy, up to 40. Pinned ones stay on top and don't expire, until Bloodcast quits. To keep a text for good, choose Save as Snippet in Cmd+K.
+
 <img src="clipboard.png" alt="Clipboard history with a preview" width="480">
 
 ## Files and screenshots
@@ -55,6 +57,10 @@ The last 60 copies, with a preview and the app each came from. Images count too,
 Files finds what Spotlight knows, by name. Choose where to look in Settings, Files. Screenshots shows those taken with macOS, and finds them by name, by day such as `yesterday`, or by the text in them. The first time, macOS needs about a minute to get ready for that.
 
 Return opens a file, and pastes or copies a screenshot. Cmd+K has the rest, such as Open With and Move to Trash.
+
+## Menu items
+
+Search for Menu Items, or give it a shortcut in Settings, Shortcuts. It lists what you can choose now in the menus of the app in front, with the shortcut of each. Return chooses it. Words from the menus count too: `file pdf` finds Export as PDF. It needs the permission below.
 
 ## Pasting into other apps
 
@@ -86,6 +92,14 @@ Wikipedia	url	https://en.wikipedia.org/w/index.php?search={query}
 
 A `shell` line runs in `zsh` from your home folder. The row shows the command before you run it, and Bloodcast tells you if it failed. It doesn't get Bloodcast's macOS permissions: a script that needs any asks for its own.
 
+After `shell`, write `show` to see what the command prints, or `copy` to copy that. After any kind, `confirm` asks before it goes on:
+
+```
+Free disk space	shell show	df -h /
+Commit hash	shell copy	git -C ~/Code/app rev-parse HEAD
+Stop containers	shell confirm	docker stop {argument name="container"}
+```
+
 In `bindings.tsv`, either the alias or the shortcut can be empty. The name after `cmd:` is the one in `commands.tsv`:
 
 ```
@@ -94,12 +108,31 @@ cmd:Play or Pause	sp	ctrl+option+p
 view:clipboard	cb	cmd+shift+v
 ```
 
+## Placeholders
+
+Snippets and `commands.tsv` can hold these. Bloodcast fills them in when you use the text:
+
+| Placeholder | Becomes |
+|---|---|
+| `{date}`, `{time}`, `{datetime}`, `{day}` | Now, the way your system writes it |
+| `{clipboard}`, `{clipboard offset=1}` | The last text you copied, or the one before it |
+| `{argument name="to"}`, `{query}` | What you type when Bloodcast asks |
+| `{cursor}` | Nothing. The cursor goes there after pasting |
+| `{snippet name="Signature"}` | Another snippet |
+| `{uuid}` | A new random identifier |
+
+- **Dates** take `offset="+1d -2h"` with `m`, `h`, `d`, `w`, `M` or `y`, `format="yyyy-MM-dd"` and `locale="fr-FR"`.
+- **Arguments** take `default="you"`, and `options="kind, short"` for a list to choose from. The same name is asked once.
+- **Changes** follow a `|`, as in `{clipboard | trim | uppercase}`: `uppercase`, `lowercase`, `trim`, `percent-encode`, `json-stringify` or `raw`.
+
+In a link, values are percent-encoded unless you add `raw`. In a command they are passed as text and never run. Copies marked as secret are not filled in. Write `\{date}` to paste `{date}` itself.
+
 ## From Raycast
 
 In Raycast, run Export Snippets or Export Quicklinks. Then click Import in Settings, Search and choose the `.json` file. Nothing changes until you click Import in the preview.
 
-- **Snippets** become files in `snippets/`. A keyword becomes an alias, which finds the snippet but doesn't expand while you type. Placeholders such as `{date}` are pasted as they are written.
-- **Quicklinks** become lines in `commands.tsv`. One `{argument}` becomes `{query}`. Links that need more than one or something like `{clipboard}`, and files that run something, such as `.command`, are left out. The preview says why.
+- **Snippets** become files in `snippets/`. A keyword becomes an alias, which finds the snippet but doesn't expand while you type. [Placeholders](#placeholders) work, except `{selection}`, `{calculator}` and `{browser-tab}`.
+- **Quicklinks** become lines in `commands.tsv`. Links that need a placeholder Bloodcast doesn't have, and files that run something, such as `.command`, are left out. The preview says why.
 - **Names you already use** keep what you have, unless you choose Raycast's or both.
 
 Undo in the same place takes back the last import, then the one before it. What you changed since stays, and what the import had replaced comes back beside it as `NAME before import`. Until then, `import-undo.json` holds it. Bloodcast can't read `.rayconfig` files.
@@ -110,7 +143,7 @@ When a newer version is out, a pill at the bottom left of the palette says so. C
 
 ## Privacy
 
-Bloodcast goes online for one thing: it asks GitHub for the number of the latest release, when it starts, then every four hours, or hourly until it gets an answer. Check Now in Settings, About asks right away. GitHub sees your IP address, as with any visit, and Bloodcast sends nothing else about you. Turn it off in Settings, About. What you copy stays in memory and is never written to disk. The text in your screenshots is read on this Mac and kept in a file only your account can open, `~/Library/Caches/io.github.chloevpin.bloodcast/screenshots.tsv`. Turning it off in Settings, Files deletes that file. Anything a password manager marks as secret is never read, or is removed if the mark comes late. A password copied from an app that doesn't mark it stays in the history until you delete it or quit.
+Bloodcast goes online for one thing: it asks GitHub for the number of the latest release, when it starts, then every four hours, or hourly until it gets an answer. Check Now in Settings, About asks right away. GitHub sees your IP address, as with any visit, and Bloodcast sends nothing else about you. Turn it off in Settings, About. What you copy stays in memory and is never written to disk, unless you save it as a snippet. The text in your screenshots is read on this Mac and kept in a file only your account can open, `~/Library/Caches/io.github.chloevpin.bloodcast/screenshots.tsv`. Turning it off in Settings, Files deletes that file. Anything a password manager marks as secret is never read, or is removed if the mark comes late. A password copied from an app that doesn't mark it stays in the history until you delete it or quit.
 
 ## If something doesn't work
 

@@ -12,6 +12,8 @@ on:
       - 'CONTRIBUTING.md'
       - 'SECURITY.md'
       - 'docs/**/*.md'
+  # For a branch that has no pull request.
+  workflow_dispatch:
 
 # Pull requests run a stranger's code. This token can only read what is public anyway.
 permissions:

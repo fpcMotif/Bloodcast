@@ -126,8 +126,8 @@ test "links are found by their site, and the clipboard only by what is in it" {
 priv fn top_of(names: [str], used: [(str, u64)], q: str) -> Vec<str> {
     let s = State {}
     for n in names { s.apps.push(AppEntry { name: n.clone(), path: n.clone() }) }
-    s.settings = settings_panes()
-    s.system = builtin_system()
+    s.settings = settings_panes(.Mac)
+    s.system = builtin_system(.Mac)
     for u in used { for _ in 0..u.1 { note_use(mut s.habits, "app:${u.0}", 0) } }
     update(mut s, .SetQuery(q.clone()))
     [r.title.clone() for r in s.results]
@@ -173,7 +173,7 @@ test "links are not offered for any text when commands and links are left out" {
 
 test "the long name of a link that asks stays inside the window" {
     let s = State {}
-    run_item(mut s, "", .Ask(Asking { name: "Look through every page of the old manuals, the new manuals and all of the notes that go with them", link: "https://x.example/{query}" }))
+    run_item(mut s, "", begin(Template { name: "Look through every page of the old manuals, the new manuals and all of the notes that go with them", text: "https://x.example/{query}" }, [], ""))
     let w = shown(s)
     let id = main_id().child("empty").child("empty_title")
     let r = w.rect_of(id) ?? ui.Rect.zero()

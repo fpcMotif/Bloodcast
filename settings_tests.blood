@@ -159,6 +159,7 @@ test "a search in the sidebar looks through every page" {
 
 test "copies from an app that is never kept go at once, and come back into the settings file" {
     let s = opened()
+    s.prefs.skip = names_of(default_skip(.Mac))
     s.clipboard[0].from = "Mail"
     update(mut s, .Pane(.SkipApp("Mail")))
     update(mut s, .Pane(.SkipApp("Mail")))
@@ -167,7 +168,7 @@ test "copies from an app that is never kept go at once, and come back into the s
     for name in ["Passwords", "Keychain Access", "Mail"] { update(mut s, .Pane(.KeepApp(name.clone()))) }
     let bad: Vec<str> = []
     assert parse_prefs("clipboard_skip = ${s.changed[3].1}\n", mut bad).skip.len() == 0u64
-    assert parse_prefs("", mut bad).skip.len() == 2u64
+    assert parse_prefs("", mut bad).skip == names_of(default_skip(this_os()))
 }
 
 test "what is chosen in a menu is saved" {
@@ -196,6 +197,7 @@ test "closing the window right after a choice keeps the choice" {
 
 test "an app with a comma in its name is skipped as one app" {
     let s = opened()
+    s.prefs.skip = names_of(default_skip(.Mac))
     s.clipboard[0].from = "Acme, Inc"
     s.clipboard[1].from = "acme"
     update(mut s, .Pane(.SkipApp("Acme, Inc")))

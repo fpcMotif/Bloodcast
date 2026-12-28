@@ -2,8 +2,10 @@
 // takes time, so everything is asked off the main thread, and `bloodcast_wake_loop` tells the loop to come for it.
 //
 // Most apps call nearly everything in their menus disabled while another app is in front, and that is Bloodcast by
-// then. So what is disabled counts only when the app itself is in front, and an item is asked again when it is chosen.
-#import "../shared.h"
+// then. So while the menus are searched, their app is in front again, and the palette keeps only the keyboard, as a
+// panel that does not activate its app can. If that fails, everything is listed, and an item is asked again when it
+// is chosen.
+#import "shared.h"
 #import <ApplicationServices/ApplicationServices.h>
 #include <stdatomic.h>
 
@@ -73,10 +75,66 @@ static NSString *title_of(NSArray *facts) {
 
 static bool in_front(pid_t pid) { return NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == pid; }
 
+#pragma mark Who is in front
+
+static enum { OURS, LENDING, LENT, TAKING } g_front;
+
+// Whether the app whose menus are searched is in front instead of Bloodcast: 0 no, 1 the two are changing places, so
+// that the palette may be without the keyboard for a moment, 2 yes.
+uint64_t bloodcast_menus_lent(void) { return g_front == OURS ? 0 : g_front == LENT ? 2 : 1; }
+
+static void may_activate(NSWindow *w, bool may) {
+    NSResponder *typing = w.firstResponder;
+    w.styleMask = may ? w.styleMask & ~NSWindowStyleMaskNonactivatingPanel : w.styleMask | NSWindowStyleMaskNonactivatingPanel;
+    if (w.firstResponder != typing) [w makeFirstResponder:typing];
+}
+
+// Makes Bloodcast the app in front again, or only forgets that it was not when the palette is gone.
+static void take_front(void) {
+    if (g_front == OURS) return;
+    NSWindow *w = bloodcast_palette_window();
+    may_activate(w, true);
+    if (!w.visible) { g_front = OURS; return; }
+    g_front = TAKING;
+    [NSApp activateIgnoringOtherApps:YES];
+    [w makeKeyAndOrderFront:nil];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ if (g_front == TAKING) g_front = OURS; });
+}
+
+// Waits until the app is in front and the palette has the keyboard, for a few looks in a row: when the palette has just
+// opened, Bloodcast may still be on its way to the front.
+static void settle(pid_t pid, uint64_t number, int calm, int tries, void (^then)(bool)) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        // The view was closed meanwhile.
+        if (atomic_load(&g_reading) != number || g_front != LENDING) return;
+        NSWindow *w = bloodcast_palette_window();
+        bool there = in_front(pid);
+        if (there && !w.keyWindow) [w makeKeyAndOrderFront:nil];
+        int now = there && w.keyWindow ? calm + 1 : 0;
+        if (now < 4 && tries > 0) { settle(pid, number, now, tries - 1, then); return; }
+        if (now >= 4) g_front = LENT; else take_front();
+        then(now >= 4);
+    });
+}
+
+// Puts the app in front, but leaves the palette on screen and the keyboard with it. Says how that went.
+static void lend_front(pid_t pid, uint64_t number, void (^then)(bool)) {
+    NSWindow *w = bloodcast_palette_window();
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    if (!w.visible || !app) { then(false); return; }
+    g_front = LENDING;
+    may_activate(w, false);
+    [NSApp yieldActivationToApplication:app];
+    [app activateWithOptions:0];
+    settle(pid, number, 0, 70, then);
+}
+
+#pragma mark Reading
+
 typedef struct {
     uint64_t number;
     CFAbsoluteTime until, handed;
-    // The app is in front, so that what it calls disabled is.
+    // The app is in front, so that only what is disabled is called so.
     bool sure;
 } Reading;
 
@@ -148,6 +206,33 @@ static NSArray *top_menus(pid_t pid, AXError *error) {
     return tops.count > 1 ? [tops subarrayWithRange:NSMakeRange(1, tops.count - 1)] : nil;
 }
 
+static void read_menus(pid_t pid, uint64_t number, bool sure) {
+    // An app that hangs must not hold this up for the usual six seconds each time.
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        AXUIElementRef all = AXUIElementCreateSystemWide();
+        AXUIElementSetMessagingTimeout(all, 1);
+        CFRelease(all);
+    });
+    @autoreleasepool {
+        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        Reading r = {number, now + kLongest, now, sure};
+        BloodcastMenus *found = [BloodcastMenus new];
+        found.items = [NSMutableArray new];
+        found.paths = [NSMutableArray new];
+        found.lines = [NSMutableString new];
+        AXError error;
+        for (id top in top_menus(pid, &error)) {
+            AXError one;
+            NSArray *facts = facts_of((__bridge AXUIElementRef)top, &one);
+            NSString *title = title_of(facts);
+            if (!title.length || ![facts[CHILDREN] isKindOfClass:NSArray.class]) continue;
+            for (id menu in facts[CHILDREN]) read_menu((__bridge AXUIElementRef)menu, @[title], found, &r);
+        }
+        hand_over(found, &r, error == kAXErrorCannotComplete ? @"silent" : @"done");
+    }
+}
+
 // Starts reading the menus of the app that `bloodcast_front_app` remembered. Returns 0 when there is none, 1 when it
 // started, and 2 when macOS does not allow it.
 uint64_t bloodcast_menus_read(void) {
@@ -164,32 +249,7 @@ uint64_t bloodcast_menus_read(void) {
         g_fresh = [@"slow\n" mutableCopy];
         bloodcast_wake_loop();
     });
-    dispatch_async(menu_queue(), ^{
-        // An app that hangs must not hold this up for the usual six seconds each time.
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            AXUIElementRef all = AXUIElementCreateSystemWide();
-            AXUIElementSetMessagingTimeout(all, 1);
-            CFRelease(all);
-        });
-        @autoreleasepool {
-            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-            Reading r = {number, now + kLongest, now, in_front(pid)};
-            BloodcastMenus *found = [BloodcastMenus new];
-            found.items = [NSMutableArray new];
-            found.paths = [NSMutableArray new];
-            found.lines = [NSMutableString new];
-            AXError error;
-            for (id top in top_menus(pid, &error)) {
-                AXError one;
-                NSArray *facts = facts_of((__bridge AXUIElementRef)top, &one);
-                NSString *title = title_of(facts);
-                if (!title.length || ![facts[CHILDREN] isKindOfClass:NSArray.class]) continue;
-                for (id menu in facts[CHILDREN]) read_menu((__bridge AXUIElementRef)menu, @[title], found, &r);
-            }
-            hand_over(found, &r, error == kAXErrorCannotComplete ? @"silent" : @"done");
-        }
-    });
+    lend_front(pid, number, ^(bool sure) { dispatch_async(menu_queue(), ^{ read_menus(pid, number, sure); }); });
     return 1;
 }
 
@@ -206,13 +266,16 @@ uint64_t bloodcast_menus_found(uint8_t *out, size_t cap) {
     return n;
 }
 
-// Stops reading and lets go of every item.
+// Stops reading and lets go of every item, and of the app in front.
 void bloodcast_menus_drop(void) {
     atomic_fetch_add(&g_reading, 1);
+    take_front();
     g_items = nil;
     g_paths = nil;
     g_fresh = nil;
 }
+
+#pragma mark Choosing
 
 // The item that `path` leads to now, for menus that were built anew.
 static id follow_path(pid_t pid, NSArray<NSString *> *path) {
@@ -234,7 +297,8 @@ static id follow_path(pid_t pid, NSArray<NSString *> *path) {
     return nil;
 }
 
-// Whether an item can be chosen now. An app looks at the items of a menu anew when it is asked for all of them.
+// Whether an item can be chosen now. Apps look at the items of a menu anew when they are asked for all of them, but not
+// more than once a second.
 static bool is_enabled(id item, AXError *error) {
     CFTypeRef menu = NULL, on = NULL;
     AXUIElementCopyAttributeValue((__bridge AXUIElementRef)item, kAXParentAttribute, &menu);
@@ -273,7 +337,7 @@ static void press_when_ready(id item, NSArray<NSString *> *path, pid_t pid, NSDa
             return;
         }
         // Its window needs a moment more to take the keyboard, and many items act on that window.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ press(item, path, pid, sorry, 3); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ press(item, path, pid, sorry, 14); });
     });
 }
 

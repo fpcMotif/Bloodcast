@@ -6,12 +6,12 @@ namespace bloodcast
 /// How long the palette and Settings must have been away, in nanoseconds.
 const REST_AFTER_NS: u64 = 60000000000
 
-/// What the next start needs to go on, as text: a line of facts, then a line for each copy with the bytes
-/// of its two texts after it.
+/// What the next start needs to go on, as text: a line of facts with what was filled in last after it, then a
+/// line for each copy with the bytes of its two texts after it.
 pub fn pack(s: State) -> str {
-    let out = "${s.clip_stamp}\t${if s.paused { "1" } else { "0" }}\t${s.news.ask_at}\t${s.news.latest}\n"
+    let out = "${s.clip_stamp}\t${if s.paused { "1" } else { "0" }}\t${s.news.ask_at}\t${s.news.latest}\t${s.fill_stamp}\t${s.fill_from.len()}\n${s.fill_from}"
     for c in s.clipboard {
-        out.push("${c.at}\t${c.stamp}\t${c.from.len()}\t${c.text.len()}\t${c.image.id}\t${c.image.w}\t${c.image.h}\t${c.image.bytes}\n")
+        out.push("${c.at}\t${c.stamp}\t${c.from.len()}\t${c.text.len()}\t${c.image.id}\t${c.image.w}\t${c.image.h}\t${c.image.bytes}\t${c.pin}\n")
         out.push(c.from)
         out.push(c.text)
     }
@@ -37,20 +37,32 @@ priv fn number(text: str) -> Option<i64> {
 /// Take over what `pack` wrote. Returns false, and changes nothing, when it is damaged.
 pub fn unpack(mut s: State, text: str) -> bool {
     let .Some(head) = cut_line(text, 0u64) else { return false }
-    if head.0.len() != 4u64 { return false }
+    // With four it comes from a Bloodcast that filled nothing in, and was replaced while it ran.
+    if head.0.len() != 4u64 && head.0.len() != 6u64 { return false }
     let .Some(stamp) = number(head.0[0]) else { return false }
     let .Some(ask_at) = number(head.0[2]) else { return false }
-    let clips: Vec<Clip> = []
     let at = head.1
+    let fill_stamp: i64 = 0
+    let fill_from = ""
+    if head.0.len() == 6u64 {
+        let .Some(filled) = number(head.0[4]) else { return false }
+        let .Some(size) = number(head.0[5]) else { return false }
+        if size < 0 || size > (text.len() - at).to_i64() || !text.is_char_boundary(at + size.to_u64()) { return false }
+        fill_stamp = filled
+        fill_from = text[at..at + size.to_u64()].clone()
+        at += size.to_u64()
+    }
+    let clips: Vec<Clip> = []
     while at < text.len() {
         let .Some(line) = cut_line(text, at) else { return false }
-        if line.0.len() != 8u64 { return false }
+        // Without the last one it comes from a Bloodcast that had no pins, and was replaced while it ran.
+        if line.0.len() != 8u64 && line.0.len() != 9u64 { return false }
         let .Some(when) = number(line.0[0]) else { return false }
         let .Some(mark) = number(line.0[1]) else { return false }
         let .Some(from) = number(line.0[2]) else { return false }
         let .Some(size) = number(line.0[3]) else { return false }
         let numbers: Vec<u64> = []
-        for i in 4..8u64 {
+        for i in 4..line.0.len() {
             let .Some(n) = number(line.0[i]) else { return false }
             if n < 0 { return false }
             numbers.push(n.to_u64())
@@ -60,11 +72,13 @@ pub fn unpack(mut s: State, text: str) -> bool {
         let middle = line.1 + from.to_u64()
         let end = middle + size.to_u64()
         if !text.is_char_boundary(middle) || !text.is_char_boundary(end) { return false }
-        clips.push(Clip { text: text[middle..end].clone(), at: when, from: text[line.1..middle].clone(), stamp: mark, image: Picture { id: numbers[0], w: numbers[1], h: numbers[2], bytes: numbers[3] } })
+        clips.push(Clip { text: text[middle..end].clone(), at: when, from: text[line.1..middle].clone(), stamp: mark, image: Picture { id: numbers[0], w: numbers[1], h: numbers[2], bytes: numbers[3] }, pin: if numbers.len() > 4u64 { numbers[4] } else { 0u64 } })
         at = end
     }
     s.clipboard = move clips
     s.clip_stamp = stamp
+    s.fill_stamp = fill_stamp
+    s.fill_from = fill_from
     s.paused = head.0[1] == "1"
     s.news.ask_at = ask_at
     s.news.latest = head.0[3].clone()

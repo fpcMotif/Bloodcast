@@ -14,7 +14,7 @@ priv fn fixture() -> State {
     s.snippets = [
         SnippetEntry { name: "Welcome", preview: "Snippets are plain files", body: "Welcome body" }
     ]
-    s.system = builtin_system()
+    s.system = builtin_system(.Mac)
     s.clipboard = [Clip { text: "https://example.com/page" }, Clip { text: "second copied text" }]
     rebuild(mut s)
     s
@@ -51,6 +51,10 @@ priv fn action_tag(a: Action) -> str {
         .OpenWith { .. } => "open-with"
         .Trash(_) => "trash"
         .Ask(_) => "ask"
+        .Answer(_) => "answer"
+        .Fill(_) => "fill"
+        .SaveSnippet { .. } => "save"
+        .ChooseMenu(_) => "choose-menu"
     }
 }
 
@@ -83,8 +87,8 @@ test "empty query lists every source in its own section, apps first" {
     assert in_section(s, "Commands") == "GitHub|Open config folder|Bloodcast Settings|Reload Commands and Snippets"
     assert in_section(s, "Snippets") == "Welcome"
     // The views come first, so that a new user finds them.
-    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets"
-    assert s.results[0u64].section == "Suggestions" && s.results[4u64].kind is .App
+    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Menu Items"
+    assert s.results[0u64].section == "Suggestions" && s.results[5u64].kind is .App
     assert s.sel == 0u64 && s.scroll == 0.0
 }
 
@@ -403,7 +407,7 @@ test "the loop does not wait while icons are missing" {
 test "favorites lead the empty list, then what is used most, with no repeats" {
     let s = fixture()
     s.now = 1000000
-    update(mut s, .Activate(5u64))
+    update(mut s, .Activate(6u64))
     assert s.habits_dirty && heat_of(s.habits, "app:/Applications/Safari.app", s.now) == 1.0
     rebuild(mut s)
     assert in_section(s, "Suggestions") == "Safari|Clipboard History|Files|Screenshots|Snippets"
@@ -455,7 +459,7 @@ test "Return and the arrows do nothing in a view without results" {
 test "of many links only the first few are offered for any text, beside the chosen web search" {
     let s = fixture()
     s.prefs.files = false
-    s.commands = parse_commands(DEFAULT_COMMANDS, mut [])
+    s.commands = parse_commands(default_commands(.Mac, "~/.bloodcast"), mut [])
     for i in 0..30u64 { s.commands.push(CommandEntry { name: "Link $i", kind: "url", value: "https://l$i.example/{query}" }) }
     update(mut s, .SetQuery("zq zq"))
     let shown: Vec<str> = [r.title.clone() for r in s.results]
@@ -495,14 +499,14 @@ test "a link with a place for text is found by name and alias, asks for the text
         assert !is_inside(s) && !s.want_hide && s.results.len() > 1u64
     }
     for m in [Msg.CycleMode(false), Msg.Back, Msg.SetMode(.All)] {
-        run_item(mut s, "", .Ask(Asking { name: "x", link: "https://x.example/{query}" }))
+        run_item(mut s, "", begin(Template { name: "x", text: "https://x.example/{query}" }, [], ""))
         assert is_inside(s)
         update(mut s, m.clone())
-        assert s.asking.link == ""
+        assert !is_asking(s)
     }
     // A shortcut opens the palette on it, and hides that again.
     press_shortcut(mut s, "cmd:Wikipedia", false)
-    assert s.summon && s.asking.name == "Wikipedia" && s.action is .None
+    assert s.summon && s.asking.what.name == "Wikipedia" && s.action is .None
     s.summon = false
     press_shortcut(mut s, "cmd:Wikipedia", true)
     assert s.toggle && !s.summon
@@ -521,7 +525,7 @@ test "a conversion is one row with its answer" {
 
 test "settings panes open by identifier" {
     let s = fixture()
-    s.settings = settings_panes()
+    s.settings = settings_panes(.Mac)
     update(mut s, .SetQuery("bluetooth"))
     assert s.results[0u64].kind is .Setting
     update(mut s, .ActivateSelected)
@@ -567,10 +571,10 @@ test "escape asks to hide the search, and other flags are explicit" {
 
 test "a row notes only what its title and section do not tell" {
     let s = fixture()
-    assert row_note(s.results[0u64]) == "View" && row_note(s.results[4u64]) == ""
+    assert row_note(s.results[0u64]) == "View" && row_note(s.results[5u64]) == ""
     update(mut s, .SetQuery("welcome"))
     assert s.results[0u64].note == "Snippet" && row_note(s.results[0u64]) == "Snippet"
-    s.settings = settings_panes()
+    s.settings = settings_panes(.Mac)
     update(mut s, .SetQuery("sound"))
     assert s.results[0u64].note == "System Settings"
     update(mut s, .SetQuery("sleep"))
@@ -736,6 +740,46 @@ test "clips can be deleted one by one, and clearing asks first" {
     assert s.clipboard.len() == 0u64 && s.results.len() == 0u64
 }
 
+test "Cmd+F pins a copy to the top, where it stays when the history is cleared" {
+    let s = fixture()
+    s.now = 1000000
+    update(mut s, .SetMode(.Clipboard))
+    update(mut s, .Move(1))
+    update(mut s, .ToggleFavorite)
+    assert titles(s) == "second copied text|https://example.com/page" && in_section(s, "Pinned") == "second copied text" && s.sel == 0u64
+    assert facts(s).find_index(|f| f.0 == "Pinned") is .Some(_) && spoken(s).contains("Pinned") && !s.status_bad
+    update(mut s, .ClipboardCaptured { text: "a third text", from: "" })
+    assert titles(s) == "second copied text|a third text|https://example.com/page"
+    // In a search it still leads, and its section says why.
+    update(mut s, .SetQuery("text"))
+    assert titles(s) == "second copied text|a third text" && in_section(s, "Results") == "a third text"
+    update(mut s, .SetQuery(""))
+    update(mut s, .OpenActions)
+    assert s.menu.items.find_index(|m| m.label == "Unpin") is .Some(_)
+    s.menu.sel = s.menu.items.find_index(|m| m.label == "Clear History…") ?? 0u64
+    update(mut s, .ActivateSelected)
+    assert s.menu.title == "Clear all but pinned copies?"
+    update(mut s, .Pick(1u64))
+    assert titles(s) == "second copied text"
+    // Nothing is left to clear.
+    update(mut s, .OpenActions)
+    assert s.menu.items.find_index(|m| m.label == "Clear History…") is .None
+    s.menu.sel = s.menu.items.find_index(|m| m.label == "Unpin") ?? 0u64
+    update(mut s, .ActivateSelected)
+    assert pin_count(s.clipboard) == 0u64 && in_section(s, "Pinned") == "" && s.status == "Unpinned"
+}
+
+test "a pin that is one too many is refused with a reason" {
+    let s = fixture()
+    s.clipboard.clear()
+    for i in 0..MAX_PINS + 1u64 { s.clipboard.push(Clip { text: "text $i", pin: if i < MAX_PINS { i + 1u64 } else { 0u64 } }) }
+    update(mut s, .SetMode(.Clipboard))
+    s.sel = MAX_PINS
+    reveal_selection(mut s)
+    update(mut s, .ToggleFavorite)
+    assert s.status_bad && s.status.contains("Unpin one first") && s.sel == MAX_PINS && pin_count(s.clipboard) == MAX_PINS
+}
+
 test "a success after a problem is not shown as one" {
     let s = fixture()
     complain(mut s, "Could not open the link")
@@ -838,15 +882,15 @@ test "a new copy never moves the row that Enter is about to use" {
 
 test "a new app list keeps the selection on its app" {
     let s = fixture()
-    for _ in 0..5 { update(mut s, .Move(1)) }
+    for _ in 0..6 { update(mut s, .Move(1)) }
     s.dirty = false
     take_apps(mut s, s.apps.clone())
-    assert !s.dirty && s.sel == 5u64
+    assert !s.dirty && s.sel == 6u64
     let more = s.apps.clone()
     more.push(AppEntry { name: "Books", path: "/System/Applications/Books.app" })
     settle_apps(mut more, "")
     take_apps(mut s, more)
-    assert s.dirty && s.results[s.sel].title == "Safari" && s.sel == 6u64
+    assert s.dirty && s.results[s.sel].title == "Safari" && s.sel == 7u64
 }
 
 test "a huge paste into the search field is cut at a whole character" {
@@ -872,7 +916,7 @@ test "sources can be left out of All and still have their mode" {
     assert in_section(s, "Snippets") == "" && in_section(s, "System actions") == ""
     // The way back to the settings stays.
     assert in_section(s, "Commands") == "Bloodcast Settings|Reload Commands and Snippets"
-    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets"
+    assert in_section(s, "Suggestions") == "Clipboard History|Files|Screenshots|Snippets|Menu Items"
     assert s.changed.len() == 3u64 && s.changed[0].0 == "commands" && s.changed[0].1 == "off"
     update(mut s, .SetMode(.Snippets))
     assert titles(s) == "Welcome"
@@ -1478,7 +1522,7 @@ test "a shortcut that works by now is not complained about when the palette open
 priv fn full() -> State {
     let s = fixture()
     s.now = 1000000
-    s.settings = settings_panes()
+    s.settings = settings_panes(.Mac)
     s.commands.push(CommandEntry { name: "Wiki", kind: "url", value: "https://wiki.example/{query}" })
     s.bindings = [Binding { target: "cmd:Wiki", alias: "wk" }, Binding { target: "sys:Restart", alias: "rs" }]
     for i in 0..20u64 { s.clipboard.push(Clip { text: if i % 3u64 == 0u64 { "https://example.com/$i" } else { "a note" }, at: s.now - i.to_i64() * 9000, stamp: i.to_i64(), image: Picture { id: if i % 5u64 == 1u64 { i } else { 0u64 } } }) }
@@ -1521,7 +1565,8 @@ priv fn broken(s: State) -> str {
     let most = item_top(s, n) + FOOTER_H - LIST_H
     if s.scroll < 0.0 || (s.scroll > 0.0 && s.scroll > most) { return "the list is scrolled past its end" }
     if s.only.len() > 0u64 && filter_name(s).len() == 0u64 { return "a filter that the view does not have" }
-    if s.asking.link.len() > 0u64 && !(s.mode is .All) { return "a link asks in a view" }
+    if is_asking(s) && !(s.mode is .All) { return "something asks in a view" }
+    if is_asking(s) && s.asking.what.answers.len() >= s.asking.questions.len() { return "it asks although everything is answered" }
     if !s.menu.open { return "" }
     let m = s.menu
     if m.sel >= m.items.len() { return "the selection is outside the menu" }
@@ -1540,7 +1585,7 @@ priv fn promised(s: State) -> Action {
     } else if selection_in_view(s) && !s.results[s.sel].confirm {
         act = action_of(s, s.results[s.sel])
     }
-    if act is .Go(_) | .Ask(_) { .None } else { act }
+    if act is .Go(_) | .Ask(_) | .Answer(_) { .None } else { act }
 }
 
 /// Keep the first thing that went wrong.
@@ -1601,9 +1646,9 @@ test "whatever is done in whatever order, the palette never surprises" {
                     // Escape is out of everywhere in a few steps, and each one can be seen.
                     for _ in 0..5 {
                         if s.want_hide { break }
-                        let before = "${s.menu.open} ${s.look.peek && selected_file(s).len() > 0u64} ${s.query} ${s.mode} ${s.asking.link}"
+                        let before = "${s.menu.open} ${s.look.peek && selected_file(s).len() > 0u64} ${s.query} ${s.mode} ${s.asking.questions.len()} ${s.asking.what.answers.len()}"
                         update(mut s, .Hide)
-                        must(mut wrong, s.want_hide || before != "${s.menu.open} ${s.look.peek && selected_file(s).len() > 0u64} ${s.query} ${s.mode} ${s.asking.link}", "$at: Escape did nothing")
+                        must(mut wrong, s.want_hide || before != "${s.menu.open} ${s.look.peek && selected_file(s).len() > 0u64} ${s.query} ${s.mode} ${s.asking.questions.len()} ${s.asking.what.answers.len()}", "$at: Escape did nothing")
                     }
                     must(mut wrong, s.want_hide, "$at: Escape does not lead out")
                 }

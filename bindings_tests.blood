@@ -12,7 +12,7 @@ priv fn bound() -> State {
     ]
     s.commands = [CommandEntry { name: "Play or Pause", kind: "shell", value: "true" }]
     s.snippets = [SnippetEntry { name: "Address", preview: "1 Loop", body: "1 Loop" }]
-    s.system = builtin_system()
+    s.system = builtin_system(.Mac)
     s.bindings = [
         Binding { target: DISCORD, alias: "dc" }
         Binding { target: "cmd:Play or Pause", alias: "sp", shortcut: "ctrl+option+p" }
@@ -85,12 +85,12 @@ test "bindings are saved to a file that is only made when needed" {
         std.sys.Env.Test.set("HOME", "/home/tester")
         let bad: Vec<str> = []
         assert load_bindings("option+space", mut bad).len() == 0u64 && bad.len() == 0u64
-        assert !(std.sys.Fs.exists("/home/tester/.bloodcast/bindings.tsv")?)
+        assert !(std.sys.Fs.exists("${tester()}/bindings.tsv")?)
         assert save_bindings([BindingEdit { target: DISCORD, part: .Alias, value: "dc" }, BindingEdit { target: DISCORD, part: .Shortcut, value: "cmd+d" }])
         let b = load_bindings("option+space", mut bad)
         assert bad.len() == 0u64 && b.len() == 1u64 && b[0].alias == "dc" && b[0].shortcut == "cmd+d"
         let junk: Vec<u8> = [0xFFu8, 0x00u8]
-        std.sys.Fs.write("/home/tester/.bloodcast/bindings.tsv", junk)?
+        std.sys.Fs.write("${tester()}/bindings.tsv", junk)?
         assert load_bindings("option+space", mut bad).len() == 0u64 && bad.len() == 1u64
         assert !save_bindings([BindingEdit { target: DISCORD, part: .Alias, value: "x" }])
     }
@@ -312,6 +312,6 @@ test "changing a binding keeps the line ends and the mark that an editor made" {
         std.sys.Env.Test.set("HOME", "/home/tester")
         assert write_own("bindings.tsv", text)
         assert save_bindings([BindingEdit { target: DISCORD, part: .Alias, value: "d" }])
-        assert std.sys.Fs.read_text("/home/tester/.bloodcast/bindings.tsv")? == one
+        assert std.sys.Fs.read_text("${tester()}/bindings.tsv")? == one
     }
 }

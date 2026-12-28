@@ -14,6 +14,10 @@ case "$HOST" in
         PLATFORM=linux-arm64
         SHA256=d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e
         ;;
+    "Linux x86_64")
+        PLATFORM=linux-x86_64
+        SHA256=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+        ;;
     *)
         echo "get-blood.sh: unsupported platform: $HOST" >&2
         exit 1

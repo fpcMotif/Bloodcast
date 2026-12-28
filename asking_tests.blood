@@ -1,0 +1,194 @@
+namespace bloodcast
+
+/// A palette over Notes, with snippets and commands that take something.
+priv fn desk() -> State {
+    let s = State { home: "/Users/me", now: 1798445107 }
+    s.prefs.files = false
+    s.can_paste = true
+    s.front_app = "Notes"
+    s.snippets = [
+        SnippetEntry { name: "Reply", preview: "", body: "Dear {argument name=\"who\"},\na {argument name=\"tone\" options=\"kind, short, formal\" default=\"short\"} answer. {argument name=\"end\" default=\"\"}" }
+        SnippetEntry { name: "Today", preview: "", body: "{date}: {cursor}" }
+        SnippetEntry { name: "Plain", preview: "", body: "no { braces }" }
+        SnippetEntry { name: "Escaped", preview: "", body: "write \\{date}" }
+    ]
+    settle_snippets(mut s.snippets)
+    s.commands = parse_commands("Wiki\turl\thttps://w.example/{query}\nTwo\turl\thttps://t.example/{argument name=\"a\"}/{argument name=\"b\"}\nNow\turl\thttps://n.example/{date}?q={query}\nPick\turl\thttps://p.example/{argument options=\"x, y\"}\nSay\tshell\techo {query}\nDay\tapp\t~/Journal/{argument name=\"day\"}.md\nPlain link\turl\thttps://plain.example/{x}", mut [])
+    rebuild(mut s)
+    s
+}
+
+priv fn choose(mut s: State, query: str) {
+    update(mut s, .SetQuery(query.clone()))
+    update(mut s, .ActivateSelected)
+}
+
+priv fn titles_now(s: State) -> str { std.text.join([r.title.clone() for r in s.results], "|") }
+
+priv fn titles_under(s: State, section: str) -> str {
+    let out: Vec<str> = []
+    for r in s.results { if r.section == section { out.push(r.title.clone()) } }
+    std.text.join(out, "|")
+}
+
+test "a snippet asks one thing after another and pastes the whole" {
+    let s = desk()
+    choose(mut s, "reply")
+    assert is_asking(s) && s.action is .None && s.results.len() == 0u64 && field_hint(s) == "Reply: who (1 of 3)…"
+    assert empty_title(s) == "Reply" && empty_subtitle(s) == "Type what to put into this snippet, then press Return"
+    // Without a default, nothing goes on before there is an answer.
+    update(mut s, .ActivateSelected)
+    assert s.asking.what.answers.len() == 0u64
+    update(mut s, .SetQuery("Ann"))
+    assert titles_now(s) == "Ann" && s.results[0u64].section == "Reply, 1 of 3" && primary_label(s, s.results[0u64]) == "Next"
+    update(mut s, .ActivateSelected)
+    assert s.query == "" && field_hint(s) == "Reply: tone (2 of 3)…"
+    // The default leads the choices, and letters narrow them down.
+    assert titles_now(s) == "short|kind|formal" && s.results[0u64].note == "Default"
+    update(mut s, .SetQuery("for"))
+    assert titles_now(s) == "formal"
+    update(mut s, .SetQuery("loud"))
+    assert s.results.len() == 0u64 && empty_title(s) == "No results"
+    update(mut s, .SetQuery(""))
+    update(mut s, .Move(1))
+    update(mut s, .ActivateSelected)
+    assert titles_now(s) == "Leave it empty" && primary_label(s, s.results[0u64]) == "Paste into Notes" && second_label(s, s.results[0u64]) == "Copy"
+    update(mut s, .ActivateSelected)
+    assert s.action == Action.Paste("Dear Ann,\na kind answer. ")
+}
+
+test "one step back is one question back, and leaving forgets the answers" {
+    let s = desk()
+    choose(mut s, "reply")
+    choose(mut s, "Ann")
+    update(mut s, .SetQuery("k"))
+    for hint in ["Reply: tone (2 of 3)…", "Reply: who (1 of 3)…"] {
+        update(mut s, .Hide)
+        assert s.query == "" && field_hint(s) == hint && !s.want_hide
+    }
+    choose(mut s, "Bo")
+    assert s.asking.what.answers.len() == 1u64
+    update(mut s, .Back)
+    assert is_asking(s) && s.asking.what.answers.len() == 0u64
+    update(mut s, .Back)
+    assert !is_asking(s) && !s.want_hide
+    choose(mut s, "reply")
+    choose(mut s, "Cy")
+    update(mut s, .SetMode(.All))
+    assert !is_asking(s) && s.asking.what.answers.len() == 0u64
+}
+
+test "copying instead asks the same" {
+    let s = desk()
+    update(mut s, .SetMode(.Snippets))
+    update(mut s, .SetQuery("reply"))
+    assert primary_label(s, s.results[0u64]) == "Fill In…" && second_label(s, s.results[0u64]) == "Copy"
+    update(mut s, .OpenActions)
+    assert s.menu.items[0u64].label == "Fill In…" && s.menu.items[1u64].label == "Copy" && s.menu.items[1u64].hint == "⌘↩"
+    update(mut s, .CloseMenu)
+    update(mut s, .SecondAction)
+    assert is_asking(s) && s.mode is .All
+    choose(mut s, "Ann")
+    choose(mut s, "kind")
+    assert primary_label(s, s.results[0u64]) == "Copy" && second_label(s, s.results[0u64]) == ""
+    update(mut s, .ActivateSelected)
+    assert s.action == Action.Copy("Dear Ann,\na kind answer. ")
+}
+
+test "what has to be looked up is filled in only when it is used" {
+    let s = desk()
+    choose(mut s, "today")
+    let .Fill(t) = s.action else { return assert false }
+    assert t.then is .Paste && t.into is .Text && t.text == "{date}: {cursor}" && !is_asking(s)
+    update(mut s, .SetQuery("today"))
+    update(mut s, .SecondAction)
+    let .Fill(c) = s.action else { return assert false }
+    assert c.then is .Copy
+    // A plain snippet is pasted as it is, and a backslash goes.
+    choose(mut s, "plain")
+    assert s.action == Action.Paste("no { braces }")
+    choose(mut s, "escaped")
+    assert s.action == Action.Paste("write {date}")
+    // The pane beside the list says what is filled in.
+    update(mut s, .SetQuery(""))
+    update(mut s, .SetMode(.Snippets))
+    let notes: Vec<str> = []
+    for i in 0..s.results.len() {
+        s.sel = i
+        for f in facts(s) { if f.0 == "Fills in" { notes.push("${s.results[i].title}: ${f.1}") } }
+    }
+    assert notes == ["Reply: who, tone, end", "Today: date, cursor"]
+}
+
+test "links and commands ask too, and only links with one question are offered for any text" {
+    let s = desk()
+    update(mut s, .SetQuery("zq zq"))
+    assert titles_under(s, "Look elsewhere") == "Wiki|Now|Search Google"
+    assert s.results[0u64].action == Action.Open("https://w.example/zq%20zq") && s.results[1u64].action is .Fill(_)
+    choose(mut s, "two")
+    choose(mut s, "1 2")
+    assert field_hint(s) == "Two: b (2 of 2)…"
+    update(mut s, .SetQuery("3/4"))
+    assert titles_now(s) == "3/4" && primary_label(s, s.results[0u64]) == "Open" && second_label(s, s.results[0u64]) == "Copy"
+    update(mut s, .ActivateSelected)
+    assert s.action == Action.Open("https://t.example/1%202/3%2F4")
+    update(mut s, .SetMode(.All))
+    choose(mut s, "now")
+    choose(mut s, "cats")
+    let .Fill(t) = s.action else { return assert false }
+    assert t.then is .Open && t.into is .Link && t.answers.len() == 1u64
+    update(mut s, .SetMode(.All))
+    choose(mut s, "pick")
+    assert titles_now(s) == "x|y"
+    update(mut s, .SetMode(.All))
+    choose(mut s, "day")
+    choose(mut s, "a b")
+    assert s.action == Action.Open("/Users/me/Journal/a b.md")
+    update(mut s, .SetMode(.All))
+    update(mut s, .SetQuery("say"))
+    assert primary_label(s, s.results[0u64]) == "Run…"
+    update(mut s, .ActivateSelected)
+    assert empty_subtitle(s) == "Type what to put into this command, then press Return"
+    choose(mut s, "it's; ls")
+    let .RunShell(sh) = s.action else { return assert false }
+    assert sh.users && sh.name == "Say" && sh.command == "bc1='it'\\''s; ls'; echo \"$${bc1}\""
+    update(mut s, .SetMode(.All))
+    choose(mut s, "plain link")
+    assert s.action == Action.Open("https://plain.example/{x}")
+}
+
+test "a copy becomes a snippet under a name that is free" {
+    let s = desk()
+    s.clipboard = [Clip { text: "copied {date}" }, Clip { text: "Image 1 × 1", image: Picture { id: 4, w: 1, h: 1, bytes: 9 } }]
+    update(mut s, .SetMode(.Clipboard))
+    update(mut s, .OpenActions)
+    let .Some(at) = s.menu.items.find_index(|m| m.label == "Save as Snippet…") else { return assert false }
+    update(mut s, .Pick(at))
+    assert is_asking(s) && field_hint(s) == "Save as Snippet: name…" && empty_subtitle(s) == "Type a name for the snippet, then press Return" && s.results.len() == 0u64
+    update(mut s, .SetQuery("today"))
+    assert titles_now(s) == "Save as “today 2”" && s.results[0u64].note == "“today” is there already" && primary_label(s, s.results[0u64]) == "Save" && second_label(s, s.results[0u64]) == ""
+    update(mut s, .SetQuery("a/b"))
+    assert titles_now(s) == "Save as “a-b”" && s.results[0u64].note == ""
+    update(mut s, .ActivateSelected)
+    assert s.action == Action.SaveSnippet { name: "a-b", text: "copied {date}" }
+    // A picture is no text.
+    update(mut s, .SetMode(.Clipboard))
+    update(mut s, .Move(1))
+    update(mut s, .OpenActions)
+    assert s.menu.items.find_index(|m| m.label == "Save as Snippet…") is .None
+}
+
+test "copies are counted on from what is on the clipboard now" {
+    let history: Vec<Clip> = [Clip { text: "b" }, Clip { text: "Image", image: Picture { id: 4, w: 1, h: 1, bytes: 9 } }, Clip { text: "a" }]
+    let out: Vec<str> = ["b"]
+    add_copies(mut out, history, 5u64)
+    assert out == ["b", "a"]
+    out = ["elsewhere"]
+    add_copies(mut out, history, 1u64)
+    assert out == ["elsewhere", "b"]
+    out = []
+    add_copies(mut out, history, 0u64)
+    assert out == ["b"]
+    assert oldest_copy(pieces_of("{clipboard}{clipboard offset=3}{date offset=+9d}", [])) == 3u64
+    assert starts_with_copy(pieces_of("{clipboard}/x", [])) && !starts_with_copy(pieces_of("x{clipboard}", [])) && !starts_with_copy([])
+}

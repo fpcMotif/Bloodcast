@@ -1,0 +1,155 @@
+namespace bloodcast
+
+/// Monday, 28 December 2026, 09:05:07 in a place an hour ahead of UTC.
+priv const THEN: i64 = 1798445107
+
+priv fn given() -> Given {
+    Given { now: THEN, utc_offset: 3600, words: [("", DateWords {})], copies: ["one", "two words", "3"], ids: ["id-1", "id-2"] }
+}
+
+/// `text` filled in, with `answers` to its questions in order.
+priv fn said(text: str, answers: Vec<str>) -> str {
+    let pieces = pieces_of(text, [])
+    let g = given()
+    let asked = questions_of(pieces)
+    for i in 0..answers.len() { g.answers.push((asked[i].key.clone(), answers[i].clone())) }
+    fill_in(pieces, g, .Text).text
+}
+
+test "a text without placeholders stays as it is" {
+    for text in ["", "plain", "{", "}", "{}", "{ }", "a { b } c", "{name}", "{{date}}", "{date", "{\"date\": 1}", "function() { return date }", "{date\n}", "{date | }", "{date | | trim}", "{date | shout}", "{date colour=red}", "{date offset=3}", "{date offset=\"+3x\"}", "{clipboard offset=last}", "{clipboard format=x}", "{snippet}", "{selection}", "\\begin{document}", "C:\\new\\{x}", "{date format=\"yyyy}", "é{ü}🙂"] {
+        assert said(text, []) == text && !has_marks(text) && as_written(text) == text
+    }
+}
+
+test "a backslash keeps a placeholder, and a copy saved with one comes out as it was" {
+    assert said("\\{date} is {date}", []) == "{date} is 28 Dec 2026"
+    for text in ["{date}", "a {Clipboard | trim} b{cursor}", "{query}{query}", "{x}{uuid}{y}", "{{time}} {time}"] {
+        assert said(as_written(text), []) == text && !has_marks(as_written(text))
+    }
+}
+
+test "dates and times follow the user's own way of writing them" {
+    assert said("{date}, {time}, {datetime}, {day}", []) == "28 Dec 2026, 09:05, 28 Dec 2026, 09:05, Monday"
+    let g = given()
+    g.words = [("", DateWords { date: "dd.MM.yyyy" }), ("fr-FR", DateWords { days: ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"] })]
+    assert fill_in(pieces_of("{date} {DAY locale=\"fr-FR\"} {day locale=xx}", []), g, .Text).text == "28.12.2026 lundi {day locale=xx}"
+    assert locales_of(pieces_of("{date}{time locale=\"fr-FR\"}{day}{clipboard}", [])) == ["", "fr-FR"]
+}
+
+test "dates move by offsets and take a pattern" {
+    for (text, want) in [
+        ("{date offset=+1d}", "29 Dec 2026"), ("{date offset=\"-1d\"}", "27 Dec 2026"), ("{date offset=\"+2y +5M\"}", "28 May 2029")
+        ("{date offset=+1w}", "4 Jan 2027"), ("{date offset=\"+2M\" format=\"yyyy-MM-dd\"}", "2027-02-28"), ("{time offset=+3h}", "12:05"), ("{time offset=\"-10m\"}", "08:55")
+        ("{datetime offset=+15h}", "29 Dec 2026, 00:05"), ("{day offset=-3d}", "Friday"), ("{date offset=+9999999y}", "{date offset=+9999999y}"), ("{date offset=+999999y format=yyyy}", "2026"), ("{date offset=\"-999999h +999999h -999999m +999999w -999999M\"}", "1 Feb 2025")
+        ("{date format=\"EEEE, d. MMMM yy\"}", "Monday, 28. December 26"), ("{date format=\"EEE MMM d HH:mm:ss Z yyyy\"}", "Mon Dec 28 09:05:07 +0100 2026")
+        ("{date format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}", "2026-12-28T09:05:07+01:00"), ("{time format=\"h:mm a\"}", "9:05 AM"), ("{time offset=+4h format=\"hh 'o''clock' a\"}", "01 o'clock PM")
+        ("{date format=\"YYYY-'W'ww\"}", "2026-W53"), ("{date offset=+4d format=\"YYYY 'W'w, D, QQ\"}", "2026 W53, 1, 01"), ("{date format=\"MMMMM EEEEE ''yy\"}", "D M '26"), ("{date format=\"dd.MM.–yyyy\"}", "28.12.–2026")
+        ("{time offset=+15h format=\"h K k H a\"}", "12 0 24 0 AM")
+    ] {
+        assert said(text, []) == want
+    }
+    // The 31st has no place in February.
+    let g = given()
+    g.now = 1801391107
+    assert fill_in(pieces_of("{date} {date offset=+1M}", []), g, .Text).text == "31 Jan 2027 28 Feb 2027"
+}
+
+test "copies are taken from the newest on, and changed in order" {
+    assert said("{clipboard}|{clipboard offset=1}|{clipboard offset=\"2\"}|{clipboard offset=9}|", []) == "one|two words|3||"
+    let g = given()
+    g.copies = ["  Say \"Hé\"\n"]
+    for (text, want) in [
+        ("{clipboard | trim}", "Say \"Hé\""), ("{clipboard|trim|uppercase}", "SAY \"HÉ\""), ("{clipboard | TRIM | lowercase}", "say \"hé\"")
+        ("{clipboard | trim | percent-encode}", "Say%20%22H%C3%A9%22"), ("{clipboard | json-stringify}", "\"  Say \\\"Hé\\\"\\n\""), ("{clipboard | raw}", "  Say \"Hé\"\n")
+    ] {
+        assert fill_in(pieces_of(text, []), g, .Text).text == want
+    }
+    // What is filled in is not looked through again.
+    g.copies = ["{date} {argument}"]
+    assert fill_in(pieces_of("{clipboard}", []), g, .Text).text == "{date} {argument}"
+}
+
+test "every unique id is another one" {
+    assert said("{uuid} {uuid | uppercase} {uuid}", []) == "id-1 ID-2 "
+    assert mark_count(pieces_of("{uuid} {date} {uuid}", []), "uuid") == 2u64
+}
+
+test "questions are asked once for each name, and once for each without one" {
+    let pieces = pieces_of("{argument name=\"To\"} {argument} {argument name=to default=\"you\"} {argument} {argument name=\"Tone\" options=\"happy, sad,, happy\"} {query}{Query}", [])
+    let asked = questions_of(pieces)
+    let names: Vec<str> = [q.name.clone() for q in asked]
+    assert names == ["To", "", "", "Tone", "query"]
+    assert asked[0u64].otherwise == .Some("you") && asked[3u64].choices == ["happy", "sad"] && asked[1u64].key != asked[2u64].key
+    assert !needs_now(pieces) && needs_now(pieces_of("{argument}{cursor}", []))
+    assert said("{argument name=\"To\"} {argument} {argument name=to default=\"you\"} {argument} {query | uppercase}", ["Ann", "1", "2", "q"]) == "Ann 1 Ann 2 Q"
+    assert said("Hi {argument default=\"you\"}{argument default=\"\"}", []) == "Hi you"
+}
+
+test "the cursor goes back over what comes after it" {
+    for (text, back) in [("Dear {cursor},\nyours", 7i64), ("{cursor}👨‍👩‍👧é", 2), ("end{cursor}", 0), ("{cursor}שלום", -4), ("a{cursor}b{cursor}c", 2), ("none", 0)] {
+        let f = fill_in(pieces_of(text, []), given(), .Text)
+        assert f.back == back && !f.text.contains("cursor")
+    }
+    assert fill_in(pieces_of("https://a/{cursor}b", []), given(), .Link).back == 0
+}
+
+test "another snippet can be put in, but not one inside that" {
+    let all: Vec<SnippetEntry> = [SnippetEntry { name: "Sign", body: "Yours, {argument name=\"me\"}{snippet name=\"Loop\"}", preview: "" }, SnippetEntry { name: "Loop", body: "{snippet name=\"Loop\"}", preview: "" }]
+    let pieces = pieces_of("Hi. {snippet name=\"sign\"} {snippet name=\"None\"} {snippet name=\"Loop\"}", all)
+    let g = given()
+    g.answers.push(("=me", "Ann"))
+    assert fill_in(pieces, g, .Text).text == "Hi. Yours, Ann{snippet name=\"Loop\"} {snippet name=\"None\"} {snippet name=\"Loop\"}"
+}
+
+test "a link gets its values encoded, unless it is one or says so" {
+    let g = given()
+    g.copies = ["https://a.example/?q=1 2"]
+    g.answers = [("=query", "a b&c")]
+    for (text, want) in [
+        ("https://x/?q={query}", "https://x/?q=a%20b%26c"), ("https://x/{query | raw}", "https://x/a b&c"), ("https://x/{query | percent-encode}", "https://x/a%20b%26c")
+        ("{clipboard}", "https://a.example/?q=1 2"), ("https://x/{clipboard | uppercase}", "https://x/HTTPS%3A%2F%2FA.EXAMPLE%2F%3FQ%3D1%202")
+    ] {
+        assert fill_in(pieces_of(text, []), g, .Link).text == want
+    }
+    assert fill_in(pieces_of("~/Notes/{query}.md", []), g, .Path).text == "~/Notes/a b&c.md"
+}
+
+test "a command line takes a value as text wherever it stands" {
+    let g = given()
+    g.answers = [("=query", "it's `x` $(y)\n; z")]
+    let first = "bc1='it'\\''s `x` $$(y)\n; z'; "
+    for (text, want) in [
+        ("echo {query}", "echo \"$${bc1}\""), ("echo \"a {query} b\"", "echo \"a $${bc1} b\""), ("echo 'a {query} b'", "echo 'a '\"$${bc1}\"' b'")
+        ("echo \\\"{query}", "echo \\\"\"$${bc1}\""), ("echo 'a' \"it's {query}\"", "echo 'a' \"it's $${bc1}\"")
+    ] {
+        assert fill_in(pieces_of(text, []), g, .Shell).text == "$first$want"
+    }
+    assert fill_in(pieces_of("a {query} {query}", []), g, .Shell).text.contains("bc2=")
+    assert shell_quoted("") == "''" && shell_quoted("a'b") == "'a'\\''b'"
+}
+
+test "what the system says about dates is taken only when it is whole" {
+    let text = "a\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\n1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\nSun\tMon\tTue\tWed\tThu\tFri\tSat\nS\tM\tT\tW\tT\tF\tS\nam\tpm\nM/d/yy\nh:mm\u{202F}a\nM/d/yy 'at' h:mm a"
+    let .Some(w) = date_words(text) else { return assert false }
+    assert w.days[0u64] == "Mon" && w.days[6u64] == "Sun" && w.months[11u64] == "l" && w.time == "h:mm a"
+    let g = given()
+    g.words = [("", w)]
+    assert fill_in(pieces_of("{datetime}", []), g, .Text).text == "12/28/26 at 9:05 am"
+    assert date_words("") is .None && date_words(text.replace("\tc", "")) is .None && date_words(text.replace("M/d/yy\n", "\n")) is .None
+}
+
+test "random text never stops it" (seed: u64) {
+    let words = ["{", "}", "{date", " offset=", "+1d", "\"", "|", " trim", "{argument", " name=", "é", "\\", "\n", "🙂", "{cursor}", "=", "{{", " default=", "{clipboard}", "'"]
+    let state = seed * 104729u64 + 3u64
+    for _ in 0..200u64 {
+        let text = ""
+        for _ in 0..14u64 {
+            state = (state * 1103515245u64 + 12345u64) % 2147483648u64
+            text.push(words[state / 65536u64 % words.len()])
+        }
+        let pieces = pieces_of(text, [])
+        for into in [Into.Text, Into.Link, Into.Shell] { let _ = fill_in(pieces, given(), into) }
+        assert !has_marks(as_written(text)) && said(as_written(text), []) == text
+    }
+}

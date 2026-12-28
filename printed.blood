@@ -1,0 +1,180 @@
+/// What a command from the user's file prints: shown line by line in place of the list, or copied.
+namespace bloodcast
+
+/// What becomes of it.
+@derive(Copy, Eq, Show)
+pub enum Printed {
+    Dropped
+    Shown
+    Copied
+}
+
+/// The command whose lines are on screen, from its start on.
+pub struct Showing {
+    pub shell: Shell = Shell { name: "", command: "", users: true }
+    /// The number of its run, or 0 while nothing is shown.
+    pub run: u64 = 0
+    pub over: bool = false
+    pub code: u64 = 0
+    pub lines: Vec<str> = []
+    /// Lines that are left out because there are too many.
+    pub more: u64 = 0
+}
+
+pub fn is_showing(s: State) -> bool { s.showing.run > 0u64 }
+
+/// Whether something has taken the place of the search: a question, or what a command printed.
+pub fn is_busy(s: State) -> bool { is_asking(s) || is_showing(s) }
+
+/// The most bytes of it that are kept.
+pub const MOST_PRINTED: u64 = 262144
+priv const MOST_LINES: u64 = 1000
+/// Longer lines are cut: no window shows more, and nobody reads it.
+priv const MOST_IN_LINE: u64 = 2000
+priv const TAB: u64 = 8
+
+/// `line` as a terminal would leave it: without colours and other commands to it, and with only what was written
+/// last over a line that shows progress.
+priv fn as_shown(line: str) -> str {
+    let out = ""
+    let column: u64 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == 27u8 {
+            i = after_escape(line, i)
+            continue
+        }
+        if b == 13u8 {
+            // A line break of Windows ends the line. Anywhere else, what follows is written over it.
+            if i + 1u64 < line.len() {
+                out = ""
+                column = 0
+            }
+        } else if b == 9u8 {
+            loop {
+                out.push(" ")
+                column += 1u64
+                if column % TAB == 0u64 { break }
+            }
+        } else if b >= 32u8 && b != 127u8 {
+            let end = std.text.next_grapheme(line, i)
+            out.push(line[i..end])
+            column += 1u64
+            i = end
+            if column >= MOST_IN_LINE {
+                out.push("…")
+                break
+            }
+            continue
+        }
+        i += 1u64
+    }
+    out.trim_end()
+}
+
+/// Where the text goes on after the escape sequence at `at`.
+priv fn after_escape(line: str, at: u64) -> u64 {
+    let i = at + 1u64
+    if i >= line.len() { return i }
+    let kind = line.byte(i)
+    i += 1u64
+    if kind == 91u8 {
+        // ESC [ up to a letter.
+        while i < line.len() {
+            let b = line.byte(i)
+            if b >= 128u8 { return i }
+            i += 1u64
+            if b >= 64u8 { break }
+        }
+    } else if kind == 93u8 {
+        // ESC ] up to a bell or ESC \, such as a title or a link.
+        while i < line.len() {
+            let b = line.byte(i)
+            i += 1u64
+            if b == 7u8 { break }
+            if b == 27u8 {
+                if i < line.len() && line.byte(i) == 92u8 { i += 1u64 }
+                break
+            }
+        }
+    } else if kind >= 32u8 && kind < 48u8 {
+        // ESC ( B and the like choose an alphabet.
+        if i < line.len() && line.byte(i) < 128u8 { i += 1u64 }
+    } else if kind >= 128u8 { i -= 1u64 }
+    i
+}
+
+/// The lines of `text` that have something on them, and how many are left out.
+pub fn printed_lines(text: str) -> (Vec<str>, u64) {
+    let out: Vec<str> = []
+    let more: u64 = 0
+    for raw in text.split("\n") {
+        let line = as_shown(raw)
+        if line.trim().len() == 0u64 { continue }
+        if out.len() == MOST_LINES { more += 1u64 } else { out.push(line) }
+    }
+    (out, more)
+}
+
+/// Show the lines of `shell` as soon as it ends. It has started as `run`.
+pub fn show_printed(mut s: State, shell: Shell, run: u64) {
+    update(mut s, .SetMode(.All))
+    s.query = ""
+    s.views += 1
+    s.showing = Showing { shell: shell.clone(), run }
+    rebuild(mut s)
+}
+
+/// Take what `run` printed, now that it has ended with `code`. Returns what to put on the clipboard, or `""`.
+pub fn take_printed(mut s: State, run: u64, code: u64, text: str) -> str {
+    let .Some(at) = s.runs.find_index(|r| r.run == run) else { return "" }
+    let name = s.runs[at].name.clone()
+    let copied = s.runs[at].doing is .Copying
+    s.dirty = true
+    if copied {
+        let whole = text.trim_end()
+        if code != 0u64 || whole.trim().len() == 0u64 {
+            if code != 0u64 { update(mut s, .CommandFailed { run, code }) } else { s.told = "“$name” is done and printed nothing" }
+            return ""
+        }
+        s.runs.retain(|r| r.run != run)
+        s.told = "What “$name” printed is copied"
+        return whole
+    }
+    if s.showing.run != run {
+        // The user has gone on to something else.
+        if code != 0u64 { update(mut s, .CommandFailed { run, code }) } else { s.told = "“$name” is done" }
+        return ""
+    }
+    s.runs.retain(|r| r.run != run)
+    let (lines, more) = printed_lines(text)
+    s.showing.lines = lines
+    s.showing.more = more
+    s.showing.over = true
+    s.showing.code = code
+    rebuild(mut s)
+    if code != 0u64 { complain(mut s, "“$name” failed with exit code $code") } else if more > 0u64 { say(mut s, "Only the first ${MOST_LINES} lines are here") }
+    ""
+}
+
+/// A row for each line that has `typed` in it.
+pub fn printed_rows(s: State, typed: str) -> Vec<ResultItem> {
+    let q = plain(typed)
+    let out: Vec<ResultItem> = []
+    for i in 0..s.showing.lines.len() {
+        let line = s.showing.lines[i]
+        if q.len() > 0u64 && find_ci(q, plain(line), 0u64) is .None { continue }
+        out.push(ResultItem { kind: .Printed, title: line.clone(), payload: "", section: s.showing.shell.name.clone(), order: i, source: i })
+    }
+    out
+}
+
+/// Everything that is shown, as one text.
+pub fn all_printed(s: State) -> str { std.text.join(s.showing.lines, "\n") }
+
+/// What stands where the lines would be.
+pub fn printed_help(s: State) -> str {
+    if !s.showing.over { return "Running…" }
+    if s.showing.code != 0u64 { "It failed with exit code ${s.showing.code} and printed nothing" } else { "Done. It printed nothing" }
+}

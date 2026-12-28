@@ -15,7 +15,7 @@ test "habits survive a save and skip damaged lines" {
         std.sys.Env.Test.set("HOME", "/home/tester")
         let habits: Vec<Habit> = []
         note_use(mut habits, "app:/Applications/My App.app", 1700000000)
-        std.sys.Fs.make_dir_all("/home/tester/.bloodcast")?
+        std.sys.Fs.make_dir_all(tester())?
         assert save_habits(habits, ["app:x", "sys:Sleep"])
         let bad: Vec<str> = []
         let back = load_habits(mut bad)
@@ -40,8 +40,8 @@ test "impossible times and heats cannot crash or stick" {
 test "favorites ignore repeats and Windows line ends" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         std.sys.Env.Test.set("HOME", "/home/tester")
-        std.sys.Fs.make_dir_all("/home/tester/.bloodcast")?
-        std.sys.write_text("/home/tester/.bloodcast/favorites.txt", "app:a\r\napp:b\r\napp:a\r\n\r\n")?
+        std.sys.Fs.make_dir_all(tester())?
+        std.sys.write_text("${tester()}/favorites.txt", "app:a\r\napp:b\r\napp:a\r\n\r\n")?
         let bad: Vec<str> = []
         assert load_favorites(mut bad) == ["app:a", "app:b"]
     }

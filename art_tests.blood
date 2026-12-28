@@ -66,8 +66,8 @@ test "neighbouring rows leave a gap and keep their pitch, and a line parts the g
 test "apps and System Settings panes show their real icons, the rest a plain symbol" {
     let s = many(1u64)
     assert row_art(s.results[0u64]).kind is .File
-    s.settings = settings_panes()
-    s.system = builtin_system()
+    s.settings = settings_panes(.Mac)
+    s.system = builtin_system(.Mac)
     update(mut s, .SetQuery("bluetooth"))
     assert row_art(s.results[0u64]).kind is .File && row_art(s.results[0u64]).name.ends_with("/Bluetooth.appex")
     update(mut s, .SetQuery("sleep"))

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Pin copies in the clipboard history with Cmd+F. They stay on top and don't expire until Bloodcast quits
+- Save a copy as a snippet
+- Placeholders in snippets, links and commands: `{date}`, `{clipboard}`, `{argument}`, `{cursor}` and more. Snippets that have them as plain text need a backslash now: `\{date}`
+- Links and commands can ask for several things, with defaults and lists to choose from
+- `shell show` in `commands.tsv` shows what a command prints, `shell copy` copies it, and `confirm` asks first
+- The import from Raycast keeps placeholders and takes links with several arguments
+
 ## 0.1.4
 
 - Looks for a newer version every four hours instead of once a day, and at once with Check Now in Settings, About

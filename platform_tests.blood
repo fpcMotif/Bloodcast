@@ -1,0 +1,35 @@
+namespace bloodcast
+
+/// Where the user's own files are for these tests, which run on both systems.
+priv fn own_in(home: str) -> str { this_os().own_dir(home, "") }
+priv fn tester() -> str { own_in("/home/tester") }
+
+test "keys are signs on a Mac and words on Linux" {
+    assert Os.Mac.press("⇧⌘4") == "⇧⌘4" && Os.Linux.press("⌘K") == "Ctrl+K" && Os.Linux.press("⌘↩") == "Ctrl+Enter"
+    assert Os.Mac.keys("⌘K").len() == 2u64 && Os.Linux.keys("⌘,")[1u64] == ","
+}
+
+test "a global shortcut names the keys of its system" {
+    assert Os.Mac.shortcut("option+space") == "⌥ Space" && Os.Linux.shortcut("alt+space") == "Alt+Space"
+    assert Os.Linux.shortcut("super+shift+k") == "Shift+Super+K" && Os.Linux.shortcut("ctrl+f5") == "Ctrl+F5"
+    assert Os.Mac.written("option+cmd+k") == "option+cmd+k" && Os.Linux.written("ctrl+option+cmd+k") == "ctrl+alt+super+k"
+    assert parse_hotkey(Os.Linux.written("ctrl+option+cmd+k")) == parse_hotkey("ctrl+option+cmd+k")
+}
+
+test "the user's files are where each system keeps them" {
+    assert Os.Mac.own_dir("/Users/you", "/elsewhere") == "/Users/you/.bloodcast" && Os.Mac.own_dir("", "") == ""
+    assert Os.Linux.own_dir("/home/you", "") == "/home/you/.config/bloodcast"
+    assert Os.Linux.own_dir("/home/you", "/home/you/cfg") == "/home/you/cfg/bloodcast"
+    assert Os.Linux.own_dir("/home/you", "cfg") == "/home/you/.config/bloodcast" && Os.Linux.own_dir("", "") == ""
+}
+
+test "the files to start with name this system's things" {
+    assert default_settings(.Mac).contains("hotkey = option+space") && default_commands(.Mac, "~/.bloodcast").contains("open ~/.bloodcast")
+    let first = default_settings(.Linux)
+    assert first.contains("hotkey = alt+space") && first.contains("KeePassXC") && first.contains("Ctrl+R")
+    for word in ["Mac", "cmd", "Cmd", "menu bar", "Keychain"] { assert !first.contains(word) }
+    let bad: Vec<str> = []
+    assert parse_prefs(first, mut bad).hotkey == "alt+space" && bad.len() == 0u64
+    let commands = parse_commands(default_commands(.Linux, "~/.config/bloodcast"), mut [])
+    assert commands.len() == 4u64 && commands[3u64].kind == "app" && commands[3u64].value == "~/.config/bloodcast"
+}

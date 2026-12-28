@@ -1,0 +1,99 @@
+/// What there is to open on a Mac: app bundles, settings panes and built-in system actions.
+namespace bloodcast
+
+priv fn add_apps_from(mut apps: Vec<AppEntry>, dir: str, depth: u64) needs { std.sys.Fs } {
+    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
+    for e in entries {
+        if e.name.starts_with(".") || !(e.kind is .Dir | .Symlink) { continue }
+        let path = std.path.join(dir, e.name)
+        if e.name.ends_with(".app") {
+            let title: str = std.text.strip_suffix(e.name, ".app") ?? ""
+            if title.len() > 0u64 { apps.push(AppEntry { name: title.clone(), path }) }
+        } else if depth > 0u64 && e.kind is .Dir {
+            add_apps_from(mut apps, path, depth - 1u64)
+        }
+    }
+}
+
+/// Leave out links to nothing, and links to an app that is in the list itself. Others stay: Safari is one.
+priv fn drop_links(mut apps: Vec<AppEntry>) needs { std.sys.Fs } {
+    let drop: Vec<str> = []
+    for a in apps {
+        let stat = try std.sys.Fs.lstat(a.path)
+        if !(stat is .Ok(st) && st.kind is .Symlink) { continue }
+        let real: str = std.sys.Fs.resolve(a.path) ?? ""
+        if !(std.sys.Fs.exists(real) ?? false) || apps.find_index(|o| o.path == real) is .Some(_) { drop.push(a.path.clone()) }
+    }
+    apps.retain(|a| !drop.contains(a.path))
+}
+
+/// Index `.app` bundles from the places macOS keeps them and `~/Applications`, descending one folder
+/// deep (for example `Utilities`).
+pub fn mac_apps() -> Vec<AppEntry> needs { std.sys.Fs, std.sys.Env } {
+    let apps: Vec<AppEntry> = []
+    let home = home_dir()
+    add_apps_from(mut apps, "/Applications", 1u64)
+    add_apps_from(mut apps, "/System/Applications", 1u64)
+    add_apps_from(mut apps, "/System/Library/CoreServices/Applications", 0u64)
+    if home.len() > 0u64 { add_apps_from(mut apps, std.path.join(home, "Applications"), 1u64) }
+    let finder = "/System/Library/CoreServices/Finder.app"
+    if std.sys.Fs.exists(finder) ?? false { apps.push(AppEntry { name: "Finder", path: finder }) }
+    drop_links(mut apps)
+    settle_apps(mut apps, home)
+    apps
+}
+
+pub fn mac_system() -> Vec<SystemEntry> {
+    [
+        SystemEntry { name: "Lock Screen", command: LOCK_COMMAND, symbol: "lock" }
+        SystemEntry { name: "Sleep", command: "/usr/bin/pmset sleepnow", symbol: "moon" }
+        SystemEntry { name: "Sleep Displays", command: "/usr/bin/pmset displaysleepnow", symbol: "monitor" }
+        SystemEntry { name: "Start Screen Saver", command: "/usr/bin/open -a ScreenSaverEngine", symbol: "sparkles" }
+        SystemEntry { name: "Toggle Dark Mode", command: "/usr/bin/osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode'", symbol: "contrast" }
+        SystemEntry { name: "Toggle Mute", command: "/usr/bin/osascript -e 'set volume output muted (not (output muted of (get volume settings)))'", symbol: "volume-off" }
+        SystemEntry { name: "Empty Trash", command: "/usr/bin/osascript -e 'tell application \"Finder\" to if (count of items of trash) > 0 then empty trash'", symbol: "trash", confirm: true }
+        SystemEntry { name: "Log Out", command: "/usr/bin/osascript -e 'tell application \"System Events\" to log out'", symbol: "log-out", confirm: true }
+        SystemEntry { name: "Restart", command: "/usr/bin/osascript -e 'tell application \"System Events\" to restart'", symbol: "refresh", confirm: true }
+        SystemEntry { name: "Shut Down", command: "/usr/bin/osascript -e 'tell application \"System Events\" to shut down'", symbol: "power", confirm: true }
+    ]
+}
+
+/// A System Settings pane, opened by its extension identifier.
+pub fn mac_panes() -> Vec<SystemEntry> {
+    // Name, identifier, and the extension that has the icon.
+    let panes: Vec<(str, str, str)> = [
+        ("Accessibility", "com.apple.Accessibility-Settings.extension", "AccessibilitySettingsExtension")
+        ("AirDrop & Handoff", "com.apple.AirDrop-Handoff-Settings.extension", "AirDropHandoffExtension")
+        ("Appearance", "com.apple.Appearance-Settings.extension", "Appearance")
+        ("Battery", "com.apple.Battery-Settings.extension", "PowerPreferences")
+        ("Bluetooth", "com.apple.BluetoothSettings", "Bluetooth")
+        ("Control Center", "com.apple.ControlCenter-Settings.extension", "ControlCenterSettings")
+        ("Date & Time", "com.apple.Date-Time-Settings.extension", "DateAndTime Extension")
+        ("Desktop & Dock", "com.apple.Desktop-Settings.extension", "DesktopSettings")
+        ("Displays", "com.apple.Displays-Settings.extension", "DisplaysExt")
+        ("Focus", "com.apple.Focus-Settings.extension", "FocusSettingsExtension")
+        ("Keyboard", "com.apple.Keyboard-Settings.extension", "KeyboardSettings")
+        ("Language & Region", "com.apple.Localization-Settings.extension", "Localization")
+        ("Lock Screen Settings", "com.apple.Lock-Screen-Settings.extension", "LockScreen")
+        ("Login Items & Extensions", "com.apple.LoginItems-Settings.extension", "LoginItems")
+        ("Mouse", "com.apple.Mouse-Settings.extension", "MouseExtension")
+        ("Network", "com.apple.Network-Settings.extension", "Network")
+        ("Notifications", "com.apple.Notifications-Settings.extension", "NotificationsSettings")
+        ("Printers & Scanners", "com.apple.Print-Scan-Settings.extension", "PrinterScannerSettings")
+        ("Privacy & Security", "com.apple.settings.PrivacySecurity.extension", "SecurityPrivacyExtension")
+        ("Screen Time", "com.apple.Screen-Time-Settings.extension", "ScreenTimePreferencesExtension")
+        ("Sharing", "com.apple.Sharing-Settings.extension", "Sharing")
+        ("Software Update", "com.apple.Software-Update-Settings.extension", "SoftwareUpdateSettingsExtension")
+        ("Sound", "com.apple.Sound-Settings.extension", "Sound")
+        ("Spotlight", "com.apple.Spotlight-Settings.extension", "SpotlightPreferenceExtension")
+        ("Storage", "com.apple.settings.Storage", "Storage")
+        ("Time Machine", "com.apple.Time-Machine-Settings.extension", "TimeMachineSettings")
+        ("Touch ID & Password", "com.apple.Touch-ID-Settings.extension", "Touch ID & Password")
+        ("Trackpad", "com.apple.Trackpad-Settings.extension", "TrackpadExtension")
+        ("Users & Groups", "com.apple.Users-Groups-Settings.extension", "UsersGroups")
+        ("VPN", "com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension", "VPN")
+        ("Wallpaper", "com.apple.Wallpaper-Settings.extension", "Wallpaper")
+        ("Wi-Fi", "com.apple.wifi-settings-extension", "Wi-Fi")
+    ]
+    [SystemEntry { name: p.0.clone(), command: "x-apple.systempreferences:${p.1}", symbol: "/System/Library/ExtensionKit/Extensions/${p.2}.appex" } for p in panes]
+}

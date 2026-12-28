@@ -147,12 +147,12 @@ priv fn put_below(mut lines: Vec<str>, at: u64, line: str, brought: Set<str>) {
         let there = lines.find_index(|l| same_alias(command_in(l), other))
         if there is .None {
             let end = if lines[at].ends_with("\r") { "\r" } else { "" }
-            lines = with_line(lines, at + 1u64, "$other\t${entry.kind}\t${entry.value}$end")
+            lines = with_line(lines, at + 1u64, "$other\t${entry.column()}\t${entry.value}$end")
             return
         }
         if there is .Some(i) {
             // It was put there by an undo that could not finish.
-            if bare(lines[i]) == "$other\t${entry.kind}\t${entry.value}" { return }
+            if bare(lines[i]) == "$other\t${entry.column()}\t${entry.value}" { return }
         }
     }
 }
@@ -345,7 +345,7 @@ pub fn open_export(mut p: Importing) -> str needs { std.sys.Fs, std.sys.Env, Nat
     match read_export(bytes) {
         .Bad(why) => why.clone()
         .Read { kind, items, unused } => {
-            if load_past() is .Damaged { return DAMAGED }
+            if load_past() is .Damaged { return damaged() }
             let own = read_files()
             if own.problem.len() > 0u64 { return own.problem }
             p.kind = kind
@@ -361,7 +361,7 @@ pub fn open_export(mut p: Importing) -> str needs { std.sys.Fs, std.sys.Env, Nat
 
 // What was imported before
 
-priv const DAMAGED: str = "import-undo.json is damaged. Move it out of ~/.bloodcast to import again"
+priv fn damaged() -> str needs { std.sys.Env } { "import-undo.json is damaged. Move it out of ${in_home(config_dir(), home_dir())} to import again" }
 
 pub enum Past {
     /// Every import that can be undone, the newest last.
@@ -479,7 +479,7 @@ pub fn put_all(files: Vec<ChangedFile>) -> Written needs { std.sys.Fs, std.sys.E
 /// Do what was chosen. Either all of it is written, or nothing.
 pub fn run_import(mut p: Importing) needs { std.sys.Fs, std.sys.Env, Native } {
     p.want_run = false
-    let .Ready(past) = load_past() else { return tell_import(mut p, DAMAGED, true) }
+    let .Ready(past) = load_past() else { return tell_import(mut p, damaged(), true) }
     let own = read_files()
     if own.problem.len() > 0u64 { return tell_import(mut p, own.problem, true) }
     let rows = plan_now(mut p, own)
@@ -639,7 +639,7 @@ priv fn tell_import(mut p: Importing, text: str, bad: bool) {
 /// Undo the last import.
 pub fn run_undo(mut p: Importing) needs { std.sys.Fs, std.sys.Env } {
     p.want_undo = false
-    let .Ready(past) = load_past() else { return tell_import(mut p, DAMAGED, true) }
+    let .Ready(past) = load_past() else { return tell_import(mut p, damaged(), true) }
     if past.len() == 0u64 {
         p.last = ""
         return tell_import(mut p, "There is nothing to undo", true)

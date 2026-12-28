@@ -23,7 +23,7 @@ test "undoing brings back a link of the user's whose replacement they edited" {
                 ("GitHub\turl\thttps://github.com/explore/topics", "# mine${end}GitHub\turl\thttps://github.com/explore/topics${end}GitHub before import\turl\thttps://github.com${end}Last\turl\thttps://l.example$end", "one thing")
                 ("Explore\turl\thttps://github.com/explore", "# mine${end}Explore\turl\thttps://github.com/explore${end}Last\turl\thttps://l.example${end}GitHub\turl\thttps://github.com\n", "is undone")
             ] {
-                let _ = try std.sys.Fs.make_dir_all("$OWN_DIR/snippets")
+                let _ = try std.sys.Fs.make_dir_all("${tester()}/snippets")
                 lay_file("commands.tsv", mine)
                 let p = imported(ONE_LINK, .Replace)
                 assert file_now("commands.tsv") == mine.replace("github.com", "github.com/explore")
@@ -34,7 +34,7 @@ test "undoing brings back a link of the user's whose replacement they edited" {
             }
             lay_file("commands.tsv", mine)
             let p = imported(ONE_LINK, .Replace)
-            std.sys.Fs.remove("$OWN_DIR/commands.tsv")?
+            std.sys.Fs.remove("${tester()}/commands.tsv")?
             run_undo(mut p)
             assert file_now("commands.tsv") == mine
         }
@@ -147,7 +147,7 @@ test "undoing says which file it could not change, and goes on from there" {
         let before = all_files()
         let p = imported(SNIPPETS, .Replace)
         let junk: Vec<u8> = [0xFFu8, 0x00u8]
-        std.sys.Fs.write("$OWN_DIR/snippets/Greeting.md", junk)?
+        std.sys.Fs.write("${tester()}/snippets/Greeting.md", junk)?
         run_undo(mut p)
         assert p.said_bad && p.said.contains("Greeting.md") && p.said.contains("The rest is undone") && !p.said.contains("changed since") && p.last.len() > 0u64
         assert file_now("snippets/Address.md") == "1 Example Street\n" && file_now("snippets/Today.md") == "(none)"
@@ -207,12 +207,12 @@ test "a long name still gets its old text back beside it" {
         let told = ""
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("HOME", home)
-            let _ = try std.sys.Fs.make_dir_all("$home/.bloodcast/snippets")
+            let _ = try std.sys.Fs.make_dir_all("${own_in(home)}/snippets")
             let name = "é".repeat(125u64)
-            let _ = try std.sys.write_text("$home/.bloodcast/snippets/$name.md", "mine")
+            let _ = try std.sys.write_text("${own_in(home)}/snippets/$name.md", "mine")
             let f = ChangedFile { name: "snippets/$name.md", had: true, before: "old", after: "new" }
             let u = undo_import([ImportRecord { what: "x", files: [f], bound: [] }])
-            told = "${u.rest.len()} ${u.kept} ${(std.sys.Fs.list("$home/.bloodcast/snippets") ?? []).len()}"
+            told = "${u.rest.len()} ${u.kept} ${(std.sys.Fs.list("${own_in(home)}/snippets") ?? []).len()}"
         }
         tmp.close_quiet()
         assert told == "0 1 2"
@@ -283,7 +283,7 @@ priv fn no_room(path: str) -> std.sys.IoError { std.sys.IoError { path: path.clo
 /// Everything in the folder but the undo file and what a refused write left hidden.
 priv fn users_files() -> str needs { std.sys.Fs } {
     let out = ""
-    for dir in [OWN_DIR, "$OWN_DIR/snippets"] {
+    for dir in [tester(), "${tester()}/snippets"] {
         let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
         for e in entries { if !(e.kind is .Dir) && e.name != UNDO_FILE && !e.name.starts_with(".") { out.push("[$dir/${e.name}]${std.sys.Fs.read_text("$dir/${e.name}") ?? "(unreadable)"}") } }
     }
@@ -340,12 +340,12 @@ test "wherever the disk fails, an import is whole or can be undone, and undoing 
 test "comments the user wrote into a file that the import made stay" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
         std.sys.Env.Test.set("HOME", "/home/tester")
-        let _ = try std.sys.Fs.make_dir_all("$OWN_DIR/snippets")
+        let _ = try std.sys.Fs.make_dir_all("${tester()}/snippets")
         let p = imported(r#"[{"name":"A","text":"x","keyword":"k"}]"#, .Leave)
         lay_file("bindings.tsv", "${file_now("bindings.tsv")}# my note\n")
         run_undo(mut p)
         assert !p.said_bad && file_now("bindings.tsv").ends_with("# my note\n") && !file_now("bindings.tsv").contains("snip:")
-        std.sys.Fs.remove("$OWN_DIR/bindings.tsv")?
+        std.sys.Fs.remove("${tester()}/bindings.tsv")?
         let l = imported(ONE_LINK, .Leave)
         lay_file("commands.tsv", "# mine\n${file_now("commands.tsv")}")
         run_undo(mut l)
@@ -359,7 +359,7 @@ test "a snippet comes back even when the whole folder is gone, and a record that
         std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let p = imported(SNIPPETS, .Replace)
-        std.sys.Fs.remove_tree("$OWN_DIR/snippets")?
+        std.sys.Fs.remove_tree("${tester()}/snippets")?
         run_undo(mut p)
         assert !p.said_bad && p.last == "" && file_now("snippets/Address.md") == "1 Example Street\n"
         let odd = commands_without(ChangedFile { name: "commands.tsv", had: true, before: "# note\n", after: "A\turl\thttps://a.example\n" }, "A\turl\thttps://b.example\n", Set.new<str>())
@@ -439,12 +439,12 @@ priv fn Dice.lines(mut d: Dice, kinds: |mut Dice| -> str) -> str {
 }
 
 priv fn Dice.own(mut d: Dice) needs { std.sys.Fs } {
-    if d.roll(8u64) > 0u64 { let _ = try std.sys.Fs.make_dir_all("$OWN_DIR/snippets") } else { let _ = try std.sys.Fs.make_dir_all(OWN_DIR) }
+    if d.roll(8u64) > 0u64 { let _ = try std.sys.Fs.make_dir_all("${tester()}/snippets") } else { let _ = try std.sys.Fs.make_dir_all(tester()) }
     if d.roll(5u64) > 0u64 { lay_file("commands.tsv", d.lines(|mut d| { let name = d.name()
         d.of(["# note", "", "broken line", "$name\turl\thttps://mine.example", "$name\t\tshell\tdate\tmore", " $name\tAPP\t~/x ", "$name\turl\thttps://one.example"]) })) }
     if d.roll(3u64) > 0u64 { lay_file("bindings.tsv", d.lines(|mut d| { let name = d.name()
         d.of(["# note", "", "snip:$name\t\tctrl+option+t", "snip:$name\tk\t", "cmd:$name\tq\t", "snip:$name\t\tctrl+option+g", "view:clipboard\tw\t"]) })) }
-    if std.sys.Fs.exists("$OWN_DIR/snippets") ?? false {
+    if std.sys.Fs.exists("${tester()}/snippets") ?? false {
         for _ in 0..d.roll(5u64) {
             let name = file_name_of(d.name())
             lay_file("snippets/$name${d.of([".md", ".md", ".txt"])}", d.of(["mine", "one", "two\r\nlines", "\u{FEFF}one", "one\n", ""]))
@@ -483,13 +483,13 @@ priv fn as_said(p: Importing, rows: Vec<ImportRow>, counts: (u64, u64)) -> str n
         if file_now("snippets/${r.to}.md") != r.body && file_now("snippets/${r.to}.txt") != r.body { return "no snippet ${r.to}" }
         if r.alias.len() > 0u64 && bound.find_index(|b| b.target == "snip:${r.to}" && b.alias == r.alias) is .None { return "no alias ${r.alias}" }
     }
-    let now = if p.kind is .Links { commands.len() - counts.1 } else { (std.sys.Fs.list("$OWN_DIR/snippets") ?? []).len() - counts.0 }
+    let now = if p.kind is .Links { commands.len() - counts.1 } else { (std.sys.Fs.list("${tester()}/snippets") ?? []).len() - counts.0 }
     if now == made { "" } else { "$now are new, not $made" }
 }
 
 priv fn count_own() -> (u64, u64) needs { std.sys.Fs, std.sys.Env } {
     let skipped: Vec<u64> = []
-    ((std.sys.Fs.list("$OWN_DIR/snippets") ?? []).len(), parse_commands(match load_own("commands.tsv") { .Ready(t) => t.clone(), _ => "" }, mut skipped).len())
+    ((std.sys.Fs.list("${tester()}/snippets") ?? []).len(), parse_commands(match load_own("commands.tsv") { .Ready(t) => t.clone(), _ => "" }, mut skipped).len())
 }
 
 @tag("mac")
@@ -538,7 +538,7 @@ priv fn commands_now() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
 }
 
 priv fn snippets_now() -> Vec<str> needs { std.sys.Fs } {
-    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list("$OWN_DIR/snippets") ?? []
+    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list("${tester()}/snippets") ?? []
     [file_now("snippets/${e.name}") for e in entries]
 }
 

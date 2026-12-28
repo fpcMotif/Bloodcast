@@ -290,28 +290,21 @@ priv fn first_word(inner: str) -> str {
     word[0u64..if bar < end { bar } else { end }].clone()
 }
 
-/// The first placeholder in a snippet that Raycast would have filled in, or `""`.
-pub fn snippet_mark(text: str) -> str {
+/// The first placeholder that Raycast fills in and Bloodcast leaves as it is written, or `""`.
+pub fn unknown_mark(text: str) -> str {
     let from: u64 = 0
     while true {
         let .Some(open) = (try text.find_from("{", from)).ok() else { return "" }
+        if mark_at(text, open) is .Some(m) {
+            from = open + m.text.len()
+            continue
+        }
         let .Some(close) = (try text.find_from("}", open)).ok() else { return "" }
         let word = first_word(text[open + 1u64..close])
         if is_filled_in(word) || eq_ci(word, "argument") { return text[open..close + 1u64].clone() }
         from = open + 1u64
     }
     ""
-}
-
-/// The value of `key="value"` in a placeholder, or `None`.
-priv fn attribute(inner: str, key: str) -> Option<str> {
-    let at = (try inner.find(" $key=")).ok() ?? return .None
-    let rest = inner[at + key.len() + 2u64..].clone()
-    if rest.starts_with("\"") {
-        let end = rest.find_from("\"", 1u64) ?? rest.len()
-        return .Some(rest[1u64..end].clone())
-    }
-    .Some(rest[0u64..rest.find(" ") ?? rest.len()].clone())
 }
 
 priv fn is_plain_word(text: str) -> bool {
@@ -373,6 +366,16 @@ priv fn file_path(link: str) -> Option<str> {
     if path.len() == 0u64 || has_control(path) { .None } else { .Some(path) }
 }
 
+/// Whether nothing but the user decides where a link leads: either it says so itself, before the first thing that is
+/// filled in, or it is all typed or copied. What an export brings along to fill in could open any file.
+priv fn starts_safely(pieces: Vec<Piece>) -> bool {
+    if pieces.len() == 0u64 { return true }
+    match pieces[0u64] {
+        .Plain(t) => t.contains(":") || t.contains("/")
+        .Fill(m) => m.word == "clipboard" || (m.word == "argument" && m.choices.len() == 0u64 && m.otherwise is .None)
+    }
+}
+
 pub fn map_link(link: str) -> Mapped {
     let text = link.trim()
     if text.len() == 0u64 { return Mapped { bad: "It has no link" } }
@@ -381,43 +384,36 @@ pub fn map_link(link: str) -> Mapped {
     if text.starts_with("\\\\") || (text.len() > 2u64 && text.byte(1u64) == 58u8 && (text.byte(2u64) == 92u8 || text.byte(2u64) == 47u8)) { return Mapped { bad: "It is a Windows path" } }
     let low = std.text.ascii_lower_str(text)
     for scheme in ["javascript:", "data:", "vbscript:"] { if low.starts_with(scheme) { return Mapped { bad: "macOS can’t open a “$scheme” link" } } }
+    let mark = unknown_mark(text)
+    if mark.len() > 0u64 { return Mapped { bad: "It needs $mark, which Bloodcast can’t fill in" } }
     let out = ""
-    let asks: Vec<str> = []
-    // Raycast asks anew for every argument without a name.
-    let unnamed: u64 = 0
     let note = ""
     let from: u64 = 0
     while from < text.len() {
         let open = text.find_from("{", from) ?? text.len()
         out.push(text[from..open])
         if open == text.len() { break }
+        if mark_at(text, open) is .Some(m) {
+            // Raycast calls what has no name an argument, and commands.tsv a query.
+            out.push(if m.text == "{argument}" { QUERY_MARK.clone() } else { m.text.clone() })
+            from = open + m.text.len()
+            continue
+        }
         let close = text.find_from("}", open) ?? text.len()
         if close == text.len() { return Mapped { bad: "It has a { without a }" } }
-        let inner = text[open + 1u64..close].clone()
-        let parts = inner.split("|")
-        for i in 1..parts.len() { if parts[i].trim() != "percent-encode" { return Mapped { bad: "It changes what you type with “${parts[i].trim()}”, which Bloodcast can’t do" } } }
-        let head = parts[0].trim()
-        let word = first_word(head)
-        if is_filled_in(word) { return Mapped { bad: "It needs {$word}, which Bloodcast can’t fill in" } }
-        let ask = if word == "argument" {
-            if attribute(head, "options") is .Some(_) { return Mapped { bad: "It offers a list to choose from, which Bloodcast can’t do" } }
-            if attribute(head, "default") is .Some(d) { note = "Without its default “$d”" }
-            attribute(head, "name") ?? ""
-        } else if is_plain_word(head) {
-            // The older way to ask for something, such as {Query}.
-            head.clone()
-        } else {
-            return Mapped { bad: "It has something in braces that Bloodcast doesn’t know" }
-        }
-        if ask.len() == 0u64 { unnamed += 1u64 } else if !asks.contains(ask) { asks.push(ask) }
-        out.push(QUERY_MARK)
+        // The older way to ask for something, such as {Query}.
+        let word = text[open + 1u64..close].trim()
+        if !is_plain_word(word) { return Mapped { bad: "It has something in braces that Bloodcast doesn’t know" } }
+        out.push("{argument name=\"$word\"}")
         from = close + 1u64
     }
-    let asked = asks.len() + unnamed
-    if asked > 1u64 { return Mapped { bad: "It asks for $asked things, and Bloodcast fills in one" } }
+    let pieces = read_pieces(out)
+    // `{query}` asks once, however often it is there. Raycast asks anew each time.
+    if text.count("{argument}") > 1u64 { out = out.replace(QUERY_MARK, "{argument}") }
+    let filled = has_marks(out)
     let file = low.starts_with("file:")
     let path = file || out.starts_with("/") || out.starts_with("~")
-    if path && asked > 0u64 { return Mapped { bad: "It asks for a part of a path, which Bloodcast can’t fill in" } }
+    if filled && (path || !starts_safely(pieces)) { return Mapped { bad: "What is filled in would decide what it opens" } }
     if file {
         let .Some(there) = file_path(out) else { return Mapped { bad: "It is not a file on this Mac" } }
         out = there
@@ -495,7 +491,7 @@ priv fn plan_snippet(item: Exported, own: Own, mut names: Names) -> ImportRow {
     let row = ImportRow { name, key: key_of(name, item.key), body: item.body.clone() }
     if names.is_again(row.key, row.body) { return left_out(item.name, item.body, if item.extra.len() > 0u64 { "It is in the file twice, and only the first one’s keyword counts" } else { "It is in the file twice" }) }
     if row.name != item.name { also(mut row.note, "The name changes to fit a file") }
-    let mark = snippet_mark(item.body)
+    let mark = unknown_mark(item.body)
     if mark.len() > 0u64 { also(mut row.note, "Bloodcast pastes $mark as it is written") }
     if item.extra.len() > 0u64 {
         row.word = alias_of(item.extra)
@@ -539,7 +535,7 @@ priv fn plan_snippet(item: Exported, own: Own, mut names: Names) -> ImportRow {
 priv fn command_shown(body: str) -> str {
     let at = body.find("\t") ?? 0u64
     let value = body[at..].trim()
-    if body.starts_with("shell\t") { "The command $value" } else { value }
+    if body.starts_with("shell\t") || body.starts_with("shell ") { "The command $value" } else { value }
 }
 
 priv fn plan_link(item: Exported, commands: Vec<OwnCommand>, mut names: Names) -> ImportRow {
@@ -553,7 +549,7 @@ priv fn plan_link(item: Exported, commands: Vec<OwnCommand>, mut names: Names) -
     // Finder opens folders anyway.
     if item.extra.len() > 0u64 && !(m.kind == "app" && eq_ci(item.extra, "Finder")) { also(mut row.note, "Opens in your usual app instead of ${clean_name(item.extra)}") }
     if (names.taken.get(row.key) ?? Option.None) is .Some(i) {
-        let body = "${commands[i].entry.kind}\t${commands[i].entry.value}"
+        let body = "${commands[i].entry.column()}\t${commands[i].entry.value}"
         if body == row.body {
             keep_same(mut row, commands[i].entry.name)
             return row

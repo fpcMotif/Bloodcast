@@ -24,3 +24,5 @@ uint64_t bloodcast_texts_unread(void);
 void bloodcast_whole_letters(void);
 // The path of the running program.
 const char *bloodcast_self_path(void);
+// Whether another app is in front while the palette has the keyboard, see menusearch.m.
+uint64_t bloodcast_menus_lent(void);

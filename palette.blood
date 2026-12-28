@@ -23,6 +23,8 @@ pub const FOOTER_H: f32 = 52.0
 /// one under the pointer never touch.
 pub const ROW_H: f32 = 38.0
 pub const ROW_GAP: f32 = 4.0
+/// Lines that a command printed belong together.
+pub const LINE_H: f32 = 28.0
 /// The answer stands on a card of its own.
 pub const ANSWER_H: f32 = 76.0
 /// The list column's width when a preview pane sits beside it.
@@ -53,9 +55,10 @@ pub enum Mode {
     Files
     Screenshots
     Snippets
+    Menus
 }
 
-/// The views in the order of Tab.
+/// The views in the order of Tab. Menus is not one of them: going past it must not make macOS ask for something.
 pub const MODES: [Mode; 5] = [Mode.All, Mode.Clipboard, Mode.Files, Mode.Screenshots, Mode.Snippets]
 
 /// Whether the mode shows the selected item beside the list.
@@ -71,6 +74,7 @@ pub fn Mode.title(m: Mode) -> str {
         .Files => "Files"
         .Screenshots => "Screenshots"
         .Snippets => "Snippets"
+        .Menus => "Menu Items"
     }
 }
 
@@ -81,6 +85,7 @@ pub fn Mode.symbol(m: Mode) -> str {
         .Files => "folder"
         .Screenshots => "image"
         .Snippets => "file-text"
+        .Menus => "command"
     }
 }
 
@@ -92,6 +97,7 @@ pub fn Mode.hint(m: Mode) -> str {
         .Files => "Find files by name…"
         .Screenshots => "Find screenshots by their text or day…"
         .Snippets => "Filter snippets…"
+        .Menus => "Find a menu item…"
     }
 }
 
@@ -101,14 +107,14 @@ pub fn Mode.next(m: Mode) -> Mode {
         .Clipboard => .Files
         .Files => .Screenshots
         .Screenshots => .Snippets
-        .Snippets => .All
+        .Snippets | .Menus => .All
     }
 }
 
 pub fn Mode.prev(m: Mode) -> Mode {
     match m {
         .All => .Snippets
-        .Clipboard => .All
+        .Clipboard | .Menus => .All
         .Files => .Clipboard
         .Screenshots => .Files
         .Snippets => .Screenshots
@@ -172,13 +178,18 @@ pub struct Pointer {
 }
 
 pub struct State {
+    /// The system it runs on. The tests are for the Mac unless they say otherwise.
+    pub os: Os = .Mac
     pub query: str = ""
     pub mode: Mode = .All
-    /// The link that waits for what to put into it. The search shows nothing else then.
+    /// The text that waits for what to put into it. The search shows nothing else then.
     pub asking: Asking = Asking {}
+    /// The same for what a command prints.
+    pub showing: Showing = Showing {}
     /// The one kind of thing that the view shows, or empty for everything.
     pub only: str = ""
     pub look: Look = Look {}
+    pub app_menus: AppMenus = AppMenus {}
     pub sel: u64 = 0
     /// How far the list is scrolled, in points.
     pub scroll: f32 = 0.0
@@ -206,6 +217,8 @@ pub struct State {
     pub refusal: str = ""
     /// Said on screen without the palette, once the action worked.
     pub tell: str = ""
+    /// Said about something that ended in the background, wherever the user is by then.
+    pub told: str = ""
     /// Files that could not be read, and lines in them that make no sense.
     pub problems: Vec<str> = []
     pub settings: Vec<SystemEntry> = []
@@ -241,7 +254,14 @@ pub struct State {
     /// Whether Return pastes: it is on, and macOS lets Bloodcast press Cmd+V there.
     pub can_paste: bool = false
     pub want_paste: bool = false
+    /// How many characters the cursor goes back after that.
+    pub paste_back: i64 = 0
+    /// The clipboard change that Bloodcast made from what the user had copied before, and what that was.
+    pub fill_stamp: i64 = 0
+    pub fill_from: str = ""
     pub home: str = ""
+    /// Where the user's own files are.
+    pub own_dir: str = ""
     pub prefs: Prefs = Prefs {}
     /// Settings changed in the window and not saved yet, as name and value.
     pub changed: Vec<(str, str)> = []
@@ -323,6 +343,9 @@ pub enum Doing {
     BuiltIn
     /// A command from the user's file.
     Users
+    /// The same, but what it prints is shown or copied.
+    Showing
+    Copying
 }
 
 /// Something that goes on in the background, so that its failure can be told by name.
@@ -341,9 +364,10 @@ pub fn started(mut s: State, run: u64, name: str, doing: Doing) {
 /// Load every file-backed source into `s` and rebuild the result list.
 pub fn load_all(mut s: State) needs { std.sys.Fs, std.sys.Env } {
     s.home = home_dir()
-    s.apps = scan_apps()
-    s.system = builtin_system()
-    s.settings = settings_panes()
+    s.own_dir = config_dir()
+    s.apps = scan_apps(s.os)
+    s.system = builtin_system(s.os)
+    s.settings = settings_panes(s.os)
     reload_files(mut s)
     let unread: Vec<str> = []
     s.habits = load_habits(mut unread)
@@ -353,6 +377,9 @@ pub fn load_all(mut s: State) needs { std.sys.Fs, std.sys.Env } {
     s.notice = problem_summary(s)
     rebuild(mut s)
 }
+
+/// Where the user's own files are, in a sentence.
+pub fn own_folder(s: State) -> str { if s.own_dir.len() == 0u64 { s.os.own_folder() } else { in_home(s.own_dir, s.home) } }
 
 /// The first problem with the user's files, and how many more there are, or `""`.
 pub fn problem_summary(s: State) -> str {
@@ -403,7 +430,7 @@ pub fn item_height(s: State, i: u64) -> f32 {
 /// How tall result `i` itself is.
 pub fn cell_height(s: State, i: u64) -> f32 {
     if s.mode.is_grid() { return TILE_H }
-    if s.results[i].kind is .Calculator { ANSWER_H } else { ROW_H }
+    match s.results[i].kind { .Calculator => ANSWER_H, .Printed => LINE_H, _ => ROW_H }
 }
 
 /// The list's `y` where result `index` starts, its section header included.
@@ -523,13 +550,18 @@ priv fn enter(mut s: State, m: Mode) {
     }
     s.mode = m
     s.asking = Asking {}
+    s.showing = Showing {}
 }
 
 /// Whether the arrow in front of the search leads anywhere.
-pub fn is_inside(s: State) -> bool { s.mode != .All || s.asking.link.len() > 0u64 }
+pub fn is_inside(s: State) -> bool { s.mode != .All || is_busy(s) }
 
 /// What the empty search field says.
-pub fn field_hint(s: State) -> str { if s.asking.link.len() > 0u64 { "${s.asking.name}…" } else { s.mode.hint() } }
+pub fn field_hint(s: State) -> str {
+    if is_asking(s) { return asking_hint(s) }
+    if is_showing(s) { return "${s.showing.shell.name}…" }
+    if s.mode is .Menus && s.front_app.len() > 0u64 { "Find a menu item of ${s.front_app}…" } else { s.mode.hint() }
+}
 
 priv fn close_menu(mut s: State) {
     s.menu = Menu {}
@@ -543,10 +575,10 @@ priv fn open_confirm(mut s: State, item: ResultItem, from: Option<(f32, f32)>) {
         open: true
         asks: true
         about: .Some(item.clone())
-        title: if title == "Empty Trash" { "Empty the Trash for good?" } else { "${title.replace(" Out", " out").replace(" Down", " down")} now?" }
+        title: if title == "Empty Trash" { "Empty the Trash for good?" } else if item.kind is .Command { "$title now?" } else if is_asking(s) { "${s.asking.what.name} now?" } else { "${title.replace(" Out", " out").replace(" Down", " down")} now?" }
         items: [
             MenuItem { label: "Cancel", act: .Close }
-            MenuItem { label: title.clone(), act: .Run(item.action.clone()), danger: true }
+            MenuItem { label: if item.kind is .Command | .Fallback { if primary_label(s, item).ends_with("…") { "Go On" } else { primary_label(s, item) } } else { title.clone() }, act: .Run(action_of(s, item)), danger: true }
         ]
     }
     place_menu(mut s, from)
@@ -687,14 +719,13 @@ pub fn tile_x(col: u64) -> f32 { EDGE + col.to_f32() * (TILE_W + TILE_GAP) }
 /// What Cmd+Enter does with `item`: the action people want next.
 priv fn second_action(s: State, item: ResultItem) -> Action {
     if item.kind is .File { return .Reveal(item.payload.clone()) }
-    match action_of(s, item) {
-        .PastePicture(id) | .CopyPicture(id) => return .CopyPicture(id)
-        .Paste(text) | .Copy(text) => return .Copy(text.clone())
-        _ => {}
-    }
+    if item.kind is .Printed { return .Copy(all_printed(s)) }
+    let main = action_of(s, item)
+    let copy = copying(main)
+    if !(copy is .None) { return copy }
     if item.kind is .App { return .Reveal(item.payload.clone()) }
     if !(item.kind is .Command | .Fallback) { return .None }
-    match item.action {
+    match main {
         .Open(what) => .Copy(what.clone())
         .RunShell(sh) => .Copy(sh.command.clone())
         _ => .None
@@ -714,28 +745,34 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
     let main = action_of(s, item)
     let clip = item.kind is .Clipboard
     let first: Vec<MenuItem> = [MenuItem { label: primary_label(s, item), act: .Run(main.clone()) }]
-    if main is .Paste(text) { first.push(MenuItem { label: "Copy", act: .Run(.Copy(text.clone())), hint: "⌘↩" }) }
-    if main is .PastePicture(id) { first.push(MenuItem { label: "Copy", act: .Run(.CopyPicture(id)), hint: "⌘↩" }) }
+    if pastes_with(main) { first.push(MenuItem { label: "Copy", act: .Run(copying(main)), hint: "⌘↩" }) }
     if item.kind is .File {
         let path = item.payload.clone()
         if !(main is .Open(_)) { first.push(MenuItem { label: "Open", act: .Run(.Open(path.clone())) }) }
         first.push(MenuItem { label: "Open With…", act: .OpenWith(path.clone()) })
-        first.push(MenuItem { label: "Quick Look", act: .Peek, hint: "⌘Y" })
-        first.push(MenuItem { label: "Show in Finder", act: .Run(.Reveal(path.clone())), hint: "⌘↩" })
+        first.push(MenuItem { label: s.os.pick("Quick Look", "Preview"), act: .Peek, hint: "⌘Y" })
+        first.push(MenuItem { label: s.os.show_label(), act: .Run(.Reveal(path.clone())), hint: "⌘↩" })
         if !(main is .CopyFile(_)) { first.push(MenuItem { label: "Copy", act: .Run(.CopyFile(path.clone())), apart: true }) }
         first.push(MenuItem { label: "Copy Path", act: .Run(.Copy(path)) })
     }
+    if item.kind is .Printed {
+        first.push(MenuItem { label: "Copy All", act: .Run(.Copy(all_printed(s))), hint: "⌘↩" })
+        first.push(MenuItem { label: "Run Again", act: .Run(.RunShell(s.showing.shell.clone())) })
+    }
     if item.kind is .App {
-        first.push(MenuItem { label: "Show in Finder", act: .Run(.Reveal(item.payload.clone())), hint: "⌘↩" })
+        first.push(MenuItem { label: s.os.show_label(), act: .Run(.Reveal(item.payload.clone())), hint: "⌘↩" })
         first.push(MenuItem { label: "Copy Path", act: .Run(.Copy(item.payload.clone())) })
     }
     if item.kind is .Command | .Fallback {
-        match item.action {
+        match main {
             .Open(what) => first.push(MenuItem { label: if what.starts_with("/") { "Copy Path" } else { "Copy Link" }, act: .Run(.Copy(what.clone())), hint: "⌘↩" })
             .RunShell(sh) => first.push(MenuItem { label: "Copy Command", act: .Run(.Copy(sh.command.clone())), hint: "⌘↩" })
+            .Fill(t) => if t.then is .Open | .Run { first.push(MenuItem { label: if t.then is .Run { "Copy Command" } else { "Copy Link" }, act: .Run(copying(main)), hint: "⌘↩" }) }
             _ => {}
         }
     }
+    if item.kind is .MenuItem { first.push(MenuItem { label: "Copy Name", act: .Run(.Copy("${item.note} › ${item.title}")) }) }
+    if clip && s.clipboard[item.source].image.id == 0u64 { first.push(MenuItem { label: "Save as Snippet…", act: .Run(ask_name(s.clipboard[item.source].text)) }) }
     if clip && is_link(s.clipboard[item.source].text) { first.push(MenuItem { label: "Open Link", act: .Run(.Open(s.clipboard[item.source].text.trim())) }) }
     if (clip || item.kind is .Snippet) && s.prefs.paste && !s.can_paste && s.front_app.len() > 0u64 { first.push(MenuItem { label: "Turn On Pasting…", act: .Run(.AllowPaste) }) }
 
@@ -745,8 +782,9 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
         if heat_of(s.habits, item.key, s.now) > 0.0 { own.push(MenuItem { label: "Forget Past Use", act: .Forget }) }
     }
     if clip {
+        own.push(MenuItem { label: pin_label(s, item), act: .ToggleFavorite, hint: "⌘F" })
         own.push(MenuItem { label: "Delete from History", act: .DeleteClip { text: s.clipboard[item.source].text.clone(), image: s.clipboard[item.source].image.id } })
-        own.push(MenuItem { label: "Clear History…", act: .AskClear, danger: true })
+        if pin_count(s.clipboard) < s.clipboard.len() { own.push(MenuItem { label: "Clear History…", act: .AskClear, danger: true }) }
     }
 
     let last: Vec<MenuItem> = []
@@ -760,32 +798,48 @@ pub fn open_actions(mut s: State, from: Option<(f32, f32)>) {
     place_menu(mut s, from)
 }
 
+/// Whether `act` ends with pasting.
+priv fn pastes_with(act: Action) -> bool {
+    match act {
+        .Paste(_) | .PastePicture(_) => true
+        .Fill(t) => t.then is .Paste
+        .Ask(a) => a.what.then is .Paste
+        _ => false
+    }
+}
+
 /// What Return does with `item`. The row shows it beside the key.
 pub fn primary_label(s: State, item: ResultItem) -> str {
+    if is_asking(s) { return answer_label(s) }
     match item.kind {
         .App | .Setting => "Open"
         .File => if s.mode is .Screenshots { paste_label(s) } else { "Open" }
-        .Calculator => "Copy"
-        .Clipboard | .Snippet => paste_label(s)
+        .Calculator | .Printed => "Copy"
+        .Clipboard => paste_label(s)
+        .Snippet => if s.snippets.get_view(item.source) is .Some(n) { if n.asks { "Fill In…" } else { paste_label(s) } } else { "" }
         .System => "Run"
         .Fallback => "Search"
+        .MenuItem => "Choose"
         .Command => match item.action {
-            .Ask(_) => "Search…"
+            .Ask(a) => if a.what.then is .Run { "Run…" } else if a.questions.len() == 1u64 && a.questions[0u64].name.len() == 0u64 || a.questions[0u64].name == "query" { "Search…" } else { "Open…" }
+            .AllowPaste => "Allow…"
             .Open(_) | .Go(_) | .OpenSettings => "Open"
+            .Fill(t) => if t.then is .Open { "Open" } else { "Run" }
             _ => "Run"
         }
     }
 }
 
-priv fn paste_label(s: State) -> str {
+pub fn paste_label(s: State) -> str {
     if !s.can_paste { "Copy" } else if s.front_app.len() > 0u64 { "Paste into ${s.front_app}" } else { "Paste" }
 }
 
 /// What Cmd+Enter does with `item`, in words, or `""`.
 pub fn second_label(s: State, item: ResultItem) -> str {
+    if item.kind is .Printed { return "Copy All" }
     match second_action(s, item) {
-        .Reveal(_) => "Show in Finder"
-        .Copy(_) | .CopyPicture(_) => if primary_label(s, item) == "Copy" { "" } else { "Copy" }
+        .Reveal(_) => s.os.show_label()
+        .Copy(_) | .CopyPicture(_) | .Fill(_) | .Ask(_) => if primary_label(s, item) == "Copy" { "" } else { "Copy" }
         _ => ""
     }
 }
@@ -804,7 +858,17 @@ priv fn open_filter(mut s: State) {
     s.menu = Menu { open: true, title: "Show", items, sel: at, keys: "⌘P", x: WIN_W - 20.0 - VIEWS_W - 10.0 - MENU_W, y: HEADER_H - 6.0 }
 }
 
+pub fn pin_label(s: State, item: ResultItem) -> str { if s.clipboard[item.source].pin > 0u64 { "Unpin" } else { "Pin" } }
+
+/// What is wanted again and again goes to the top: a copy in its history, everything else in the search.
 priv fn toggle_favorite(mut s: State, item: ResultItem) {
+    if item.kind is .Clipboard {
+        let problem = flip_pin(mut s.clipboard, item.source)
+        if problem.len() > 0u64 { complain(mut s, problem) } else { say(mut s, if s.clipboard[item.source].pin > 0u64 { "Pinned until Bloodcast quits" } else { "Unpinned" }) }
+        rebuild(mut s)
+        let _ = follow(mut s, item)
+        return
+    }
     if item.key.len() == 0u64 { return }
     if s.favorites.contains(item.key) {
         s.favorites.retain(|k| k != item.key)
@@ -826,6 +890,7 @@ priv fn same_item(a: ResultItem, b: ResultItem) -> bool {
         // Titles are cut short, so two copies can have the same one.
         .Clipboard => a.source == b.source
         .File => a.payload == b.payload
+        .MenuItem => a.action == b.action
         _ => a.title == b.title && a.payload == b.payload
     }
 }
@@ -889,6 +954,13 @@ pub fn ask_first(mut s: State, item: ResultItem) {
     open_confirm(mut s, item, .None)
 }
 
+/// Show the snippet called `name` among the others.
+pub fn show_snippet(mut s: State, name: str) {
+    update(mut s, .SetMode(.Snippets))
+    if s.results.find_index(|r| r.title == name) is .Some(at) { s.sel = at }
+    reveal_selection(mut s)
+}
+
 /// Do `act`, and remember that `key` was used.
 pub fn run_item(mut s: State, key: str, act: Action) {
     if key.len() > 0u64 {
@@ -907,6 +979,13 @@ pub fn run_item(mut s: State, key: str, act: Action) {
         enter(mut s, .All)
         s.views += 1
         s.asking = a.clone()
+        restart(mut s)
+        return
+    }
+    if act is .Answer(answer) {
+        s.query = ""
+        s.views += 1
+        take_answer(mut s, answer)
         restart(mut s)
         return
     }
@@ -932,6 +1011,7 @@ priv fn pick(mut s: State, index: u64) {
         .Peek => if item is .Some(it) { s.look.peek = selected_file(s) == it.payload },
         .DeleteClip { text, image } => {
             s.clipboard.retain(|c| c.image.id != image || c.text != text)
+            settle_pins(mut s.clipboard)
             rebuild(mut s)
             say(mut s, "Deleted")
         }
@@ -939,7 +1019,7 @@ priv fn pick(mut s: State, index: u64) {
             s.menu = Menu {
                 open: true
                 asks: true
-                title: "Clear all clipboard history?"
+                title: if pin_count(s.clipboard) > 0u64 { "Clear all but pinned copies?" } else { "Clear all clipboard history?" }
                 items: [
                     MenuItem { label: "Cancel", act: .Close }
                     MenuItem { label: "Clear History", act: .ClearClips, danger: true }
@@ -948,7 +1028,7 @@ priv fn pick(mut s: State, index: u64) {
             place_menu(mut s, from)
         }
         .ClearClips => {
-            s.clipboard.clear()
+            s.clipboard.retain(|c| c.pin > 0u64)
             restart(mut s)
             say(mut s, "History cleared")
         }
@@ -1119,7 +1199,7 @@ pub fn update(mut s: State, move msg: Msg) {
                 return
             }
             s.query = ""
-            enter(mut s, .All)
+            if ask_again(mut s) { s.views += 1 } else { enter(mut s, .All) }
             restart(mut s)
         }
         .OpenSettings => {
@@ -1156,8 +1236,8 @@ pub fn update(mut s: State, move msg: Msg) {
             let name = s.runs[at].name.clone()
             let text = match s.runs[at].doing {
                 .Opening => "$name did not open"
-                .BuiltIn => "“$name” failed. Check System Settings, Privacy & Security, Automation"
-                .Users => "“$name” failed with exit code $code"
+                .BuiltIn => "“$name” failed${s.os.pick(". Check System Settings, Privacy & Security, Automation", ". This desktop may not offer it")}"
+                .Users | .Showing | .Copying => "“$name” failed with exit code $code"
             }
             s.runs.retain(|r| r.run != run)
             complain(mut s, text)
@@ -1173,6 +1253,7 @@ pub fn change_clips(mut s: State, change: |mut Vec<Clip>| -> ()) {
     let held: Option<Clip> = if !shown || (s.sel == 0u64 && !s.menu.open) { .None } else if s.results.get_view(s.sel) is .Some(r) { s.clipboard.get_cloned(r.source) } else { .None }
     let seen = selection_in_view(s)
     change(mut s.clipboard)
+    settle_pins(mut s.clipboard)
     if !shown { return }
     rebuild(mut s)
     let .Some(clip) = held else { return }
@@ -1186,7 +1267,7 @@ pub fn change_clips(mut s: State, change: |mut Vec<Clip>| -> ()) {
 pub fn expire_clips(mut s: State) {
     let hours = s.prefs.clip_hours
     let now = s.now
-    if hours > 0 && s.clipboard.find_index(|c| now - c.at >= hours * 3600) is .Some(_) {
+    if hours > 0 && s.clipboard.find_index(|c| c.pin == 0u64 && now - c.at >= hours * 3600) is .Some(_) {
         change_clips(mut s) { mut items => drop_expired(mut items, now, hours) }
         s.dirty = true
     }
@@ -1239,6 +1320,7 @@ pub fn reset_after_hide(mut s: State) {
     s.query = ""
     s.mode = .All
     s.asking = Asking {}
+    s.showing = Showing {}
     s.only = ""
     s.look = Look { unread: s.look.unread, slow: s.look.slow, peeked: s.look.peeked.clone() }
     s.action = .None

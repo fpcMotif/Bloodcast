@@ -239,7 +239,7 @@ pub fn press_shortcut(mut s: State, target: str, visible: bool) {
     } else {
         let act = action_of(s, item)
         // Nothing else shows that the text was not pasted.
-        if act is .Copy(_) { s.tell = "“${item.title}” is copied. Press ⌘V to paste it" }
+        if act is .Copy(_) || (act is .Fill(t) && t.then is .Copy) { s.tell = "“${item.title}” is copied. Press ${s.os.press("⌘V")} to paste it" }
         run_item(mut s, item.key, act)
     }
 }

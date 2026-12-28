@@ -2,8 +2,6 @@ namespace bloodcast
 
 // Every export here is made up.
 
-priv const OWN_DIR: str = "/home/tester/.bloodcast"
-
 priv fn entries_of(text: str) -> Vec<Exported> {
     match read_export(text) {
         .Read { items, .. } => items.clone()
@@ -21,13 +19,13 @@ priv fn refusal(text: str) -> str {
 priv fn snippets(text: str, own: Own) -> Vec<ImportRow> { plan_import(.Snippets, entries_of(text), own) }
 priv fn links(text: str, own: Own) -> Vec<ImportRow> { plan_import(.Links, entries_of(text), own) }
 
-priv fn lay_file(name: str, text: str) needs { std.sys.Fs } { let _ = try std.sys.write_text("$OWN_DIR/$name", text) }
-priv fn file_now(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("$OWN_DIR/$name") ?? "(none)" }
+priv fn lay_file(name: str, text: str) needs { std.sys.Fs } { let _ = try std.sys.write_text("${tester()}/$name", text) }
+priv fn file_now(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("${tester()}/$name") ?? "(none)" }
 
 /// Everything in the folder, to compare it byte for byte.
 priv fn all_files() -> str needs { std.sys.Fs } {
     let out = ""
-    for dir in [OWN_DIR, "$OWN_DIR/snippets"] {
+    for dir in [tester(), "${tester()}/snippets"] {
         let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
         for e in entries { if !(e.kind is .Dir) { out.push("[$dir/${e.name}]${std.sys.Fs.read_text("$dir/${e.name}") ?? "(unreadable)"}") } }
     }
@@ -43,7 +41,7 @@ priv fn previewed(text: str) -> Importing needs { std.sys.Fs, std.sys.Env, Nativ
 }
 
 priv fn set_up() needs { std.sys.Fs } {
-    let _ = try std.sys.Fs.make_dir_all("$OWN_DIR/snippets")
+    let _ = try std.sys.Fs.make_dir_all("${tester()}/snippets")
     lay_file("commands.tsv", "# mine\nGitHub\turl\thttps://github.com\nbroken line\nMaps\turl\thttps://maps.example/?q={query}")
     lay_file("snippets/Address.md", "1 Example Street\n")
     lay_file("snippets/Sign off.txt", "Bye")
@@ -63,7 +61,7 @@ const LINKS: str = r#"[
   {"name":"GitHub","link":"https://github.com/explore"},
   {"openWith":"Finder","iconName":"folder-16","link":"~/Downloads","name":"Downloads"},
   {"name":"Run","link":"shortcuts://run-shortcut?Name={Test}"},
-  {"name":"Clip","link":"https://example.com/{clipboard}"}
+  {"name":"Clip","link":"https://example.com/{selection}"}
 ]"#
 
 test "both exports are told apart and read, with what else they hold ignored" {
@@ -101,10 +99,14 @@ test "a damaged entry is left out, and the others come in" {
 test "a quicklink becomes a line, or says why not" {
     for q in [
         ("https://duckduckgo.com/?q={argument}", "url", "https://duckduckgo.com/?q={query}")
-        ("https://a.example/{argument name=\"word\"}/{argument name=\"word\"}", "url", "https://a.example/{query}/{query}")
-        ("https://a.example/{Query}", "url", "https://a.example/{query}")
-        ("https://a.example/{argument | percent-encode}", "url", "https://a.example/{query}")
-        ("shortcuts://run-shortcut?Name={Test}", "url", "shortcuts://run-shortcut?Name={query}")
+        ("https://a.example/{argument name=\"word\"}/{argument name=\"word\"}", "url", "https://a.example/{argument name=\"word\"}/{argument name=\"word\"}")
+        ("https://a.example/{Query}", "url", "https://a.example/{Query}")
+        ("https://a/{argument}/{argument}", "url", "https://a/{argument}/{argument}")
+        ("https://a/{date format=\"y\"}/{clipboard}", "url", "https://a/{date format=\"y\"}/{clipboard}")
+        ("{clipboard}", "url", "{clipboard}")
+        ("a.example/{argument name=\"a\" options=\"b, c\"}", "url", "a.example/{argument name=\"a\" options=\"b, c\"}")
+        ("https://a.example/{argument | percent-encode}", "url", "https://a.example/{argument | percent-encode}")
+        ("shortcuts://run-shortcut?Name={Test}", "url", "shortcuts://run-shortcut?Name={argument name=\"Test\"}")
         ("~/Downloads", "app", "~/Downloads")
         ("/Applications/Mail.app", "app", "/Applications/Mail.app")
         (" https://a.example/x y#z ", "url", "https://a.example/x y#z")
@@ -112,10 +114,10 @@ test "a quicklink becomes a line, or says why not" {
         let m = map_link(q.0)
         assert m.bad == "" && m.kind == q.1 && m.value == q.2
     }
-    for bad in ["", "https://a/{argument}/{argument}", "https://a/{argument}/{argument name=\"b\"}", "https://a/{argument name=\"a\"}/{argument name=\"b\"}", "https://a/{clipboard}", "https://a/{date format=\"y\"}", "https://a/{selection | uppercase}", "https://a/{argument | uppercase}", "https://a/{", "https://a/{{x}}", "~/x/{argument}", "javascript:alert(1)", "JavaScript:alert(1)", "https://a\nb", "https://a\tb", "C:\\Users", "https://a/{argument name=\"a\" options=\"b, c\"}"] {
+    for bad in ["", "https://a/{selection | uppercase}", "https://a/{argument | shout}", "https://a/{browser-tab}", "{argument default=\"file:///x.command\"}", "{date format=\"'file:///x.command'\"}", "fi{date format=\"'le:///x.command'\"}", "~/{date}", "file:///{clipboard}", "https://a/{", "https://a/{{x}}", "~/x/{argument}", "javascript:alert(1)", "JavaScript:alert(1)", "https://a\nb", "https://a\tb", "C:\\Users"] {
         assert map_link(bad).bad.len() > 0u64
     }
-    assert map_link("https://a/{argument default=\"cats\"}").note.contains("cats")
+    assert map_link("https://a/{calculator}").bad.contains("{calculator}")
 }
 
 test "nothing in an export can become a command that runs, or a second line" {
@@ -148,7 +150,7 @@ test "looking at the preview and leaving it writes nothing" {
         let p = previewed(SNIPPETS)
         assert p.said == "" && p.rows.len() == 5u64
         assert p.rows[0].fate is .New && p.rows[1].fate is .Clash && p.rows[2].fate is .Same && p.rows[3].fate is .New && p.rows[4].fate is .Skipped
-        assert p.rows[1].choice is .Leave && p.rows[3].note.contains("{date}")
+        assert p.rows[1].choice is .Leave && p.rows[3].note == ""
         update_import(mut p, .Cancel)
         assert p.rows.len() == 0u64 && all_files() == before
         for bad in ["[", "", "[{\"name\":1}]"] { assert previewed(bad).said.len() > 0u64 }
@@ -217,7 +219,7 @@ test "quicklinks join commands.tsv, whose other lines stay as they are" {
         assert p.rows[1].fate is .Clash && p.rows[4].fate is .Skipped
         update_import(mut p, .PickAll(.Replace))
         run_import(mut p)
-        assert file_now("commands.tsv") == "# mine\nGitHub\turl\thttps://github.com/explore\nbroken line\nMaps\turl\thttps://maps.example/?q={query}\nDuckDuckGo\turl\thttps://duckduckgo.com/?q={query}\nDownloads\tapp\t~/Downloads\nRun\turl\tshortcuts://run-shortcut?Name={query}\n"
+        assert file_now("commands.tsv") == "# mine\nGitHub\turl\thttps://github.com/explore\nbroken line\nMaps\turl\thttps://maps.example/?q={query}\nDuckDuckGo\turl\thttps://duckduckgo.com/?q={query}\nDownloads\tapp\t~/Downloads\nRun\turl\tshortcuts://run-shortcut?Name={argument name=\"Test\"}\n"
         let bad: Vec<str> = []
         assert load_commands(mut bad).len() == 5u64
         // The same file again brings nothing new.
@@ -266,11 +268,11 @@ test "files that changed behind the preview are looked at again, and unreadable 
         run_import(mut p)
         assert p.said_bad && p.rows[0].fate is .Clash && p.rows[0].choice is .Leave && all_files() == before
         let junk: Vec<u8> = [0xFFu8, 0x00u8]
-        std.sys.Fs.write("$OWN_DIR/commands.tsv", junk)?
+        std.sys.Fs.write("${tester()}/commands.tsv", junk)?
         run_import(mut p)
         assert p.said_bad && p.said.contains("commands.tsv") && file_now("import-undo.json") == "(none)"
         assert previewed(LINKS).said.contains("commands.tsv")
-        std.sys.Fs.write("$OWN_DIR/snippets/Greeting.md", junk)?
+        std.sys.Fs.write("${tester()}/snippets/Greeting.md", junk)?
         lay_file("commands.tsv", "")
         let q = previewed(SNIPPETS)
         update_import(mut q, .Pick { row: 0u64, choice: .Replace })
@@ -319,18 +321,18 @@ test "importing and undoing work on a real disk too" {
         let same = false
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("HOME", home)
-            let _ = try std.sys.Fs.make_dir_all("$home/.bloodcast/snippets")
-            let _ = try std.sys.write_text("$home/.bloodcast/commands.tsv", "\u{FEFF}GitHub\turl\thttps://github.com\r\nLast\turl\thttps://b.example")
+            let _ = try std.sys.Fs.make_dir_all("${own_in(home)}/snippets")
+            let _ = try std.sys.write_text("${own_in(home)}/commands.tsv", "\u{FEFF}GitHub\turl\thttps://github.com\r\nLast\turl\thttps://b.example")
             let _ = try std.sys.write_text("$home/export.json", LINKS)
             let p = Importing { path: "$home/export.json" }
             assert open_export(mut p) == "" && p.rows[1].fate is .Clash
             update_import(mut p, .PickAll(.Replace))
             run_import(mut p)
             assert !p.said_bad
-            let now = (std.sys.Fs.read_text("$home/.bloodcast/commands.tsv") ?? "")
+            let now = (std.sys.Fs.read_text("${own_in(home)}/commands.tsv") ?? "")
             assert now.starts_with("\u{FEFF}GitHub\turl\thttps://github.com/explore\r\nLast\turl\thttps://b.example\nDuckDuckGo\t")
             run_undo(mut p)
-            same = (std.sys.Fs.read_text("$home/.bloodcast/commands.tsv") ?? "") == "\u{FEFF}GitHub\turl\thttps://github.com\r\nLast\turl\thttps://b.example" && !(std.sys.Fs.exists("$home/.bloodcast/import-undo.json") ?? true)
+            same = (std.sys.Fs.read_text("${own_in(home)}/commands.tsv") ?? "") == "\u{FEFF}GitHub\turl\thttps://github.com\r\nLast\turl\thttps://b.example" && !(std.sys.Fs.exists("${own_in(home)}/import-undo.json") ?? true)
         }
         tmp.close_quiet()
         assert same
@@ -344,7 +346,7 @@ test "the page shows full addresses, and every control on it means something" {
     let long = "https://example.com/a/very/long/address/that/goes/on/and/on/until/it/says/something/else"
     let more = ""
     for i in 0..150u64 { more.push(",{\"name\":\"n$i\",\"link\":\"$long$i\"}") }
-    let text = "[{\"name\":\"GitHub\",\"link\":\"$long\"},{\"name\":\"Maps\",\"link\":\"https://b.example\",\"openWith\":\"Safari\"},{\"name\":\"C\",\"link\":\"{clipboard}\"}$more]"
+    let text = "[{\"name\":\"GitHub\",\"link\":\"$long\"},{\"name\":\"Maps\",\"link\":\"https://b.example\",\"openWith\":\"Safari\"},{\"name\":\"C\",\"link\":\"{selection}\"}$more]"
     let own = Own { commands: "GitHub\turl\thttps://github.com\nMaps\turl\thttps://m.example\n" }
     let msg = pane_event(s, "import_file", "/x.json") ?? .Close
     update(mut s, .Pane(msg))
@@ -448,8 +450,8 @@ test "names that are one file on the disk are kept apart, and clash with the use
         let told = ""
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("HOME", home)
-            let _ = try std.sys.Fs.make_dir_all("$home/.bloodcast/snippets")
-            let _ = try std.sys.write_text("$home/.bloodcast/snippets/Fuß.md", "mine")
+            let _ = try std.sys.Fs.make_dir_all("${own_in(home)}/snippets")
+            let _ = try std.sys.write_text("${own_in(home)}/snippets/Fuß.md", "mine")
             // In pairs: the second of each is the first one to the disk.
             let names: Vec<str> = ["Straße", "STRASSE", "ガイド", "カ\u{3099}イト\u{3099}", "한글", "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}", "Й", "и\u{306}", "ﬁn", "FIN", "ΟΔΟΣ", "οδος", "Ｗｉｄｅ", "ｗｉｄｅ", "Тест", "ТЕСТ", "Café", "Cafe\u{301}"]
             let text = "[{\"name\":\"FUSS\",\"text\":\"theirs\",\"keyword\":\"f\"}"
@@ -462,15 +464,15 @@ test "names that are one file on the disk are kept apart, and clash with the use
             update_import(mut p, .PickAll(.Both))
             run_import(mut p)
             if p.said_bad { told = p.said.clone() }
-            let made = try std.sys.Fs.stat("$home/.bloodcast/snippets/Straße.md")
+            let made = try std.sys.Fs.stat("${own_in(home)}/snippets/Straße.md")
             if !(made is .Ok(m) && m.mode % 512u16 == 384u16) { told = "others can read it" }
             for i in 0..names.len() {
-                let there = std.sys.Fs.read_text("$home/.bloodcast/snippets/${names[i]}${if i % 2u64 == 1u64 { " 2" } else { "" }}.md") ?? "(none)"
+                let there = std.sys.Fs.read_text("${own_in(home)}/snippets/${names[i]}${if i % 2u64 == 1u64 { " 2" } else { "" }}.md") ?? "(none)"
                 if there != "text $i" { told = "${names[i]}: $there" }
             }
-            if (std.sys.Fs.list("$home/.bloodcast/snippets") ?? []).len() != names.len() + 2u64 { told = "a file is missing" }
+            if (std.sys.Fs.list("${own_in(home)}/snippets") ?? []).len() != names.len() + 2u64 { told = "a file is missing" }
             run_undo(mut p)
-            if p.said_bad || (std.sys.Fs.list("$home/.bloodcast/snippets") ?? []).len() != 1u64 { told = "not undone" }
+            if p.said_bad || (std.sys.Fs.list("${own_in(home)}/snippets") ?? []).len() != 1u64 { told = "not undone" }
         }
         tmp.close_quiet()
         assert told == ""
@@ -509,7 +511,7 @@ test "files that run something are left out, by name and by what is on the disk"
         let told = ""
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("HOME", home)
-            let _ = try std.sys.Fs.make_dir_all("$home/.bloodcast/snippets")
+            let _ = try std.sys.Fs.make_dir_all("${own_in(home)}/snippets")
             let _ = try std.sys.write_text("$home/run.command", "date")
             let _ = try std.sys.write_text("$home/plain", "text")
             let _ = try std.sys.Fs.symlink("$home/run.command", "$home/innocent")

@@ -1,0 +1,137 @@
+namespace bloodcast
+
+priv fn shell_desk() -> State {
+    let s = State { home: "/Users/me" }
+    s.prefs.files = false
+    s.commands = parse_commands("Disk\tshell show\tdf -h\nStamp\tSHELL  Copy\tdate\nWipe\tshell confirm show\twipe {argument name=\"disk\"}\nTidy\tshell confirm\ttidy\nDocs\turl confirm\thttps://d.example", mut [])
+    rebuild(mut s)
+    s
+}
+
+/// Search for `query`, press Return, and say what was asked for.
+priv fn pressed(mut s: State, query: str) -> Action {
+    update(mut s, .SetQuery(query.clone()))
+    update(mut s, .ActivateSelected)
+    s.action.clone()
+}
+
+test "the words after the kind say what a command does with what it prints" {
+    let bad: Vec<u64> = []
+    let c = parse_commands("a\tshell show\tx\nb\tshell\tx\nc\tshell loud\tx\nd\turl show\thttps://x\ne\tapp confirm\t/x\nf\tconfirm\tx\ng\tshell confirm copy\tx\n", mut bad)
+    let got: Vec<str> = [x.column() for x in c]
+    assert got == ["shell show", "shell", "app confirm", "shell confirm copy"] && bad == [3u64, 4, 6]
+    assert c[0u64].has("show") && !c[0u64].has("copy") && !c[1u64].has("show")
+    assert command_template(c[0u64]).printed is .Shown && command_template(c[1u64]).printed is .Dropped && command_template(c[3u64]).printed is .Copied && command_template(c[3u64]).confirm
+}
+
+test "a command shows its lines, which are found, copied and run again" {
+    let s = shell_desk()
+    let .RunShell(sh) = pressed(mut s, "disk") else { return assert false }
+    assert sh.printed is .Shown && sh.command == "df -h"
+    started(mut s, 5u64, "Disk", .Showing)
+    show_printed(mut s, sh, 5u64)
+    assert is_showing(s) && is_inside(s) && s.query == "" && s.results.len() == 0u64 && field_hint(s) == "Disk…"
+    assert empty_title(s) == "Disk" && empty_subtitle(s) == "Running…" && wanted_files(s) == ""
+    assert take_printed(mut s, 5u64, 0u64, "Size  Used\n\n10G   4G\r\n\u{1B}[31m20G\u{1B}[0m   9G \n") == ""
+    assert s.results.len() == 3u64 && s.results[2u64].title == "20G   9G" && s.results[0u64].section == "Disk" && s.status == ""
+    assert item_height(s, 0u64) == LINE_H && primary_label(s, s.results[0u64]) == "Copy" && second_label(s, s.results[0u64]) == "Copy All"
+    update(mut s, .SetQuery("20g"))
+    assert s.results.len() == 1u64
+    update(mut s, .ActivateSelected)
+    assert s.action == Action.Copy("20G   9G")
+    update(mut s, .SecondAction)
+    assert s.action == Action.Copy("Size  Used\n10G   4G\n20G   9G")
+    update(mut s, .OpenActions)
+    let labels: Vec<str> = [m.label.clone() for m in s.menu.items]
+    assert labels == ["Copy", "Copy All", "Run Again"]
+    update(mut s, .Pick(2u64))
+    assert s.action is .RunShell(_)
+    // One step back at a time.
+    update(mut s, .Hide)
+    assert s.query == "" && is_showing(s)
+    update(mut s, .Hide)
+    assert !is_showing(s) && !s.want_hide && s.results.len() > 3u64
+}
+
+test "a command that prints nothing, too much or fails says so" {
+    let s = shell_desk()
+    let sh = Shell { name: "Disk", command: "x", users: true, printed: .Shown }
+    for (code, text, title, says) in [
+        (0u64, " \n", "Done. It printed nothing", ""), (3u64, "", "It failed with exit code 3 and printed nothing", "“Disk” failed with exit code 3"), (2u64, "why", "", "“Disk” failed with exit code 2")
+    ] {
+        started(mut s, 7u64, "Disk", .Showing)
+        show_printed(mut s, sh, 7u64)
+        let _ = take_printed(mut s, 7u64, code, text)
+        assert s.status == says && s.status_bad == (says.len() > 0u64) && s.runs.len() == 0u64
+        assert if title.len() > 0u64 { empty_subtitle(s) == title && s.results.len() == 0u64 } else { s.results.len() == 1u64 }
+    }
+    started(mut s, 8u64, "Disk", .Showing)
+    show_printed(mut s, sh, 8u64)
+    let long = ""
+    for i in 0..1005u64 { long.push("line $i\n") }
+    let _ = take_printed(mut s, 8u64, 0u64, long)
+    assert s.results.len() == 1000u64 && s.showing.more == 5u64 && s.status == "Only the first 1000 lines are here"
+}
+
+test "what ends after the user went on is told, and never takes over" {
+    let s = shell_desk()
+    let sh = Shell { name: "Disk", command: "x", users: true, printed: .Shown }
+    started(mut s, 7u64, "Disk", .Showing)
+    show_printed(mut s, sh, 7u64)
+    reset_after_hide(mut s)
+    assert !is_showing(s)
+    assert take_printed(mut s, 7u64, 0u64, "text") == "" && !is_showing(s) && s.told == "“Disk” is done"
+    // A run that nobody knows changes nothing.
+    s.told = ""
+    assert take_printed(mut s, 99u64, 0u64, "text") == "" && s.told == ""
+}
+
+test "what a command prints can go to the clipboard, unless it failed" {
+    let s = shell_desk()
+    let .RunShell(sh) = pressed(mut s, "stamp") else { return assert false }
+    assert sh.printed is .Copied
+    started(mut s, 1u64, "Stamp", .Copying)
+    assert take_printed(mut s, 1u64, 0u64, "a\nb\n\n") == "a\nb" && s.told == "What “Stamp” printed is copied"
+    started(mut s, 2u64, "Stamp", .Copying)
+    assert take_printed(mut s, 2u64, 0u64, "\n") == "" && s.told == "“Stamp” is done and printed nothing"
+    s.told = ""
+    started(mut s, 3u64, "Stamp", .Copying)
+    assert take_printed(mut s, 3u64, 1u64, "half") == "" && s.told == "" && s.notice == "“Stamp” failed with exit code 1"
+}
+
+test "a command that wants to be confirmed asks first, after its questions" {
+    let s = shell_desk()
+    assert pressed(mut s, "tidy") is .None && s.menu.open && s.menu.asks && s.menu.title == "Tidy now?" && s.menu.items[1u64].label == "Run"
+    update(mut s, .ActivateSelected)
+    assert !s.menu.open && s.action is .None
+    update(mut s, .ActivateSelected)
+    update(mut s, .Pick(1u64))
+    let .RunShell(sh) = s.action else { return assert false }
+    assert sh.command == "tidy"
+    s.action = .None
+    assert pressed(mut s, "wipe") is .None && is_asking(s) && !s.menu.open
+    assert pressed(mut s, "old") is .None && s.menu.open && s.menu.title == "Wipe now?" && s.menu.items[1u64].label == "Run"
+    update(mut s, .Pick(1u64))
+    let .RunShell(wipe) = s.action else { return assert false }
+    assert wipe.printed is .Shown && wipe.command.contains("bc1='old'")
+    s.action = .None
+    update(mut s, .SetMode(.All))
+    assert pressed(mut s, "docs") is .None && s.menu.items[1u64].label == "Open"
+    // The first row of the actions asks as well.
+    update(mut s, .CloseMenu)
+    update(mut s, .OpenActions)
+    update(mut s, .Pick(0u64))
+    assert s.menu.asks && s.action is .None
+}
+
+test "lines are shown as a terminal would leave them" {
+    for (raw, want) in [
+        ("plain", "plain"), ("\u{1B}[1;32mok\u{1B}[0m done", "ok done"), ("10%\r50%\r100%", "100%"), ("end\r", "end"), ("a\tb", "a       b"), ("12345678\tb", "12345678        b")
+        ("\u{1B}]0;title\u{7}x", "x"), ("\u{1B}]8;;https://x\u{1B}\\link\u{1B}]8;;\u{1B}\\", "link"), ("bell\u{7}", "bell"), ("\u{1B}", ""), ("\u{1B}[", ""), ("é\u{1B}é🙂  ", "éé🙂"), ("\u{1B}(Bx", "x"), ("\u{1B}(", "")
+    ] {
+        let (lines, more) = printed_lines(raw)
+        assert more == 0u64 && std.text.join(lines, "|") == want
+    }
+    let wide = "x".repeat(5000u64)
+    assert text_counts(printed_lines(wide).0[0u64]).0 == 2001u64
+}

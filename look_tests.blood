@@ -156,6 +156,16 @@ test "copied pictures are pasted, narrowed to, deleted and handed over" {
     assert facts(s)[0].1 == "Safari" && facts(s)[1].1 == "1200 × 800" && facts(s)[2].1 == "34 KB"
     let next = State {}
     assert unpack(mut next, pack(s)) && next.clipboard.len() == 2u64 && next.clipboard[0].same(s.clipboard[0]) && next.clipboard[0].image.w == 1200u64
+    s.clipboard[1].pin = 1
+    let more = State {}
+    assert unpack(mut more, pack(s)) && more.clipboard[1].pin == 1u64 && more.clipboard[0].pin == 0u64
+    // From a Bloodcast without pins that was replaced while it ran.
+    assert unpack(mut more, "5\t0\t0\t\n7\t3\t1\t2\t0\t0\t0\t0\nAhi") && more.clipboard.len() == 1u64 && more.clipboard[0].text == "hi" && more.clipboard[0].pin == 0u64
+    // What was filled in last goes along, or the next one would take it for a copy.
+    s.fill_stamp = 9
+    s.fill_from = "é\n7\t"
+    assert unpack(mut more, pack(s)) && more.fill_stamp == 9 && more.fill_from == s.fill_from && more.clipboard.len() == 2u64
+    assert !unpack(mut more, "5\t0\t0\t\t9\t3\né") && !unpack(mut more, "5\t0\t0\t\t9\t1\né") && !unpack(mut more, "5\t0\t0\t\t9\t-1\né") && more.clipboard.len() == 2u64
     update(mut s, .OpenFilter)
     update(mut s, .Pick(3u64))
     assert s.only == "image" && s.results.len() == 1u64

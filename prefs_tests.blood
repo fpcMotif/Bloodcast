@@ -17,15 +17,15 @@ test "settings are created once and read back" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         std.sys.Env.Test.set("HOME", "/home/tester")
         let bad: Vec<str> = []
-        assert load_prefs(mut bad).hotkey == "option+space"
-        std.sys.write_text("/home/tester/.bloodcast/settings.txt", "# hotkey = f1\nHotkey= cmd+k \n")?
+        assert load_prefs(mut bad).hotkey == this_os().pick("option+space", "alt+space")
+        std.sys.write_text("${tester()}/settings.txt", "# hotkey = f1\nHotkey= cmd+k \n")?
         assert load_prefs(mut bad).hotkey == "cmd+k" && bad.len() == 0u64
     }
 }
 
 test "every setting has a default, and nonsense keeps it" {
     let bad: Vec<str> = []
-    let p = parse_prefs(DEFAULT_SETTINGS, mut bad)
+    let p = parse_prefs(default_settings(this_os()), mut bad)
     assert bad.len() == 0u64 && p.clipboard && p.commands && p.snippets && p.panes && p.system && p.clip_hours == 0
     let q = parse_prefs("clipboard = OFF\nclipboard_hours=24\nsnippets = maybe\nsystem_settings = no\nhotkey = banana\n", mut bad)
     assert !q.clipboard && q.clip_hours == 24 && q.snippets && !q.panes && q.hotkey == "option+space"
@@ -48,18 +48,18 @@ test "changing a setting keeps the rest of the file" {
 test "a settings file that is not text is reported and never overwritten" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         std.sys.Env.Test.set("HOME", "/home/tester")
-        std.sys.Fs.make_dir_all("/home/tester/.bloodcast")?
+        std.sys.Fs.make_dir_all(tester())?
         let junk: Vec<u8> = [0xFFu8, 0xFEu8, 0x00u8, 0x41u8]
-        for name in ["settings.txt", "commands.tsv", "habits.tsv", "favorites.txt"] { std.sys.Fs.write("/home/tester/.bloodcast/$name", junk)? }
+        for name in ["settings.txt", "commands.tsv", "habits.tsv", "favorites.txt"] { std.sys.Fs.write("${tester()}/$name", junk)? }
         let bad: Vec<str> = []
-        assert load_prefs(mut bad).hotkey == "option+space"
+        assert load_prefs(mut bad).hotkey == DEFAULT_HOTKEY
         assert load_commands(mut bad).len() == 0u64
         assert load_habits(mut bad).len() == 0u64 && load_favorites(mut bad).len() == 0u64
         assert bad.len() == 4u64 && bad[0].starts_with("settings.txt")
         assert !save_setting("clipboard", "off")
         assert !save_habits([Habit { key: "app:a", heat: 1.0, at: 1 }], ["app:a"])
         for name in ["settings.txt", "commands.tsv", "habits.tsv", "favorites.txt"] {
-            assert (std.sys.Fs.read("/home/tester/.bloodcast/$name")?).len() == 4u64
+            assert (std.sys.Fs.read("${tester()}/$name")?).len() == 4u64
         }
     }
 }
@@ -111,9 +111,9 @@ test "changing one setting keeps comments, unknown names and what was edited by 
         std.sys.Env.Test.set("HOME", "/home/tester")
         let bad: Vec<str> = []
         let _ = load_prefs(mut bad)
-        std.sys.write_text("/home/tester/.bloodcast/settings.txt", "# mine\nfuture = 7\nweb = bing\nclipboard = on")?
+        std.sys.write_text("${tester()}/settings.txt", "# mine\nfuture = 7\nweb = bing\nclipboard = on")?
         assert save_setting("clipboard", "off")
-        assert std.sys.Fs.read_text("/home/tester/.bloodcast/settings.txt")? == "# mine\nfuture = 7\nweb = bing\nclipboard = off"
+        assert std.sys.Fs.read_text("${tester()}/settings.txt")? == "# mine\nfuture = 7\nweb = bing\nclipboard = off"
     }
 }
 
@@ -126,7 +126,7 @@ test "changing a setting keeps the line ends and the mark that an editor made" {
         std.sys.Env.Test.set("HOME", "/home/tester")
         assert write_own("settings.txt", text)
         assert save_setting("clipboard", "off") && save_setting("hotkey", "f5")
-        assert std.sys.Fs.read_text("/home/tester/.bloodcast/settings.txt")? == one
+        assert std.sys.Fs.read_text("${tester()}/settings.txt")? == one
         let bad: Vec<str> = []
         let p = load_prefs(mut bad)
         assert p.hotkey == "f5" && !p.clipboard && bad.len() == 0u64

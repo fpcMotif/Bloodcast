@@ -73,3 +73,42 @@ test "a copy is told apart by what it is" {
     assert clip_kind(Clip { text: "https://a.b" }) == "link" && clip_kind(Clip { text: "#fff" }) == "color"
     assert clip_kind(Clip { text: "words" }) == "text" && clip_kind(Clip { text: "#fff", image: Picture { id: 1 } }) == "image"
 }
+
+test "pinned copies outlive the limit, their age and being copied again" {
+    let items: Vec<Clip> = []
+    clipboard_push(mut items, Clip { text: "keep", at: 1 })
+    clipboard_push(mut items, Clip { text: "keep too", at: 2 })
+    assert flip_pin(mut items, 1u64) == "" && flip_pin(mut items, 0u64) == ""
+    for i in 0..MAX_CLIPBOARD + 5u64 { clipboard_push(mut items, Clip { text: "item $i", at: 9000 }) }
+    assert items.len() == MAX_CLIPBOARD + 2u64 && pin_count(items) == 2u64
+    drop_expired(mut items, 10000, 1)
+    assert items.len() == MAX_CLIPBOARD + 2u64
+    drop_expired(mut items, 20000, 1)
+    assert items.len() == 2u64 && items[1].text == "keep" && items[1].pin == 1u64
+    clipboard_push(mut items, Clip { text: "keep", at: 20000 })
+    assert items.len() == 2u64 && items[0].text == "keep" && items[0].pin == 1u64 && items[0].at == 20000
+}
+
+test "pins keep their order without gaps, and have a limit that is told" {
+    let items: Vec<Clip> = [Clip { text: "a" }, Clip { text: "b" }, Clip { text: "c" }]
+    for i in 0..3u64 { let _ = flip_pin(mut items, i) }
+    let _ = flip_pin(mut items, 0u64)
+    assert items[0].pin == 0u64 && items[1].pin == 1u64 && items[2].pin == 2u64
+    items.retain(|c| c.text != "b")
+    settle_pins(mut items)
+    assert items[1].pin == 1u64
+    for i in 0..MAX_PINS { items.push(Clip { text: "n$i" }) }
+    for i in 2..items.len() - 1u64 { assert flip_pin(mut items, i) == "" }
+    assert pin_count(items) == MAX_PINS && flip_pin(mut items, 0u64).contains("$MAX_PINS copies") && items[0].pin == 0u64
+}
+
+test "pinned pictures take their room from the others, and never more than all of it" {
+    let items: Vec<Clip> = []
+    for i in 1..3u64 { clipboard_push(mut items, Clip { text: "Image", image: Picture { id: i, w: 10, h: 10, bytes: 7000000 } }) }
+    assert flip_pin(mut items, 1u64) == ""
+    clipboard_push(mut items, Clip { text: "Image", image: Picture { id: 3, w: 10, h: 10, bytes: 8000000 } })
+    // The newest one stays, the pinned one stays, and what was between them had no room left.
+    assert items.len() == 2u64 && items[0].image.id == 3u64 && items[1].image.id == 1u64
+    clipboard_push(mut items, Clip { text: "Image", image: Picture { id: 4, w: 10, h: 10, bytes: 9500000 } })
+    assert items[0].image.id == 4u64 && flip_pin(mut items, 0u64).contains("16 MB") && items[0].pin == 0u64
+}

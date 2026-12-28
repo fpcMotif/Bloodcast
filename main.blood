@@ -285,8 +285,8 @@ fn save_changes(mut s: State) needs { std.sys.Fs, std.sys.Env } {
     let ok = true
     for c in s.changed { if !s.sandbox && !save_setting(c.0, c.1) { ok = false } }
     s.changed.clear()
-    if !ok { pane_note(mut s, "Could not write settings.txt. Check that file in ~/.bloodcast", true) }
-    if s.binding_edits.len() > 0u64 && !s.sandbox && !save_bindings(s.binding_edits) { pane_note(mut s, "Could not write bindings.tsv. Check that file in ~/.bloodcast", true) }
+    if !ok { pane_note(mut s, "Could not write settings.txt. Check that file in ${own_folder(s)}", true) }
+    if s.binding_edits.len() > 0u64 && !s.sandbox && !save_bindings(s.binding_edits) { pane_note(mut s, "Could not write bindings.tsv. Check that file in ${own_folder(s)}", true) }
     s.binding_edits.clear()
 }
 
@@ -320,7 +320,7 @@ fn PaletteWindow.after_loss(mut p: PaletteWindow, mut s: State) needs { ui.Windo
     p.left = true
 }
 
-fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random } {
     // The second Bloodcast that reads the text in screenshots, and nothing else.
     if Native.reader() == 1u64 { return 0u8 }
     let check = SelfCheck { dir: std.sys.Env.var("BLOODCAST_VERIFY_DIR") ?? "" }
@@ -329,7 +329,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         std.sys.Stdio.eprintln("bloodcast: BLOODCAST_HEADLESS requires BLOODCAST_VERIFY_DIR")
         return 2u8
     }
-    let state = State { now: wall_seconds(), sandbox: check.dir.len() > 0u64, headless }
+    let state = State { os: this_os(), now: wall_seconds(), sandbox: check.dir.len() > 0u64, headless }
     // One Bloodcast is enough: a second one only shows the first.
     let start = if state.sandbox { 0u64 } else { Native.renewed() }
     if start == 2u64 { return 0u8 }
@@ -426,7 +426,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         if state.pane.want_login is .Some(on) {
             state.pane.want_login = .None
             if !state.sandbox { state.pane.login = Native.set_login_item(if on { 1u64 } else { 0u64 }) }
-            if on && state.pane.login == 0u64 { pane_note(mut state, "macOS did not allow it. Add Bloodcast in System Settings, General, Login Items & Extensions", true) }
+            if on && state.pane.login == 0u64 { pane_note(mut state, state.os.pick("macOS did not allow it. Add Bloodcast in System Settings, General, Login Items & Extensions", "Could not write to ~/.config/autostart"), true) }
             state.dirty = true
         }
         if state.pane.recording && !unregistered {
@@ -448,7 +448,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         reads = state.prefs.read_screenshots
         if state.habits_dirty {
             state.habits_dirty = false
-            if !state.sandbox && !save_habits(state.habits, state.favorites) { complain(mut state, "Could not save to ~/.bloodcast") }
+            if !state.sandbox && !save_habits(state.habits, state.favorites) { complain(mut state, "Could not save to ${own_folder(state)}") }
         }
         if state.summon {
             state.summon = false
@@ -485,11 +485,13 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         if state.want_hide {
             state.want_hide = false
             if p.visible { p.hide(mut state) }
-            if state.want_paste && !state.sandbox { let _ = Native.paste() }
+            if state.want_paste && !state.sandbox { let _ = Native.paste(state.paste_back) }
             state.want_paste = false
+            state.paste_back = 0
         }
         if state.want_quit { break }
         poll_files(mut state, p.visible)
+        poll_app_menus(mut state, p.visible)
         if p.visible { follow_file(mut state) }
         let now_said = if p.visible { spoken(state) } else { "" }
         if now_said != said {
@@ -505,7 +507,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         if p.visible && !state.sandbox && wall_seconds() - state.scanned_at >= RESCAN_S {
             // After the first frame, so that opening never waits for the disk.
             state.scanned_at = wall_seconds()
-            let apps = scan_apps()
+            let apps = scan_apps(state.os)
             show_names(mut apps, state.apps, state.home)
             take_apps(mut state, move apps)
         }
@@ -527,6 +529,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
                 }
             }
         }
+        poll_printed(mut state, mut p.sh, p.visible)
         poll_failures(mut state, p.visible)
         poll_menus(mut state)
         poll_news(mut state, wall_seconds())
@@ -552,7 +555,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
     if check.failed > 0u64 || (headless && !check.finished) { 1u8 } else { 0u8 }
 }
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random } {
     provide { ui.WindowHost, Native } {
         run()
     }

@@ -11,24 +11,33 @@
 | `settings.blood` | The settings window's state, update function and what each page holds |
 | `main.blood`, `settings_window.blood` | The two windows and the event loop |
 | `actions.blood` | Carrying out actions, the clipboard, the shortcut |
-| `sources.blood` | Apps, commands, snippets, settings panes, system actions |
+| `sources.blood` | Commands and snippets, and what the system has to open |
+| `sources_mac.blood`, `sources_linux.blood` | Apps, settings panes and system actions of each |
+| `platform.blood` | Which system this is, and the words that differ |
 | `clips.blood` | Clipboard history |
+| `placeholders.blood` | What `{date}` and the like stand for, and filling them in |
+| `asking.blood` | The questions that a snippet, link or command asks before it is used |
+| `printed.blood` | What a command prints, line by line |
 | `look.blood` | Files and screenshots: what is asked for, what came back, the grid |
+| `menusearch.blood`, `native/mac/menusearch.m` | The menus of the app in front: reading them, finding an item, choosing it |
 | `updates.blood` | Asking GitHub for the latest version, and telling of a newer one |
 | `bindings.blood` | Aliases, and global shortcuts for what the search finds |
 | `raycast.blood` | Importing Raycast's snippets and quicklinks: reading, what becomes of each, the preview |
 | `undo.blood` | Writing an import, and undoing it |
 | `rest.blood` | Starting anew without a window once hidden for a minute, to give memory back |
 | `habits.blood` | Learned ranking and favorites |
-| `files.blood` | Reading and writing `~/.bloodcast` without ever losing a file |
+| `files.blood` | Reading and writing the user's own folder without ever losing a file |
 | `prefs.blood` | `settings.txt` and hotkey parsing |
 | `search.blood` | Fuzzy matching |
 | `calc.blood`, `units.blood` | Arithmetic; percentages and units |
-| `native.blood`, `native/bloodcast_mac.m` | Glass, menus, right clicks, opening, running commands, pasting, clipboard marks, login item, screen lock, the request to GitHub |
-| `native/files_mac.m` | Spotlight, the text in screenshots, copied images, thumbnails, Quick Look |
-| `native/settings_mac.m` | The settings window, in AppKit |
+| `native.blood`, `native/mac/bloodcast_mac.m` | Glass, menus, right clicks, opening, running commands, pasting, clipboard marks, login item, screen lock, the request to GitHub |
+| `native/mac/files_mac.m` | Spotlight, the text in screenshots, copied images, thumbnails, Quick Look |
+| `native/mac/settings_mac.m` | The settings window, in AppKit |
 | `art.blood` | Which icons a frame needs, and keeping them ready |
 | `selfcheck.blood` | The live self-check |
+
+`native.blood` lists everything Bloodcast asks of the system. `native/mac` answers it on a Mac; Linux gets the same
+list in `native/linux`, which is being written. Shared code never says "Mac": where words differ it uses `s.os.pick`.
 
 `update` has no side effects. It records what should happen in `State`, and the loop in `main.blood`
 has it done. That is what makes nearly everything testable without a window.
@@ -58,7 +67,7 @@ Actions are pinned to commits, and Blood to a checksum in `scripts/get-blood.sh`
 Interface icons come from [iconmcp.com](https://iconmcp.com) and are bundled in `native/icons.inc`. To
 use another one, add its name to `scripts/fetch-icons.py` and run it. `folder`, `image` and `book` are our own.
 
-`native/bloodcast_mac.m` draws every icon at its exact pixel size, and `art.blood` uploads it as an
+`native/mac/bloodcast_mac.m` draws every icon at its exact pixel size, and `art.blood` uploads it as an
 image. Keep icons on whole points: on a 1x display anything else blurs. Don't use Blood's `v.icon`; it
 scales app icons from 64 pixels in one rough step.
 

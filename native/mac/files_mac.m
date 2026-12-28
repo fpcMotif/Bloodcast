@@ -729,6 +729,9 @@ void bloodcast_has_keys(void) { g_above = windows_above(); }
 // Look does when it opens slowly; 1 to a window of another app that came in front, such as Spotlight's; or 2 to another
 // app or window.
 uint64_t bloodcast_keys_went(void) {
+    // While menus are searched another app is in front all along.
+    uint64_t lent = bloodcast_menus_lent();
+    if (lent) return lent == 1 ? 0 : 1;
     if (!NSApp.active || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != getpid()) return 2;
     NSWindow *key = NSApp.keyWindow;
     if (key && key != bloodcast_palette_window() && ![key isKindOfClass:QLPreviewPanel.class]) return 2;

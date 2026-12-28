@@ -18,14 +18,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            turns: 2
-            plan: "before:m:warm-shots:6 new:m:warm-shots:12 new:mc:warm-shots:12 new:mx:warm-shots:12 new:m:warm-film:8 new:mc:warm-film:8 new:mx:warm-film:8"
-            windows: ""
-            strips: "new"
           - os: macos-26
             turns: 2
-            plan: "before::warm:12 new::warm:12 before::rest:5 new::rest:5 before:m:warm-shots:6 new:m:warm-shots:12 new:mc:warm-shots:12 before:m:warm-film:8 new:m:warm-film:8 before:m:rest-film:4 new:m:rest-film:4"
+            plan: "before::warm:12 new::warm:12 before::rest:5 new::rest:5 before:m:warm-shots:6 new:m:warm-shots:12 new:mx:warm-shots:12 before:m:warm-film:8 new:m:warm-film:8 before:m:rest-film:4 new:m:rest-film:4"
             windows: "before new"
             strips: "before new"
     runs-on: ${{ matrix.os }}

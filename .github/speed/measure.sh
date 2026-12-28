@@ -4,15 +4,18 @@
 set -u; export SURE=1
 W=$PWD; S=$W/.github/speed; mkdir -p out apps; echo "$(sw_vers -productVersion) on $(uname -m), $(sysctl -n hw.ncpu) cores"
 clang -w -O2 -fobjc-arc -framework AppKit -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo $S/opening.m -o opening || exit 1
+if [ -z "${APPS:-}" ]; then # Built once, for both kinds of Mac.
 names=""
 for p in $S/variants/*.patch; do
   n=$(basename $p .patch); names="$names $n"
   git -C $W checkout -q -- . ; git clean -fdq -e out -e apps -e opening; git apply $p || { echo "$n does not apply"; exit 1; }
-  sed -e '/x86_64/d' -e 's/ bloodcast-intel / /' scripts/make-app.sh > /tmp/make-app.sh; cp /tmp/make-app.sh scripts/make-app.sh
   ./scripts/make-app.sh > out/build-$n.txt 2>&1 || { grep -E 'error|warning' out/build-$n.txt | head -40; tail -30 out/build-$n.txt; exit 1; }
   grep -E 'warning:' out/build-$n.txt | head
   rm -rf apps/$n; mkdir apps/$n; cp -R dist/Bloodcast.app apps/$n/
 done
+ditto -c -k --norsrc --noextattr apps apps.zip; exit 0
+fi
+ditto -x -k "$APPS" apps
 git checkout -q -- .
 mkdir -p ~/.bloodcast; printf 'updates = off\n' > ~/.bloodcast/settings.txt
 rm -f /tmp/bloodcast-marks.txt; : > out/seen.txt

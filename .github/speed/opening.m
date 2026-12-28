@@ -76,7 +76,7 @@ int main(int c, char **v) { @autoreleasepool {
     [NSApplication sharedApplication];
     bool rest = !strncmp(v[1], "rest", 4), film = strstr(v[1], "film") != NULL, shots = strstr(v[1], "shots") != NULL;
     // calm asks where the window is every 4 ms only, because asking keeps macOS busy too. spy does not ask, and has macOS sampled.
-    bool calm = strstr(v[1], "calm") != NULL, spy = strstr(v[1], "spy") != NULL;
+    bool calm = strstr(v[1], "calm") != NULL, spy = strstr(v[1], "spy") != NULL, flurry = strstr(v[1], "flurry") != NULL;
     int rounds = atoi(v[2]), code = atoi(env("KEY", "49"));
     double rests = atof(env("RESTS", "25"));
     const char *mods = env("MODS", "alt");
@@ -113,8 +113,15 @@ int main(int c, char **v) { @autoreleasepool {
         uint64_t t0 = now(); if (m) { fprintf(m, "0 %llu POST %s %s %d\n", t0, v[3], v[1], i); fclose(m); }
         NSData *none = shots ? shot() : nil; // What is there before.
         if (spy) { char how[200]; snprintf(how, sizeof how, "sudo -n sample WindowServer 1 1 -mayDie -file /tmp/spy-%s-%s-%d.txt > /tmp/spy.log 2>&1 &", v[3], v[1], i); system(how); usleep(350000); }
+        if (flurry) { // Many presses in a row, some before the palette is there. The marks say what they had to wait for.
+            srand(i + 1);
+            for (int n = 0; n < (rest ? 3 : 13); n++) { key(code, flags, true); usleep(8000); key(code, 0, false); usleep(10000 + rand() % (rest ? 60000 : 150000)); }
+            usleep(2500000); printf("%s %s %d open-after %d\n", v[3], v[1], i, seen() > 0); fflush(stdout);
+            if (seen() > 0) { key(53, 0, true); usleep(30000); key(53, 0, false); usleep(400000); }
+            continue;
+        }
         t0 = now(); key(code, flags, true);
-        uint64_t on = 0, half = 0, full = 0; bool up = false;
+        uint64_t on = 0, half = 0, full = 0; bool up = false; double asked = 0;
         if (shots) { // The time of a picture is that of its end, and how long it took is told as well.
             NSMutableArray<NSArray *> *all = [NSMutableArray array]; double longest = 0;
             while (now() - t0 < 600e6) @autoreleasepool {
@@ -140,12 +147,12 @@ int main(int c, char **v) { @autoreleasepool {
             uint64_t t = now();
             if (!up && t - t0 > 40e6) { key(code, 0, false); up = true; }
             if (film || spy) { usleep(5000); continue; }
-            double a = seen(); t = now();
-            if (a > 0 && !on) on = t; if (a >= 0.5 && !half) half = t; if (a >= 0.99 && !full) full = t;
+            double a = seen(); uint64_t from = t; t = now();
+            if (a > 0 && !on) { on = t; asked = (t - from) / 1e6; } if (a >= 0.5 && !half) half = t; if (a >= 0.99 && !full) full = t;
             if (full && up) break;
             usleep(calm ? 4000 : 300);
         }
-        if (shots || spy) ; else if (!film) printf("%s %s %d on-screen %.1f\n%s %s %d half %.1f\n%s %s %d solid %.1f\n", v[3], v[1], i, on ? (on - t0) / 1e6 : -1, v[3], v[1], i, half ? (half - t0) / 1e6 : -1, v[3], v[1], i, full ? (full - t0) / 1e6 : -1);
+        if (shots || spy) ; else if (!film) printf("%s %s %d answer-took %.1f\n%s %s %d on-screen %.1f\n%s %s %d half %.1f\n%s %s %d solid %.1f\n", v[3], v[1], i, asked, v[3], v[1], i, on ? (on - t0) / 1e6 : -1, v[3], v[1], i, half ? (half - t0) / 1e6 : -1, v[3], v[1], i, full ? (full - t0) / 1e6 : -1);
         else @synchronized (g_frames) {
             if (g_whole) { if (i == 1) strip(g_frames, t0, g_w, g_h, getenv("STRIP")); [g_frames removeAllObjects]; }
             else {

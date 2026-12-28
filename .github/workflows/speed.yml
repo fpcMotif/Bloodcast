@@ -1,6 +1,6 @@
 name: Speed
 
-# Temporary. Times how the palette opens, warm and after a rest.
+# Temporary. Times how the palette opens, warm and after a rest, and with many presses in a row.
 on:
   push:
     branches: [opening]
@@ -13,19 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  speed:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            turns: 2
-            plan: "before::rest-calm:5 new::rest-calm:9 before:m:rest-film:5 new:m:rest-film:8"
-            windows: ""
-            strips: ""
-            spies: "new:rest-spy before:rest-spy new:warm-spy"
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,15 +23,35 @@ jobs:
       - name: Get Blood
         run: ./scripts/get-blood.sh "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - run: bash .github/speed/measure.sh
-        env:
-          TURNS: ${{ matrix.turns }}
-          PLAN: ${{ matrix.plan }}
-          WINDOWS: ${{ matrix.windows }}
-          STRIPS: ${{ matrix.strips }}
-          SPIES: ${{ matrix.spies }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
         with:
-          name: speed-${{ matrix.os }}
-          path: out
+          name: apps
+          path: apps.zip
+          if-no-files-found: error
           retention-days: 7
+  speed:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26-intel
+            plan: "new::flurry:20 new:m:flurry:20 before::flurry:10 new::rest-flurry:6 before::warm:8 new::warm:8 before::rest-calm:5 new::rest-calm:7 before:m:rest-film:4 new:m:rest-film:5"
+          - os: macos-26
+            plan: "new::flurry:25 new:m:flurry:25 before::flurry:10 new::rest-flurry:12 new::rest-calm:12"
+    name: speed-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apps
+          path: built
+      - run: bash .github/speed/measure.sh
+        env:
+          APPS: built/apps.zip
+          TURNS: 1
+          PLAN: ${{ matrix.plan }}

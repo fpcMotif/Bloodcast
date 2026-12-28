@@ -261,6 +261,7 @@ pub struct State {
     /// Icons ready to draw.
     pub art: Shelf = Shelf {}
     pub theme: hero.theme.Theme = hero.theme.Theme.skin(.Dark, .BloodRed)
+    pub glow: bool = false
     pub status: str = ""
     /// `status` reports a problem.
     pub status_bad: bool = false

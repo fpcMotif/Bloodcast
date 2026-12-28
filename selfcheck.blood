@@ -207,6 +207,7 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             c.failed += 1u64
             expect(mut c, "opens visible with apps listed", p.visible && s.results.len() > 0u64)
             expect(mut c, "every icon is drawn", icons_complete())
+            if s.os is .Mac { expect(mut c, "the glow shader is ready", s.glow) }
             if !s.headless { save_frame(mut c, p.sh, "01-initial.png") }
             save_palette(mut c, s, p, "01-initial")
             post_key(p.sh, 63233)

@@ -390,7 +390,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let fact_st = v.style(ui.Style { font: quiet_font, color: .Some(ink_soft) })
     let dot_st = v.style(ui.Style { bg: .Some(white(0.45)), radius: 1.5 })
     let plain = ui.StyleId.none()
-    let glide_st = v.style(ui.Style { bg: .Some(sel_fill), radius: 10.0, corners: .Squircle })
+    let glow = s.glow && !s.more_contrast
+    let glide_st = v.style(ui.Style { bg: if glow { .None } else { .Some(sel_fill) }, radius: 10.0, corners: .Squircle })
     let menu_glide_st = v.style(ui.Style { bg: .Some(white(0.014)), radius: 10.0, corners: .Squircle, overlay: true, blocks_input: false })
     let cap_st = v.style(ui.Style { bg: .Some(white(0.007)), radius: 5.0, corners: .Squircle })
     let cap_ink = v.style(ui.Style { font: cap_font(), color: .Some(ink_soft) })
@@ -553,6 +554,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                     }
                                 }
                             } else { v.row("light", ui.Box { w: .Fill, h: .Fixed { pt: sel_h }, align: .Center, style: glide_st }) { mut v =>
+                                if glow { let _ = v.paint_rect(glow_mark(list_w - 2.0 * EDGE, sel_h, sel_y / ROW_H)) }
                                 v.space()
                                 // What Return does, the key and the button are one thing, and move as one.
                                 if sel_word.len() > 0u64 { v.text("word", sel_word, word_st) }

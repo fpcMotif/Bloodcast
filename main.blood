@@ -337,7 +337,7 @@ fn PaletteWindow.after_loss(mut p: PaletteWindow, mut s: State) needs { ui.Windo
     p.left = true
 }
 
-fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random } {
+fn run() -> u8 needs { ui.WindowHost, Shade, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random } {
     // The second Bloodcast that reads the text in screenshots, and nothing else.
     if Native.reader() == 1u64 { return 0u8 }
     let check = SelfCheck { dir: std.sys.Env.var("BLOODCAST_VERIFY_DIR") ?? "" }
@@ -387,6 +387,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
         std.sys.Stdio.eprintln("bloodcast: native glass is not available on this system")
     }
     if !headless { let _ = sh.set_dock_icon_visible(false) }
+    state.glow = load_glow(sh)
     let w: ui.Scene<Msg> = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
     let p = PaletteWindow { sh, w, ev: std.buf.filled<ui.engine.HostEvent>(32u64, no_event()) }
     let unregistered = false
@@ -635,7 +636,7 @@ fn run() -> u8 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random } {
-    provide { ui.WindowHost, Native } {
+    provide { ui.WindowHost, Shade, Native } {
         run()
     }
 }

@@ -43,6 +43,12 @@ Bloodcast is written in [Blood](https://github.com/anomalyco/blood), Copyright (
 app contains its runtime and interface library. See [its MIT license](licenses/BLOOD-LICENSE.txt), [the
 works it builds on](licenses/THIRD-PARTY-NOTICES.md) and [the Unicode license](licenses/UNICODE-LICENSE.txt).
 
+## Leech
+
+The glow of the selected row, in `glow.blood`, is modelled on the Metal shaders of
+[Leech](https://github.com/cyriltovena/leech), Copyright (c) 2026 Cyril Tovena, and its setup code comes from
+there. It is used under [its MIT license](licenses/LEECH-LICENSE.txt).
+
 ## Wayland protocols
 
 `native/linux/protocols` holds three protocols of wlroots, which the Linux app is built with. Copyright © 2017 Drew

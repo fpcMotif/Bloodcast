@@ -11,7 +11,7 @@ Package {
         Dep { name: "hero", source: .Git { url: "https://github.com/Porabuild/BloodHeroUI.git", tag: "v0.2.0", path: "packages/components" } }
     ]
     ffi: .Some { value: Ffi {
-        symbols: ["bloodcast_*"]
+        symbols: ["bloodcast_*", "blood_mac_register_material"]
         macos: Link {
             c_sources: ["native/mac/bloodcast_mac.m", "native/mac/settings_mac.m", "native/mac/files_mac.m", "native/mac/intel_mac.m", "native/mac/emoji.m", "native/mac/windows.m", "native/mac/system.m", "native/mac/menusearch.m", "native/mac/selected.m"]
             c_flags: ["-fobjc-arc"]

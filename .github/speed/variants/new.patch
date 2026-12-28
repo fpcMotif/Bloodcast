@@ -8439,7 +8439,7 @@ index 7c7aadd..b3a3264 100644
      update(mut s, .Pick(3u64))
      assert s.only == "image" && s.results.len() == 1u64
 diff --git a/main.blood b/main.blood
-index 6888692..db88e2e 100644
+index 6888692..8f0d7cd 100644
 --- a/main.blood
 +++ b/main.blood
 @@ -5,7 +5,11 @@
@@ -8656,8 +8656,9 @@ index 6888692..db88e2e 100644
          std.sys.Stdio.eprintln("bloodcast: could not open the palette window")
          return 2u8
      }
+-    if !headless && !sh.set_glass(ui.GlassKnobs.glass(ui.GlassStyle.Regular, PANEL_RADIUS)) {
 +    Native.mark("w:open")
-     if !headless && !sh.set_glass(ui.GlassKnobs.glass(ui.GlassStyle.Regular, PANEL_RADIUS)) {
++    if !headless && Native.flagged(103u64) == 0u64 && !sh.set_glass(ui.GlassKnobs.glass(ui.GlassStyle.Regular, PANEL_RADIUS)) {
          std.sys.Stdio.eprintln("bloodcast: native glass is not available on this system")
      }
 +    Native.mark("w:glass")
@@ -9261,7 +9262,7 @@ index 0000000..8040c8c
 +    for e in ends { assert std.f32.abs(e - ends[0]) < 0.6 }
 +}
 diff --git a/native.blood b/native.blood
-index 51ea4fd..0be4df1 100644
+index 51ea4fd..d2fd3f8 100644
 --- a/native.blood
 +++ b/native.blood
 @@ -1,4 +1,4 @@
@@ -9270,16 +9271,17 @@ index 51ea4fd..0be4df1 100644
  namespace bloodcast
  
  const SCRIM_ALPHA: f32 = 0.80
-@@ -7,6 +7,8 @@ const SCRIM_ALPHA_MORE: f32 = 0.95
+@@ -7,6 +7,9 @@ const SCRIM_ALPHA_MORE: f32 = 0.95
  const FADE_H: f32 = 64.0
  
  extern service Native {
++    fn flagged(c: u64) -> u64 = "bloodcast_flagged"
 +    fn mark(name: [u8]) = "bloodcast_mark"
 +    fn marks_out() = "bloodcast_marks_out"
      fn turn() = "bloodcast_turn"
      fn offscreen_turn() = "bloodcast_offscreen_turn"
      fn rest(rest: u64) = "bloodcast_rest"
-@@ -34,6 +36,8 @@ extern service Native {
+@@ -34,6 +37,8 @@ extern service Native {
      fn menu_choice() -> u64 = "bloodcast_menu_choice"
      fn ask_latest(url: [u8]) = "bloodcast_ask_latest"
      fn latest(mut out: [u8]) -> i64 = "bloodcast_latest"
@@ -9288,7 +9290,7 @@ index 51ea4fd..0be4df1 100644
      fn right_click() -> i64 = "bloodcast_right_click"
      fn right_press(x: f32, y: f32, control: u64) = "bloodcast_right_press"
      fn menu_press(row: u64) -> u64 = "bloodcast_menu_press"
-@@ -64,16 +68,30 @@ extern service Native {
+@@ -64,16 +69,30 @@ extern service Native {
      fn trash(path: [u8]) -> u64 = "bloodcast_trash"
      fn look(path: [u8]) = "bloodcast_look"
      fn looking() -> u64 = "bloodcast_looking"
@@ -9321,7 +9323,7 @@ index 51ea4fd..0be4df1 100644
      fn login_item() -> u64 = "bloodcast_login_item"
      fn set_login_item(on: u64) -> u64 = "bloodcast_set_login_item"
      fn opened_at_login() -> u64 = "bloodcast_opened_at_login"
-@@ -81,20 +99,30 @@ extern service Native {
+@@ -81,20 +100,30 @@ extern service Native {
      fn version(mut out: [u8]) -> u64 = "bloodcast_version"
      fn app_name(path: [u8], mut out: [u8]) -> u64 = "bloodcast_app_name"
      fn utc_offset() -> i64 = "bloodcast_utc_offset"
@@ -9354,7 +9356,7 @@ index 51ea4fd..0be4df1 100644
      fn photograph(settings: u64, path: [u8]) -> u64 = "bloodcast_photograph"
  }
  
-@@ -138,9 +166,16 @@ fn front_app(remember: bool) -> str needs { Native } {
+@@ -138,9 +167,16 @@ fn front_app(remember: bool) -> str needs { Native } {
      text_from(512u64) { mut out => Native.front_app(if remember { 1u64 } else { 0u64 }, mut out) }
  }
  
@@ -10782,7 +10784,7 @@ diff --git a/native/bloodcast_mac.m b/native/mac/bloodcast_mac.m
 similarity index 71%
 rename from native/bloodcast_mac.m
 rename to native/mac/bloodcast_mac.m
-index fdedd9d..dd9b3e6 100644
+index fdedd9d..796f62a 100644
 --- a/native/bloodcast_mac.m
 +++ b/native/mac/bloodcast_mac.m
 @@ -6,14 +6,17 @@
@@ -10803,7 +10805,7 @@ index fdedd9d..dd9b3e6 100644
  #include <signal.h>
  #include <spawn.h>
  #include <stdatomic.h>
-@@ -37,6 +40,130 @@ API_AVAILABLE(macos(26.0))
+@@ -37,6 +40,131 @@ API_AVAILABLE(macos(26.0))
  @end
  #endif
  
@@ -10812,6 +10814,7 @@ index fdedd9d..dd9b3e6 100644
 +bool bloodcast_flag(char c);
 +static bool flag(char c) { char b[32] = {0}; int fd = open("/tmp/bloodcast-flags", O_RDONLY); if (fd >= 0) { (void)!read(fd, b, 31); close(fd); } return strchr(b, c) != NULL; }
 +bool bloodcast_flag(char c) { return flag(c); }
++uint64_t bloodcast_flagged(uint64_t c) { return flag((char)c); }
 +#include <objc/runtime.h>
 +#include <time.h>
 +static struct { uint64_t at; char name[28]; } g_marks[4096];
@@ -10934,7 +10937,7 @@ index fdedd9d..dd9b3e6 100644
  static __weak NSView *g_root;
  static NSView *g_scrim;
  static CAGradientLayer *g_fade;
-@@ -115,7 +242,7 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
+@@ -115,7 +243,7 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
      }
  }
  
@@ -10943,7 +10946,7 @@ index fdedd9d..dd9b3e6 100644
  uint64_t bloodcast_more_contrast(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast; }
  
  // Fades in the menu on a palette that was there already. Its words fade with it, in `draw`. The words of the
-@@ -131,20 +258,31 @@ static void appear(NSView *control) {
+@@ -131,26 +259,38 @@ static void appear(NSView *control) {
      [control.layer addAnimation:fade forKey:@"appear"];
  }
  
@@ -10987,7 +10990,14 @@ index fdedd9d..dd9b3e6 100644
  }
  
  // Lays the scrim (black at `scrim_alpha`), the bottom fade, and one glass control for each
-@@ -235,21 +373,38 @@ void bloodcast_rest(uint64_t rest) {
+ // (x, y, w, h, corner radius) in `rects`, in points from the window's top left. A control with no
+ // size is hidden. Returns 1, or 0 when native glass is unavailable.
+ uint64_t bloodcast_glass_sync(float scrim_alpha, float fade_h, const float *rects, size_t count) {
++    if (flag('g')) return 0;
+     if (![NSThread isMainThread]) return 0;
+ #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+     if (@available(macOS 26.0, *)) {
+@@ -235,21 +375,38 @@ void bloodcast_rest(uint64_t rest) {
          [CATransaction commit];
      }
      if (rest) malloc_zone_pressure_relief(NULL, 0);
@@ -11036,7 +11046,7 @@ index fdedd9d..dd9b3e6 100644
  // Asks the running app at `path` to quit; it can still show its save sheet. macOS may report another
  // path for an app than the one it was found under, so its identifier counts too, but never its name
  // alone: another app can share that. Returns how many instances were asked.
-@@ -324,13 +479,58 @@ uint64_t bloodcast_open(uint64_t as_text, const uint8_t *what, size_t len) {
+@@ -324,13 +481,58 @@ uint64_t bloodcast_open(uint64_t as_text, const uint8_t *what, size_t len) {
      return run;
  }
  
@@ -11098,7 +11108,7 @@ index fdedd9d..dd9b3e6 100644
      NSString *text = bloodcast_text_of(command, len);
      if (!text.length || memchr(command, 0, len)) return 0;
      int (*disclaim)(posix_spawnattr_t *, int) = NULL;
-@@ -342,6 +542,7 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -342,6 +544,7 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      posix_spawn_file_actions_t files;
      if (posix_spawnattr_init(&attr) != 0) return 0;
      if (posix_spawn_file_actions_init(&files) != 0) { posix_spawnattr_destroy(&attr); return 0; }
@@ -11106,7 +11116,7 @@ index fdedd9d..dd9b3e6 100644
      sigset_t none, usual;
      sigemptyset(&none);
      sigfillset(&usual);
-@@ -350,13 +551,15 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -350,13 +553,15 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      short flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
      char *argv[] = {"zsh", "-lc", (char *)text.UTF8String, NULL};
      pid_t pid = 0;
@@ -11125,7 +11135,7 @@ index fdedd9d..dd9b3e6 100644
      // Start in the home folder, as a terminal does: the app itself runs in "/". The newer name of this
      // call needs macOS 26.
  #pragma clang diagnostic push
-@@ -366,7 +569,10 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -366,7 +571,10 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
      if (!bad) bad = posix_spawn(&pid, "/bin/zsh", &files, &attr, argv, *_NSGetEnviron());
      posix_spawn_file_actions_destroy(&files);
      posix_spawnattr_destroy(&attr);
@@ -11137,7 +11147,7 @@ index fdedd9d..dd9b3e6 100644
      uint64_t run = ++g_runs;
      // Collect it when it ends: that prevents zombies and tells whether it worked.
      dispatch_source_t ended = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
-@@ -376,7 +582,8 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
+@@ -376,7 +584,8 @@ uint64_t bloodcast_run(uint64_t own_rights, const uint8_t *command, size_t len)
          dispatch_source_cancel(ended);
          g_under_way--;
          int code = WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
@@ -11147,7 +11157,7 @@ index fdedd9d..dd9b3e6 100644
      });
      dispatch_resume(ended);
      g_under_way++;
-@@ -520,13 +727,85 @@ uint64_t bloodcast_paste_rights(void) {
+@@ -520,13 +729,85 @@ uint64_t bloodcast_paste_rights(void) {
      return trusted(nil, false) ? 2 : AXIsProcessTrusted() ? 1 : 0;
  }
  
@@ -11238,7 +11248,7 @@ index fdedd9d..dd9b3e6 100644
  }
  
  // Whether our settings window still has to make room for System Settings.
-@@ -638,32 +917,60 @@ static void press_cmd_v(void) {
+@@ -638,32 +919,60 @@ static void press_cmd_v(void) {
      if (source) CFRelease(source);
  }
  
@@ -11305,7 +11315,7 @@ index fdedd9d..dd9b3e6 100644
      return 1;
  }
  
-@@ -738,12 +1045,14 @@ static const struct { const char *name, *svg; } k_icons[] = {
+@@ -738,12 +1047,14 @@ static const struct { const char *name, *svg; } k_icons[] = {
      {"folder", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.25 11.25 V4.75 a1.5 1.5 0 0 1 1.5 -1.5 H6.1 L7.75 5.25 H12.25 a1.5 1.5 0 0 1 1.5 1.5 V11.25 a1.5 1.5 0 0 1 -1.5 1.5 H3.75 a1.5 1.5 0 0 1 -1.5 -1.5 Z\"/></svg>"},
      {"image", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.75 2.75 H12.25 a1.5 1.5 0 0 1 1.5 1.5 V11.75 a1.5 1.5 0 0 1 -1.5 1.5 H3.75 a1.5 1.5 0 0 1 -1.5 -1.5 V4.25 a1.5 1.5 0 0 1 1.5 -1.5 Z M4.5 13 L9.5 8 L13.5 11.5 M5.75 6.25 h0.01\"/></svg>"},
      {"book", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.75 10.75 H4.75 a1.5 1.5 0 0 0 0 3 H12.75 V2.25 H4.75 a1.5 1.5 0 0 0 -1.5 1.5 V12.25\"/></svg>"},
@@ -11321,7 +11331,7 @@ index fdedd9d..dd9b3e6 100644
  };
  
  NSImage *bloodcast_icon_named(NSString *name) {
-@@ -808,11 +1117,9 @@ static void choose(uint64_t row) {
+@@ -808,11 +1119,9 @@ static void choose(uint64_t row) {
      bloodcast_wake_loop();
  }
  
@@ -11336,7 +11346,7 @@ index fdedd9d..dd9b3e6 100644
      static NSURLSession *session;
      if (!session) {
          NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-@@ -820,23 +1127,34 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
+@@ -820,23 +1129,34 @@ void bloodcast_ask_latest(const uint8_t *url, size_t len) {
          how.timeoutIntervalForResource = 30;
          how.HTTPShouldSetCookies = NO;
          how.URLCache = nil;
@@ -11380,7 +11390,7 @@ index fdedd9d..dd9b3e6 100644
  // Writes the version GitHub told, once. Returns its length, 0 when there was no usable answer, or -1 while
  // there is none yet.
  int64_t bloodcast_latest(uint8_t *out, size_t cap) {
-@@ -846,6 +1164,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
+@@ -846,6 +1166,24 @@ int64_t bloodcast_latest(uint8_t *out, size_t cap) {
      return (int64_t)bloodcast_put_text(tag, out, cap);
  }
  
@@ -11405,7 +11415,7 @@ index fdedd9d..dd9b3e6 100644
  static int64_t g_right = -1;
  
  // Where the palette was right-clicked since the last call, as x * 65536 + y in whole points from its top left,
-@@ -1043,10 +1379,35 @@ static bool g_gave_up;
+@@ -1043,10 +1381,35 @@ static bool g_gave_up;
  // Whether a new start would lose something under way, or a shortcut pressed just then: it waits until the
  // user pauses.
  uint64_t bloodcast_busy(void) {
@@ -11442,7 +11452,7 @@ index fdedd9d..dd9b3e6 100644
  #define FRESH @"--fresh"
  
  // What a new Bloodcast gets from the one it replaces: memory that both have, with the copies after this.
-@@ -1055,6 +1416,7 @@ struct handover {
+@@ -1055,6 +1418,7 @@ struct handover {
      pid_t old;
      uint64_t length;
      uint64_t pictures; // How many bytes of copied pictures follow the text.
@@ -11450,7 +11460,7 @@ index fdedd9d..dd9b3e6 100644
      uint32_t reopened; // The user opened the app while the old one was already leaving.
  };
  
-@@ -1120,16 +1482,18 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
+@@ -1120,16 +1484,18 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
      int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
      if (fd < 0) return 0;
      NSData *pictures = bloodcast_pictures_packed();
@@ -11470,7 +11480,7 @@ index fdedd9d..dd9b3e6 100644
      @autoreleasepool {
          NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
          how.createsNewApplicationInstance = YES;
-@@ -1186,7 +1550,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
+@@ -1186,7 +1552,12 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
      if (len > g_handover_size - sizeof *g_handover) return 0;
      if (len > cap) return len;
      memcpy(out, g_handover + 1, len);
@@ -11484,7 +11494,7 @@ index fdedd9d..dd9b3e6 100644
      munmap(g_handover, g_handover_size);
      g_handover = NULL;
      return len;
-@@ -1204,6 +1573,9 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
+@@ -1204,6 +1575,9 @@ static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *cont
      EventHotKeyID which;
      if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof which, NULL, &which) != noErr
          || which.signature != 'BLcr') return eventNotHandledErr;
@@ -11494,7 +11504,7 @@ index fdedd9d..dd9b3e6 100644
      if (!g_pressed) g_pressed = which.id;
      bloodcast_wake_loop();
      return noErr;
-@@ -1221,8 +1593,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
+@@ -1221,8 +1595,12 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
      return 1;
  }
  
@@ -11509,7 +11519,7 @@ index fdedd9d..dd9b3e6 100644
  
  // Gives the shortcuts back.
  void bloodcast_drop_keys(void) {
-@@ -1302,9 +1678,9 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
+@@ -1302,9 +1680,9 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
  }
  
  // The pixels of a file's icon for the palette, or nil while they are being made: the loop is woken when they
@@ -11522,7 +11532,7 @@ index fdedd9d..dd9b3e6 100644
      static NSMutableDictionary *made;
      static NSMutableSet *making;
      static bool slow;
-@@ -1322,30 +1698,66 @@ static NSData *file_icon(NSString *path, size_t side) {
+@@ -1322,30 +1700,66 @@ static NSData *file_icon(NSString *path, size_t side) {
          dispatch_async(dispatch_get_main_queue(), ^{
              if (![making containsObject:key]) return;
              [making removeObject:key];
@@ -11593,7 +11603,7 @@ index fdedd9d..dd9b3e6 100644
          if (kind == 1) {
              NSData *mask = icon_coverage(n, pt, scale, side);
              if (!mask) return 0;
-@@ -1362,20 +1774,60 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
+@@ -1362,20 +1776,60 @@ uint64_t bloodcast_draw_icon(uint64_t kind, float box, float pt, float scale, ui
              }
              return side;
          }

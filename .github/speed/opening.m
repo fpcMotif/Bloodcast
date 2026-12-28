@@ -118,6 +118,9 @@ int main(int c, char **v) { @autoreleasepool {
             else {
             NSArray *first = g_frames.firstObject, *last = g_frames.lastObject; double whole = apart(first[1], last[1]); double a1 = -1, a2 = -1;
             for (NSArray *x in g_frames) { double at = ([x[0] unsignedLongLongValue] - (double)t0) / 1e6; if (at < 0) continue; double part = apart(first[1], x[1]) / MAX(whole, 1e-9); if (part > 0.1 && a1 < 0) a1 = at; if (apart(x[1], last[1]) < 0.1 * whole && a2 < 0) a2 = at; }
+            double gap = 0, last_at = -1; // The longest time that the picture stood still between the two.
+            for (NSArray *x in g_frames) { double at = ([x[0] unsignedLongLongValue] - (double)t0) / 1e6; if (at < a1 || at > a2) continue; if (last_at >= 0) gap = MAX(gap, at - last_at); last_at = at; }
+            printf("%s %s %d gap %.1f\n", v[3], v[1], i, gap);
             printf("%s %s %d first-light %.1f\n%s %s %d there %.1f\n%s %s %d change %.2f\n", v[3], v[1], i, a1, v[3], v[1], i, a2, v[3], v[1], i, whole); }
         }
         fflush(stdout);

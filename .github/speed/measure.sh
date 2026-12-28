@@ -18,7 +18,7 @@ mkdir -p ~/.bloodcast; printf 'updates = off\n' > ~/.bloodcast/settings.txt
 rm -f /tmp/bloodcast-marks.txt; : > out/seen.txt
 now=""
 start() { [ "$now" = "$1" ] && return; pkill -x bloodcast; sleep 1; now=$1; [ -z "$1" ] && return; open apps/${1%%:*}/Bloodcast.app; sleep 3; ./opening warm 2 skip > /dev/null; }
-app() { case $2 in *d*) start $1:d;; *) start $1;; esac; } # The d is read when it starts.
+app() { case $2 in *[dg]*) start $1:$2;; *) start $1;; esac; } # These two are read when it starts.
 for turn in $(seq ${TURNS:-2}); do for step in $PLAN; do
   IFS=: read n flags mode rounds <<< "$step"
   printf '%s' "$flags" > /tmp/bloodcast-flags; app $n "$flags"

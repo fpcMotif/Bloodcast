@@ -445,16 +445,6 @@ float bloodcast_scale(uint64_t settings) {
     return 1.0f;
 }
 
-static void add_hint(DBusMessageIter *list, const char *key, int type, const void *is) {
-    DBusMessageIter pair, value;
-    dbus_message_iter_open_container(list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, (char[]){ (char)type, 0 }, &value);
-    dbus_message_iter_append_basic(&value, type, is);
-    dbus_message_iter_close_container(&pair, &value);
-    dbus_message_iter_close_container(list, &pair);
-}
-
 typedef struct { int32_t ms; char text[]; } Said;
 
 static void notified(DBusMessage *answer, void *data) {
@@ -469,18 +459,13 @@ static void notify(const char *text, int32_t ms, const char *sound) {
     const char *name = "Bloodcast", *icon = "bloodcast", *body = "";
     uint32_t replaces = 0;
     dbus_bool_t yes = TRUE;
+    const char **actions = NULL;
+    dbus_message_append_args(call, DBUS_TYPE_STRING, &name, DBUS_TYPE_UINT32, &replaces, DBUS_TYPE_STRING, &icon, DBUS_TYPE_STRING, &text, DBUS_TYPE_STRING, &body, DBUS_TYPE_ARRAY, DBUS_TYPE_STRING, &actions, 0, DBUS_TYPE_INVALID);
     DBusMessageIter all, list;
     dbus_message_iter_init_append(call, &all);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &name);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_UINT32, &replaces);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &icon);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &text);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &body);
-    dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "s", &list);
-    dbus_message_iter_close_container(&all, &list);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &list);
-    if (sound) add_hint(&list, "sound-name", DBUS_TYPE_STRING, &sound);
-    else add_hint(&list, "transient", DBUS_TYPE_BOOLEAN, &yes);
+    if (sound) bloodcast_add_option(&list, "sound-name", DBUS_TYPE_STRING, &sound);
+    else bloodcast_add_option(&list, "transient", DBUS_TYPE_BOOLEAN, &yes);
     dbus_message_iter_close_container(&all, &list);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_INT32, &ms);
     Said *said = malloc(sizeof *said + strlen(text) + 1);

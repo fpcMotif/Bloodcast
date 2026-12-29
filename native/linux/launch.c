@@ -389,27 +389,18 @@ static uint64_t launch_on_bus(const char *id, const char *what) {
     DBusMessage *call = bus ? dbus_message_new_method_call(id, path, "org.freedesktop.Application", what ? "Open" : "Activate") : NULL;
     free(path);
     if (!call) return 0;
-    DBusMessageIter all, list, data;
-    dbus_message_iter_init_append(call, &all);
     if (what) {
         char *uri = what[0] == '/' ? bloodcast_uri_of(what) : strdup(what);
-        dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "s", &list);
-        dbus_message_iter_append_basic(&list, DBUS_TYPE_STRING, &uri);
-        dbus_message_iter_close_container(&all, &list);
+        const char **list = (const char **)&uri;
+        dbus_message_append_args(call, DBUS_TYPE_ARRAY, DBUS_TYPE_STRING, &list, 1, DBUS_TYPE_INVALID);
         free(uri);
     }
     char *token = bloodcast_front_token(id);
+    DBusMessageIter all, data;
+    dbus_message_iter_init_append(call, &all);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &data);
     static const char *const keys[] = { "desktop-startup-id", "activation-token" };
-    for (int i = 0; token && i < 2; i++) {
-        DBusMessageIter pair, value;
-        dbus_message_iter_open_container(&data, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-        dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &keys[i]);
-        dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, "s", &value);
-        dbus_message_iter_append_basic(&value, DBUS_TYPE_STRING, &token);
-        dbus_message_iter_close_container(&pair, &value);
-        dbus_message_iter_close_container(&data, &pair);
-    }
+    for (int i = 0; token && i < 2; i++) bloodcast_add_option(&data, keys[i], DBUS_TYPE_STRING, &token);
     dbus_message_iter_close_container(&all, &data);
     free(token);
     bloodcast_ask(bus, call, 25000, NULL, NULL);

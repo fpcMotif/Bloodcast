@@ -241,12 +241,12 @@ priv struct Names {
     /// The number to go on from for a name that is there more than once.
     next: Map<str, u64>
     /// What the import holds already: a name and its content.
-    seen: Map<str, bool>
+    seen: Set<str>
     /// The user's own ones that an entry of the import may replace already.
-    claimed: Map<str, bool>
+    claimed: Set<str>
 }
 
-priv fn no_names() -> Names { Names { taken: Map.new<str, Option<u64>>(), next: Map.new<str, u64>(), seen: Map.new<str, bool>(), claimed: Map.new<str, bool>() } }
+priv fn no_names() -> Names { Names { taken: Map.new<str, Option<u64>>(), next: Map.new<str, u64>(), seen: Set.new<str>(), claimed: Set.new<str>() } }
 
 priv fn Names.take(mut n: Names, key: str, own: Option<u64>) { if key.len() > 0u64 && !n.taken.contains(key) { n.taken.insert(key.clone(), own) } }
 
@@ -264,12 +264,7 @@ priv fn Names.free(mut n: Names, name: str, key: str) -> str {
 }
 
 /// Whether the import has this already. It does from now on.
-priv fn Names.is_again(mut n: Names, key: str, body: str) -> bool {
-    let all = "$key\n$body"
-    if n.seen.contains(all) { return true }
-    n.seen.insert(all, true)
-    false
-}
+priv fn Names.is_again(mut n: Names, key: str, body: str) -> bool { !n.seen.insert("$key\n$body") }
 
 /// What Raycast fills in by itself and Bloodcast doesn't.
 priv const FILLED_IN: [str; 11] = ["clipboard", "selection", "cursor", "date", "time", "datetime", "day", "uuid", "calculator", "browser-tab", "snippet"]
@@ -455,8 +450,7 @@ priv fn clash(mut row: ImportRow, mut names: Names, mine: str, body: str, place:
     row.mine = mine.clone()
     row.mine_body = body.clone()
     // Only one entry of the file can take the place of the user's.
-    if !names.claimed.contains(row.key) { row.place = place.clone() }
-    names.claimed.insert(row.key.clone(), true)
+    if names.claimed.insert(row.key.clone()) { row.place = place.clone() }
 }
 
 priv fn keep_same(mut row: ImportRow, mine: str) {
@@ -573,10 +567,10 @@ pub fn settle(kind: ExportKind, mut rows: Vec<ImportRow>, known: Known) {
     for r in rows { if r.fate is .New { names.take(r.key, .None) } }
     // By what it stands for, and by the alias itself.
     let has: Map<str, str> = .new()
-    let taken: Map<str, bool> = .new()
+    let taken: Set<str> = Set.new<str>()
     for a in known.aliases {
         if !has.contains(a.0) { has.insert(a.0.clone(), a.1.clone()) }
-        if a.1.len() > 0u64 { taken.insert(name_key(a.1), true) }
+        if a.1.len() > 0u64 { let _ = taken.insert(name_key(a.1)) }
     }
     for r in mut rows {
         r.alias = ""
@@ -597,7 +591,7 @@ pub fn settle(kind: ExportKind, mut rows: Vec<ImportRow>, known: Known) {
         } else if taken.contains(name_key(r.word)) {
             also(mut r.said, "Without its keyword “${r.word}”, which is taken")
         } else {
-            taken.insert(name_key(r.word), true)
+            let _ = taken.insert(name_key(r.word))
             r.alias = r.word.clone()
         }
     }

@@ -116,9 +116,7 @@ static bool managed(void) { return number_property(screen->root, "_NET_SUPPORTIN
 
 // Whether windows can be see-through: somebody owns the selection that says so.
 static bool composited(void) {
-    char name[24];
-    snprintf(name, sizeof name, "_NET_WM_CM_S%d", 0);
-    xcb_get_selection_owner_reply_t *got = xcb_get_selection_owner_reply(x, xcb_get_selection_owner(x, bloodcast_x_atom(name)), NULL);
+    xcb_get_selection_owner_reply_t *got = xcb_get_selection_owner_reply(x, xcb_get_selection_owner(x, bloodcast_x_atom("_NET_WM_CM_S0")), NULL);
     bool there = got && got->owner;
     free(got);
     return there;
@@ -342,7 +340,7 @@ float bloodcast_x_scale(void) {
 typedef struct { int32_t x, y, w, h; } Box;
 
 // The display that `w` is on. With none, or `at_pointer`, it is the one with the pointer.
-static bool monitor_box(Window *w, bool at_pointer, Box *out, bool *primary) {
+static void monitor_box(Window *w, bool at_pointer, Box *out, bool *primary) {
     int32_t px = 0, py = 0;
     if (at_pointer || !((XWindow *)w->own)->mapped) {
         xcb_query_pointer_reply_t *p = xcb_query_pointer_reply(x, xcb_query_pointer(x, screen->root), NULL);
@@ -366,7 +364,6 @@ static bool monitor_box(Window *w, bool at_pointer, Box *out, bool *primary) {
         if (holds) break;
     }
     free(all);
-    return true;
 }
 
 static bool x_display(Window *w, bool at_pointer, DisplayMetrics *out) {
@@ -621,7 +618,7 @@ static void insist(void *window) {
 static void center(Window *w) {
     Box on;
     bool primary;
-    if (!monitor_box(w, true, &on, &primary)) return;
+    monitor_box(w, true, &on, &primary);
     w->x = floorf((on.x + (on.w - w->w_pt * w->scale) / 2) / w->scale);
     w->y = floorf((on.y + (on.h - w->h_pt * w->scale) / 2) / w->scale);
     w->placed = true;

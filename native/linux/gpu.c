@@ -558,15 +558,14 @@ static void color_rings(const BloodcastGpu *g, QuadInst *quads, uint64_t count) 
     }
 }
 
-static void draw(Shared *s, Pass layout, size_t at, uint32_t count) {
+static void draw(Pass layout, size_t at, uint32_t count) {
     const Layout *l = &LAYOUTS[layout];
-    (void)s;
     if (!count) return;
     for (GLuint i = 0; i < 8; i++) {
         const Lane *n = &l->lanes[i];
-        if (!n->size) { p_glEnableVertexAttribArray(i); p_glVertexAttribPointer(i, 4, GL_FLOAT, GL_FALSE, (GLsizei)l->stride, (void *)at); p_glVertexAttribDivisor(i, 1); continue; }
         p_glEnableVertexAttribArray(i);
-        if (n->type == GL_UNSIGNED_INT) p_glVertexAttribIPointer(i, n->size, n->type, (GLsizei)l->stride, (void *)(at + n->offset));
+        if (!n->size) p_glVertexAttribPointer(i, 4, GL_FLOAT, GL_FALSE, (GLsizei)l->stride, (void *)at);
+        else if (n->type == GL_UNSIGNED_INT) p_glVertexAttribIPointer(i, n->size, n->type, (GLsizei)l->stride, (void *)(at + n->offset));
         else p_glVertexAttribPointer(i, n->size, n->type, GL_FALSE, (GLsizei)l->stride, (void *)(at + n->offset));
         p_glVertexAttribDivisor(i, 1);
     }
@@ -613,7 +612,7 @@ static void draw_glass(BloodcastGpu *g, const QuadInst *q, size_t at, uint32_t c
     float scale = g->on.scale;
     lay_down(g, 0.0f);
     Optics o = bloodcast_optics(kind, g->look.light, g->look.more_contrast);
-    if ((o.cast > 0.0f || o.side > 0.0f) && use_glass(g, P_GLASS_SHADOW, kind, false)) draw(g->s, P_QUAD, at, count);
+    if ((o.cast > 0.0f || o.side > 0.0f) && use_glass(g, P_GLASS_SHADOW, kind, false)) draw(P_QUAD, at, count);
     if (!picture(&g->grab, g->scene.w, g->scene.h, GL_RGBA8)) return;
     Box boxes[TOGETHER];
     for (uint32_t i = 0; i < count; i++) boxes[i] = grown(quad_box(&q[i], scale), 2.0f);
@@ -633,7 +632,7 @@ static void draw_glass(BloodcastGpu *g, const QuadInst *q, size_t at, uint32_t c
         bind(4, soft->tex);
         p_glUniform4f(p->at, 0.0f, 0.0f, scale, scale);
         p_glUniform4f(p->part, (float)g->grab.w, (float)g->grab.h, level ? 1.0f / (float)(1 << level) : 0.0f, 0.0f);
-        draw(g->s, P_QUAD, at, count);
+        draw(P_QUAD, at, count);
     }
     p_glEnable(GL_BLEND);
 }
@@ -641,8 +640,8 @@ static void draw_glass(BloodcastGpu *g, const QuadInst *q, size_t at, uint32_t c
 // The edge of a pane that something else fills.
 static void draw_rim(BloodcastGpu *g, size_t at) {
     lay_down(g, 0.0f);
-    if (use_glass(g, P_GLASS_SHADOW, GLASS_RIM, false)) draw(g->s, P_QUAD, at, 1);
-    if (use_glass(g, P_GLASS_PLAIN, GLASS_RIM, false)) draw(g->s, P_QUAD, at, 1);
+    if (use_glass(g, P_GLASS_SHADOW, GLASS_RIM, false)) draw(P_QUAD, at, 1);
+    if (use_glass(g, P_GLASS_PLAIN, GLASS_RIM, false)) draw(P_QUAD, at, 1);
 }
 
 static void draw_quads(BloodcastGpu *g, const QuadInst *q, size_t at, uint32_t count) {
@@ -652,7 +651,7 @@ static void draw_quads(BloodcastGpu *g, const QuadInst *q, size_t at, uint32_t c
         if (q[i].kind != QUAD_GLASS && q[i].kind != QUAD_GLASS_PILL) {
             while (n < count && q[n].kind != QUAD_GLASS && q[n].kind != QUAD_GLASS_PILL) n++;
             in_layer(g);
-            if (use(g->s, P_QUAD, w, h, scale)) draw(g->s, P_QUAD, at + i * sizeof *q, n - i);
+            if (use(g->s, P_QUAD, w, h, scale)) draw(P_QUAD, at + i * sizeof *q, n - i);
         } else {
             float kind = q[i].border.y;
             if (kind == GLASS_RIM) {
@@ -681,7 +680,7 @@ static void draw_images(BloodcastGpu *g, const ImageInst *all, size_t at, uint32
         const Image *image = find_image(g, all[i].image);
         if (!image || !use(g->s, P_IMAGE, g->on.w_pt, g->on.h_pt, g->on.scale)) continue;
         bind(0, image->tex);
-        draw(g->s, P_IMAGE, at + i * sizeof *all, n - i);
+        draw(P_IMAGE, at + i * sizeof *all, n - i);
     }
 }
 
@@ -731,14 +730,14 @@ static void draw_under(BloodcastGpu *g) {
             p_glUniform4f(p->at, b->x, b->y, b->scale, b->scale);
             p_glUniform4f(p->part, (float)g->desktop_w, (float)g->desktop_h, 1.0f / (float)(1 << level), 0.0f);
         }
-        draw(g->s, P_QUAD, 0, 1);
+        draw(P_QUAD, 0, 1);
     }
     drop_soft(&soft);
 }
 
 // --- Frames
 
-static bool upload_clips(Shared *s, const BloodcastFrame *f) {
+static void upload_clips(Shared *s, const BloodcastFrame *f) {
     uint32_t rows = (uint32_t)((f->clip_count + 255) / 256);
     if (!s->clips) s->clips = texture(GL_NEAREST);
     bind(1, s->clips);
@@ -751,7 +750,6 @@ static bool upload_clips(Shared *s, const BloodcastFrame *f) {
     uint32_t whole = (uint32_t)(f->clip_count / 256), rest = (uint32_t)(f->clip_count % 256);
     if (whole) p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 512, (GLsizei)whole, GL_RGBA, GL_FLOAT, f->clips);
     if (rest) p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, (GLint)whole, (GLsizei)rest * 2, 1, GL_RGBA, GL_FLOAT, f->clips + whole * 256);
-    return true;
 }
 
 static bool draw_scene(BloodcastGpu *g, const BloodcastFrame *f) {
@@ -804,13 +802,13 @@ static bool draw_scene(BloodcastGpu *g, const BloodcastFrame *f) {
         if (n) draw_quads(g, (const QuadInst *)(stream.bytes + quads.at) + from, quads.at + from * sizeof(QuadInst), n);
         if (tris.first[k + 1] + images.first[k + 1] + strokes.first[k + 1] + glyph_first[k + 1] > tris.first[k] + images.first[k] + strokes.first[k] + glyph_first[k]) in_layer(g);
         n = tris.first[k + 1] - tris.first[k];
-        if (n && use(s, P_TRIANGLE, w, h, scale)) draw(s, P_TRIANGLE, tris.at + tris.first[k] * sizeof(TriInst), n);
+        if (n && use(s, P_TRIANGLE, w, h, scale)) draw(P_TRIANGLE,tris.at + tris.first[k] * sizeof(TriInst), n);
         n = images.first[k + 1] - (from = images.first[k]);
         if (n) draw_images(g, (const ImageInst *)(stream.bytes + images.at) + from, images.at + from * sizeof(ImageInst), n);
         n = strokes.first[k + 1] - strokes.first[k];
-        if (n && use(s, P_STROKE, w, h, scale)) draw(s, P_STROKE, strokes.at + strokes.first[k] * sizeof(StrokeInst), n);
+        if (n && use(s, P_STROKE, w, h, scale)) draw(P_STROKE,strokes.at + strokes.first[k] * sizeof(StrokeInst), n);
         n = glyph_first[k + 1] - glyph_first[k];
-        if (n && use(s, P_GLYPH, w, h, scale)) draw(s, P_GLYPH, letters_at + glyph_first[k] * sizeof(GlyphInst), n);
+        if (n && use(s, P_GLYPH, w, h, scale)) draw(P_GLYPH,letters_at + glyph_first[k] * sizeof(GlyphInst), n);
     }
     lay_down(g, 0.0f);
     p_glDisable(GL_BLEND);
@@ -964,13 +962,10 @@ static void let_go(Shared *s) {
 }
 
 BloodcastGpu *bloodcast_gpu_create(const BloodcastSurface *on, const char **why) {
-    static const char *nobody;
-    if (!why) why = &nobody;
     *why = "out of memory";
     BloodcastGpu *g = calloc(1, sizeof *g);
     if (!g) return NULL;
     g->on = *on;
-    g->look = (BloodcastLook){.panel_radius = 0.0f};
     g->under_stale = true;
     g->behind = bloodcast_behind_open(on->kind, on->display);
     GlPlatform platform = on->kind == BLOODCAST_GPU_X11 ? ON_X11 : on->kind == BLOODCAST_GPU_WAYLAND ? ON_WAYLAND : ON_NOTHING;

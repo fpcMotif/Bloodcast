@@ -12,7 +12,7 @@ static const CGFloat kSide = 212, kMargin = 20, kInset = 12, kWidest = 620;
 @property(nonatomic) NSSearchField *find, *find_target;
 @property(nonatomic) NSPopUpButton *shown;
 @property(nonatomic) NSScrollView *scroll, *grid;
-@property(nonatomic) NSView *content, *head;
+@property(nonatomic) NSView *head;
 @property(nonatomic) NSToolbarItemGroup *ways;
 @property(nonatomic) NSTextField *note, *none;
 @property(nonatomic) NSUInteger notes;
@@ -68,7 +68,7 @@ static void announce(NSWindow *w, NSString *text) {
 
 // A shortcut that is recorded anew by a click. While it records, every key is its own and not the menus'.
 @interface BloodcastKeys : NSButton
-@property(nonatomic, copy) NSString *target_, *caps;
+@property(nonatomic, copy) NSString *target_;
 @property(nonatomic) BOOL recording, brand;
 @end
 @implementation BloodcastKeys
@@ -86,7 +86,6 @@ static void announce(NSWindow *w, NSString *text) {
     if (self.recording) tell(@"stop", @""); else tell([@"record:" stringByAppendingString:self.target_], @"");
 }
 - (void)show:(NSString *)caps recording:(BOOL)on name:(NSString *)name {
-    self.caps = caps;
     BOOL was = self.recording;
     self.recording = on;
     BOOL lit = self.brand && !on, empty = !on && !caps.length;

@@ -253,8 +253,6 @@ static uint64_t spawn(char *const *argv, const char *folder, const char *unit, b
     return number;
 }
 
-uint64_t bloodcast_spawn(char *const *argv, const char *folder, const char *unit, bool is_app) { return spawn(argv, folder, unit, is_app, 0); }
-
 // After Bloodcast has begun anew in its own place, what the one before it started is still its child, and would stay
 // around as a dead one.
 void bloodcast_adopt(void) {
@@ -433,7 +431,7 @@ uint64_t bloodcast_launch(const char *desktop_file, const char *what, const char
         Words words = {};
         if (terminal && !strcmp(terminal, "true")) add_terminal(&words);
         take_apart(&words, line, what, text, desktop_file);
-        if (words.n) run = bloodcast_spawn(words.words, folder, id, true);
+        if (words.n) run = spawn(words.words, folder, id, true, 0);
         free_words(&words);
     } else if (on_bus && !strcmp(on_bus, "true")) run = launch_on_bus(id, what);
     free(text);
@@ -460,7 +458,7 @@ static uint64_t open_with_usual(const char *kind, const char *what) {
         run = bloodcast_launch(apps[0], what, NULL);
         free(apps[0]);
     }
-    if (!run && bloodcast_in_path("xdg-open")) run = bloodcast_spawn((char *[]){ "xdg-open", (char *)what, NULL }, NULL, "xdg-open", true);
+    if (!run && bloodcast_in_path("xdg-open")) run = spawn((char *[]){ "xdg-open", (char *)what, NULL }, NULL, "xdg-open", true, 0);
     return run;
 }
 

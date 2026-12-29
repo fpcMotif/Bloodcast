@@ -31,5 +31,3 @@ size_t bloodcast_apps_for(const char *kind, char **out, size_t most);
 uint64_t bloodcast_launch(const char *desktop_file, const char *what, const char *action);
 // Whether there is a program of that name.
 bool bloodcast_in_path(const char *name);
-// Starts a program in the user's home folder, without input or output.
-uint64_t bloodcast_spawn(char *const *argv, const char *folder, const char *unit, bool is_app);

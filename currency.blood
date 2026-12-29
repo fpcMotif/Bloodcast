@@ -260,13 +260,9 @@ pub fn asked_money(query: str) -> Option<Exchange> {
 /// The same for an amount that is a sum, such as `$20 + 15% in eur` or `3 * 40 usd to eur`.
 priv fn counted_money(q: str) -> Option<Exchange> {
     if q.len() > MAX_ASKED { return .None }
+    let lower = std.text.ascii_lower_str(q)
     for sep in [" to ", " in ", " into ", " as "] {
-        let at = q.len()
-        let from: u64 = 0
-        while find_ci(sep, q, from) is .Some(i) {
-            at = i
-            from = i + 1u64
-        }
+        let at = lower.rfind(sep) ?? q.len()
         if at == q.len() { continue }
         let r = read(q[at + sep.len()..].clone())
         let .Some(to) = r.money_code() else { continue }
@@ -560,14 +556,12 @@ priv fn half_asked(query: str) -> Option<(f64, str, str)> {
     if q.len() > MAX_ASKED { return .None }
     let at: u64 = 0
     let said = ""
+    let lower = std.text.ascii_lower_str(q)
     for sep in [" to ", " in ", " into "] {
-        let from: u64 = 0
-        while find_ci(sep, q, from) is .Some(i) {
-            if i > at {
-                at = i
-                said = q[i + sep.len()..].trim()
-            }
-            from = i + 1u64
+        let i = lower.rfind(sep) ?? 0u64
+        if i > at {
+            at = i
+            said = q[i + sep.len()..].trim()
         }
     }
     let have = q[0u64..at].trim()

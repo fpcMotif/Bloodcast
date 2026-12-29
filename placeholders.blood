@@ -193,17 +193,23 @@ pub fn mark_at(text: str, open: u64) -> Option<Mark> {
     .Some(m)
 }
 
+/// The first placeholder at or after `from`, and where it starts.
+priv fn next_mark(text: str, from: u64) -> Option<(u64, Mark)> {
+    let at = from
+    loop {
+        let open = text.find_from("{", at) ?? text.len()
+        if open == text.len() { return .None }
+        if mark_at(text, open) is .Some(m) { return .Some((open, m)) }
+        at = open + 1u64
+    }
+}
+
 pub fn read_pieces(text: str) -> Vec<Piece> {
     let out: Vec<Piece> = []
     let plain = ""
     let from: u64 = 0
-    let at: u64 = 0
-    loop {
-        let open = text.find_from("{", at) ?? text.len()
-        if open == text.len() { break }
-        at = open + 1u64
-        let .Some(m) = mark_at(text, open) else { continue }
-        at = open + m.text.len()
+    while next_mark(text, from) is .Some((open, m)) {
+        let end = open + m.text.len()
         if open > from && text.byte(open - 1u64) == 92u8 {
             // `\{date}` is how to write {date}.
             plain.push(text[from..open - 1u64])
@@ -214,7 +220,7 @@ pub fn read_pieces(text: str) -> Vec<Piece> {
             plain = ""
             out.push(.Fill(m))
         }
-        from = at
+        from = end
     }
     plain.push(text[from..])
     if plain.len() > 0u64 { out.push(.Plain(plain)) }
@@ -264,17 +270,11 @@ pub fn has_marks(text: str) -> bool {
 pub fn as_written(text: str) -> str {
     let out = ""
     let from: u64 = 0
-    let at: u64 = 0
-    loop {
-        let open = text.find_from("{", at) ?? text.len()
-        if open == text.len() { break }
-        at = open + 1u64
-        let .Some(m) = mark_at(text, open) else { continue }
+    while next_mark(text, from) is .Some((open, m)) {
         out.push(text[from..open])
         out.push("\\")
         out.push(m.text)
-        at = open + m.text.len()
-        from = at
+        from = open + m.text.len()
     }
     out.push(text[from..])
     out

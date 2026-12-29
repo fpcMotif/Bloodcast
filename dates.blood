@@ -73,23 +73,12 @@ pub fn month_length(year: i64, month: i64) -> i64 {
 /// The day of a date, if there is such a date.
 pub fn day_of(year: i64, month: i64, day: i64) -> Option<i64> {
     if year < FIRST_YEAR || year > LAST_YEAR || month < 1 || month > 12 || day < 1 || day > month_length(year, month) { return .None }
-    // Counted in years that start in March, so that the leap day is the last one.
-    let y = if month <= 2 { year - 1 } else { year }
-    let era = floor_div(y, 400)
-    let in_era = y - era * 400
-    let in_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1
-    .Some(era * 146097 + in_era * 365 + in_era / 4 - in_era / 100 + in_year - 719468)
+    .Some(std.time.days_from_civil(std.time.Date { year: year.to_i32(), month: std.time.Month(month.to_u8()), day: std.time.Day(day.to_u8()) }))
 }
 
 pub fn civil(day: i64) -> Civil {
-    let z = day + 719468
-    let era = floor_div(z, 146097)
-    let in_era = z - era * 146097
-    let y = (in_era - in_era / 1460 + in_era / 36524 - in_era / 146096) / 365
-    let in_year = in_era - (365 * y + y / 4 - y / 100)
-    let m = (5 * in_year + 2) / 153
-    let month = if m < 10 { m + 3 } else { m - 9 }
-    Civil { year: y + era * 400 + if month <= 2 { 1 } else { 0 }, month, day: in_year - (153 * m + 2) / 5 + 1 }
+    let d = std.time.civil_from_days(day)
+    Civil { year: d.year.to_i64(), month: d.month.to_u64().to_i64(), day: d.day.to_u64().to_i64() }
 }
 
 priv fn in_range(day: i64) -> bool { day >= -719162 && day <= 2932896 }
@@ -747,7 +736,7 @@ priv fn between(mut r: Reader, m: Moment) -> Option<Answer> {
     let .Some(b) = r.when(m, .Near, local_day(m)) else { return .None }
     if !r.done() || a.clock != b.clock { return .None }
     // Without a question around them, two weekdays or a sum of fractions are no question either.
-    if !marked && (a.bare || b.bare || !has_digits(r)) { return .None }
+    if !marked && (a.bare || b.bare || !r.tokens.any(|t| t.sort is .Digits)) { return .None }
     if a.clock {
         // From evening to morning goes over midnight.
         let secs = floor_mod(b.secs - a.secs, 86400)
@@ -775,11 +764,6 @@ priv fn between(mut r: Reader, m: Moment) -> Option<Answer> {
         first = earlier
     }
     .Some(Answer { text: counting(first, last, unit, m), note: "${date_text(first.day, m)} to ${date_text(last.day, m)}${longer_text(first.day, last.day, unit)}" })
-}
-
-priv fn has_digits(r: Reader) -> bool {
-    for i in 0..r.tokens.len() { if r.tokens[i].sort is .Digits { return true } }
-    false
 }
 
 const DAY_LEADS: str = "what day of the week will it be|what day will it be|what date will it be|what day of the week is it|what day is it|what date is it|what time will it be|what time is it|what day of the week was it|what day was it|what date was it|what time was it|what day of the week is|what day of the week was|what day is|what day was|what date is|what date was|what time is|what time was|what is the date|whats the date|what will the date be|when is|when was|date|what is|whats|the date"

@@ -164,8 +164,7 @@ fn row_word(mut v: ui.View<Msg>, s: State, item: ResultItem, on: bool, font: ui.
 /// How much of a row's note shows while the highlight, with its own word and key, passes over it. Both are
 /// given by their middle.
 pub fn note_shown(light: f32, row: f32) -> f32 {
-    let apart = if light > row { light - row } else { row - light }
-    if apart <= 20.0 { 0.0 } else if apart >= 32.0 { 1.0 } else { (apart - 20.0) / 12.0 }
+    clamped((std.f32.abs(light - row) - 20.0) / 12.0)
 }
 
 /// Words in a box of whole points, or what stands beside them would blur on a 1x display.
@@ -312,8 +311,7 @@ fn miss(mut v: ui.View<Msg>) {
 
 /// How far number `n` of something counted has come in, while `at` is on its way there.
 fn arrived(at: f32, n: u64) -> f32 {
-    let p = 1.0 - (n.to_f32() - at)
-    if p < 0.0 { 0.0 } else if p > 1.0 { 1.0 } else { p }
+    clamped(1.0 - (n.to_f32() - at))
 }
 
 fn cap_font() -> ui.Font { ui.Font.aligned(11.0, ui.FACE_MEDIUM, ui.TextAlign.Center) }

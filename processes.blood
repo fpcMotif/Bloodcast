@@ -75,12 +75,9 @@ priv fn is_program_of(path: str, app: str) -> bool { path.starts_with("$app/Cont
 /// The app that the file at `path` works for: the innermost with windows of its own, or else the outermost.
 priv fn home_of(path: str, running: Vec<str>) -> str {
     let all = apps_around(path)
-    let i = all.len()
-    while i > 0u64 {
-        i -= 1u64
-        if running.contains(all[i]) { return all[i].clone() }
-    }
-    all.get_cloned(0u64) ?? ""
+    let outermost = all.get_cloned(0u64) ?? ""
+    all.reverse()
+    all.find(|a| running.contains(a)) ?? outermost
 }
 
 /// Put what belongs together into one row: an app with its helpers, and a program with what it started of itself.
@@ -227,9 +224,7 @@ pub fn takes(s: State, p: Process) -> str {
 
 /// `p` in a question, with its number when another one has the same name.
 pub fn told_apart(s: State, p: Process) -> str {
-    let same: u64 = 0
-    for q in s.processes.all { if q.name == p.name { same += 1u64 } }
-    if same > 1u64 { "${p.name} (${p.pid})" } else { p.name.clone() }
+    if s.processes.all.count(|q| q.name == p.name) > 1u64 { "${p.name} (${p.pid})" } else { p.name.clone() }
 }
 
 pub fn process_filters() -> Vec<(str, str)> { [("", "By Memory"), ("cpu", "By Processor")] }
@@ -258,8 +253,7 @@ pub fn add_processes(mut out: Vec<ResultItem>, s: State, f: Search) {
 
 pub fn process_of(s: State, item: ResultItem) -> Option<Process> {
     if !(item.kind is .Process) { return .None }
-    let .Some(at) = s.processes.all.find_index(|p| p.pid.to_u64() == item.source) else { return .None }
-    s.processes.all.get_cloned(at)
+    s.processes.all.find(|p| p.pid.to_u64() == item.source)
 }
 
 /// Tell a process to end, if it is still the one that was shown.

@@ -36,10 +36,7 @@ pub fn languages(all: str, messages: str, lang: str) -> Vec<str> {
 }
 
 /// Whether `list`, whose items end with `;`, has one of `wanted`.
-priv fn has_any(list: str, wanted: Vec<str>) -> bool {
-    for item in list.split(";") { if item.len() > 0u64 && wanted.contains(item) { return true } }
-    false
-}
+priv fn has_any(list: str, wanted: Vec<str>) -> bool { list.split(";").any(|item| item.len() > 0u64 && wanted.contains(item)) }
 
 /// The program that an `Exec` line starts. What only starts another program does not count.
 pub fn program_of(exec: str) -> str {

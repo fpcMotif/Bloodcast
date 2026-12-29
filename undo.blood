@@ -90,11 +90,7 @@ priv fn last_line(lines: Vec<str>, fits: |str| -> bool) -> Option<u64> {
 }
 
 /// How many lines hold `line`, whatever an editor did to their ends.
-priv fn count_line(lines: Vec<str>, line: str) -> u64 {
-    let n: u64 = 0
-    for l in lines { if bare(l) == line { n += 1u64 } }
-    n
-}
+priv fn count_line(lines: Vec<str>, line: str) -> u64 { lines.count(|l| bare(l) == line) }
 
 /// A text that an import is taken out of.
 pub struct TakenOut {
@@ -543,11 +539,9 @@ pub fn undo_import(past: Vec<ImportRecord>) -> Undone needs { std.sys.Fs, std.sy
     let r = past[past.len() - 1u64]
     let brought = brought_by(past)
     // Without its folder, a snippet that was replaced could not come back.
-    if r.files.find_index(|f| f.had && f.name.starts_with("snippets/")) is .Some(_) {
-        if (try std.sys.Fs.make_dir_all(own_path("snippets"))) is .Err {
-            out.rest = [f.clone() for f in r.files]
-            return out
-        }
+    if r.files.any(|f| f.had && f.name.starts_with("snippets/")) && (try std.sys.Fs.make_dir_all(own_path("snippets"))) is .Err {
+        out.rest = [f.clone() for f in r.files]
+        return out
     }
     let u = Unbinding { bound: [b.clone() for b in r.bound] }
     let links: Option<TakenOut> = .None

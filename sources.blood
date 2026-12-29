@@ -357,8 +357,7 @@ priv fn is_host(host: str) -> bool {
     }
     let last = parts[parts.len() - 1u64]
     if eq_ci(parts[0], "www") { return last.len() > 1u64 && !(last.byte(0u64) >= 48u8 && last.byte(0u64) <= 57u8) }
-    for t in TOPS.split(" ") { if eq_ci(t, last) { return true } }
-    false
+    TOPS.split(" ").any(|t| eq_ci(t, last))
 }
 
 /// The address to open for `typed`, when it is one.

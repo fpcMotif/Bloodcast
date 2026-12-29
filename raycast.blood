@@ -277,10 +277,7 @@ priv fn Names.is_again(mut n: Names, key: str, body: str) -> bool {
 /// What Raycast fills in by itself and Bloodcast doesn't.
 priv const FILLED_IN: [str; 11] = ["clipboard", "selection", "cursor", "date", "time", "datetime", "day", "uuid", "calculator", "browser-tab", "snippet"]
 
-priv fn is_filled_in(word: str) -> bool {
-    for f in FILLED_IN { if eq_ci(f, word) { return true } }
-    false
-}
+priv fn is_filled_in(word: str) -> bool { FILLED_IN.any(|f| eq_ci(f, word)) }
 
 /// The first word between braces, which says what a placeholder is.
 priv fn first_word(inner: str) -> str {
@@ -332,8 +329,7 @@ pub const RUNS_NOTE: str = "It is a file that runs something. Bloodcast imports 
 pub fn is_runnable(path: str) -> bool {
     let low = std.text.ascii_lower_str(path)
     while low.ends_with("/") || low.ends_with(" ") || low.ends_with("/.") { low = low[0u64..low.len() - 1u64].clone() }
-    for ext in RUNS { if low.ends_with(ext) { return true } }
-    false
+    RUNS.any(|ext| low.ends_with(ext))
 }
 
 /// `text` with its `%20` and the like put back, or `None` when that gives no text.
@@ -651,17 +647,9 @@ pub fn keep_choices(kind: ExportKind, mut rows: Vec<ImportRow>, old: Vec<ImportR
 priv fn counts(r: ImportRow) -> bool { !(r.choice is .Leave) && !(r.fate is .Same && r.alias.len() == 0u64) }
 
 /// How many entries will be imported as things are chosen.
-pub fn chosen_count(rows: Vec<ImportRow>) -> u64 {
-    let n: u64 = 0
-    for r in rows { if counts(r) { n += 1u64 } }
-    n
-}
+pub fn chosen_count(rows: Vec<ImportRow>) -> u64 { rows.count(|r| counts(r)) }
 
-pub fn fate_count(rows: Vec<ImportRow>, fate: Fate) -> u64 {
-    let n: u64 = 0
-    for r in rows { if r.fate == fate { n += 1u64 } }
-    n
-}
+pub fn fate_count(rows: Vec<ImportRow>, fate: Fate) -> u64 { rows.count(|r| r.fate == fate) }
 
 // Everything that changes
 

@@ -122,9 +122,6 @@ size_t bloodcast_toplevels(struct toplevel *out, size_t most);
 // What a row of the menus does, as `menu_choice_at` in menus.blood has it.
 enum { MENU_OPEN = 1, MENU_SETTINGS = 4, MENU_QUIT = 6 };
 void bloodcast_choose(uint64_t row);
-// What lets the palette take the keyboard, from whoever called for it just now. To free, or NULL.
-char *bloodcast_take_front(void);
-void bloodcast_give_front(const char *token);
 // For the icon in the bar: the desktop's colors are known now, or changed.
 void bloodcast_tray_colors(void);
 // The accent color in the low 24 bits, or 0, and the bit above them when the desktop is light.

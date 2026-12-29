@@ -69,7 +69,6 @@ uint64_t bloodcast_version(uint8_t *out, size_t cap) {
 
 static int door = -1, lock = -1;
 static bool reopened;
-static char *front; // what lets the palette take the keyboard, from whoever called
 
 static char *door_path(const char *ending) {
     const char *dir = getenv("XDG_RUNTIME_DIR");
@@ -116,17 +115,6 @@ static bool tell_other(const char *what) {
 
 static uint64_t menu_choice;
 
-void bloodcast_give_front(const char *token) {
-    free(front);
-    front = *token ? strdup(token) : NULL;
-}
-
-char *bloodcast_take_front(void) {
-    char *was = front;
-    front = NULL;
-    return was;
-}
-
 static void do_as_told(const char *what) {
     if (!strcmp(what, "toggle")) bloodcast_hotkey_pressed(1);
     else if (!strncmp(what, "press ", 6)) bloodcast_hotkey_pressed(strtoull(what + 6, NULL, 10));
@@ -149,10 +137,9 @@ static void somebody_came(void *unused) {
     size_t n = 0;
     for (ssize_t got; n < sizeof line - 1 && (got = read(fd, line + n, sizeof line - 1 - n)) > 0;) n += (size_t)got;
     line[n] = 0;
-    char *token = strchr(line, '\n');
-    if (token) {
-        *token++ = 0;
-        bloodcast_give_front(token);
+    char *end = strchr(line, '\n');
+    if (end) {
+        *end = 0;
         do_as_told(line);
     }
     (void)!write(fd, "", 1);

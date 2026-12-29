@@ -264,10 +264,9 @@ static DBusHandlerResult item_asked(DBusConnection *bus, DBusMessage *call, void
     if (dbus_message_get_type(call) != DBUS_MESSAGE_TYPE_METHOD_CALL) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     DBusMessage *with = common(call, about_item, item_has, sizeof item_has / sizeof *item_has, add_item_value);
     if (with) return answer(bus, call, with);
-    const char *what = dbus_message_get_member(call), *token = NULL;
-    if (!strcmp(what, "ProvideXdgActivationToken") && dbus_message_get_args(call, NULL, DBUS_TYPE_STRING, &token, DBUS_TYPE_INVALID)) bloodcast_give_front(token);
-    else if (!strcmp(what, "Activate") || !strcmp(what, "SecondaryActivate")) bloodcast_choose(MENU_OPEN);
-    else if (strcmp(what, "ContextMenu") && strcmp(what, "Scroll")) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    const char *what = dbus_message_get_member(call);
+    if (!strcmp(what, "Activate") || !strcmp(what, "SecondaryActivate")) bloodcast_choose(MENU_OPEN);
+    else if (strcmp(what, "ContextMenu") && strcmp(what, "Scroll") && strcmp(what, "ProvideXdgActivationToken")) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     return answer(bus, call, dbus_message_new_method_return(call));
 }
 

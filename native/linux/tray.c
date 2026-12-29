@@ -27,19 +27,14 @@ static void add(It *to, int type, const void *value) { dbus_message_iter_append_
 static void add_text(It *to, const char *text) { add(to, DBUS_TYPE_STRING, &text); }
 
 // Opens a variant that holds `type`, and an array in it when `of` tells of what.
-static void value_text(It *to, const char *text) {
-    It v;
-    dbus_message_iter_open_container(to, DBUS_TYPE_VARIANT, "s", &v);
-    add_text(&v, text);
-    dbus_message_iter_close_container(to, &v);
-}
-
 static void value(It *to, const char *signature, const void *of) {
     It v;
     dbus_message_iter_open_container(to, DBUS_TYPE_VARIANT, signature, &v);
     add(&v, *signature, of);
     dbus_message_iter_close_container(to, &v);
 }
+
+static void value_text(It *to, const char *text) { value(to, "s", &text); }
 
 static void entry_open(It *list, It *entry, const char *key) {
     dbus_message_iter_open_container(list, DBUS_TYPE_DICT_ENTRY, NULL, entry);

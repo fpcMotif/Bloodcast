@@ -53,9 +53,7 @@ pub struct Length {
 }
 
 const MONTHS: str = "january=jan february=feb march=mar april=apr may june=jun july=jul august=aug september=sep=sept october=oct november=nov december=dec"
-const MONTH_NAMES: str = "January February March April May June July August September October November December"
 const WEEKDAYS: str = "monday=mon tuesday=tue=tues wednesday=wed thursday=thu=thur=thurs friday=fri saturday=sat sunday=sun"
-const WEEKDAY_NAMES: str = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday"
 const LENGTHS: str = "years=year=yrs=yr=y months=month=mos=mo weeks=week=wks=wk=w days=day=d hours=hour=hrs=hr=h minutes=minute=mins=min seconds=second=secs=sec=s fortnights=fortnight decades=decade weekdays=weekday=workdays=workday"
 const COUNTED: str = "years=year months=month weeks=week days=day hours=hour minutes=minute=mins seconds=second=secs weekdays=workdays"
 /// The first and the last year that is worked with.
@@ -63,11 +61,7 @@ const FIRST_YEAR: i64 = 1
 const LAST_YEAR: i64 = 9999
 
 pub fn month_length(year: i64, month: i64) -> i64 {
-    match month {
-        2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 }
-        4 | 6 | 9 | 11 => 30
-        _ => 31
-    }
+    std.time.days_in_month(year.to_i32(), std.time.Month(month.to_u8())).to_i64()
 }
 
 /// The day of a date, if there is such a date.
@@ -85,8 +79,8 @@ priv fn in_range(day: i64) -> bool { day >= -719162 && day <= 2932896 }
 
 /// Monday is 0.
 priv fn weekday(day: i64) -> i64 { floor_mod(day + 3, 7) }
-priv fn nth_word(list: str, n: i64) -> str { list.split(" ")[n.to_u64()].clone() }
-pub fn weekday_name(day: i64) -> str { nth_word(WEEKDAY_NAMES, weekday(day)) }
+priv fn month_name(month: i64) -> str { std.time.month_long(std.time.Month(month.to_u8())).clone() }
+pub fn weekday_name(day: i64) -> str { std.time.weekday_long(std.time.weekday(std.time.civil_from_days(day))).clone() }
 
 pub fn local_day(m: Moment) -> i64 { floor_div(m.now + m.offset, 86400) }
 priv fn local_secs(m: Moment) -> i64 { floor_mod(m.now + m.offset, 86400) }
@@ -94,7 +88,7 @@ priv fn local_secs(m: Moment) -> i64 { floor_mod(m.now + m.offset, 86400) }
 /// `March 3, 2027`, or `3 March 2027` where the day comes first.
 priv fn date_text(day: i64, m: Moment) -> str {
     let c = civil(day)
-    let month = nth_word(MONTH_NAMES, c.month - 1)
+    let month = month_name(c.month)
     if month_first(m) { "$month ${c.day}, ${c.year}" } else { "${c.day} $month ${c.year}" }
 }
 
@@ -104,7 +98,7 @@ pub fn day_text(day: i64, m: Moment) -> str { "${weekday_name(day)}, ${date_text
 /// `Mar 3`
 pub fn short_day(day: i64, m: Moment) -> str {
     let c = civil(day)
-    let month = nth_word(MONTH_NAMES, c.month - 1)[0u64..3u64].clone()
+    let month = std.time.month_short(std.time.Month(c.month.to_u8()))
     if month_first(m) { "$month ${c.day}" } else { "${c.day} $month" }
 }
 
@@ -891,7 +885,7 @@ priv fn days_in(mut r: Reader, m: Moment) -> Option<Answer> {
     let _ = r.phrase("have")
     if !r.done() || (named is .None && year is .None) { return .None }
     let y = year ?? civil(local_day(m)).year
-    if named is .Some(n) { return .Some(Answer { text: counted(month_length(y, n.to_i64() + 1), "day"), note: "${nth_word(MONTH_NAMES, n.to_i64())} $y" }) }
+    if named is .Some(n) { return .Some(Answer { text: counted(month_length(y, n.to_i64() + 1), "day"), note: "${month_name(n.to_i64() + 1)} $y" }) }
     .Some(Answer { text: counted(if month_length(y, 2) == 29 { 366 } else { 365 }, "day"), note: if month_length(y, 2) == 29 { "$y is a leap year" } else { "" } })
 }
 

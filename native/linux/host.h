@@ -82,6 +82,13 @@ void bloodcast_join_bus(DBusConnection *with);
 void bloodcast_part_bus(DBusConnection *with);
 // Sends `call` and hands the answer to `done`, or NULL when none came. Takes over `call`.
 void bloodcast_ask(DBusConnection *bus, DBusMessage *call, int timeout_ms, void (*done)(DBusMessage *, void *), void *data);
+bool bloodcast_portal_listen(bool *listens, DBusHandleMessageFunction heard);
+char *bloodcast_portal_request(const char *name);
+bool bloodcast_portal_said(DBusMessage *m, char **awaited, uint32_t *said, DBusMessageIter *rest);
+void bloodcast_add_option(DBusMessageIter *list, const char *key, int type, const void *value);
+bool bloodcast_option(DBusMessageIter *dict, const char *key, int type, DBusMessageIter *value);
+bool bloodcast_variant(DBusMessage *answer, int type, void *out);
+void bloodcast_ask_version(const char *of, void (*done)(DBusMessage *, void *));
 
 // The X server and its root window, or NULL and 0. On Wayland that is Xwayland's, if the desktop needs it.
 xcb_connection_t *bloodcast_x(void);

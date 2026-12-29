@@ -215,44 +215,18 @@ static void portal_too_late(void *unused) {
 
 static void open_options(DBusMessageIter *all, DBusMessageIter *list) { dbus_message_iter_open_container(all, DBUS_TYPE_ARRAY, "{sv}", list); }
 
-static void add_option(DBusMessageIter *list, const char *key, int type, const void *value) {
-    DBusMessageIter pair, inside;
-    dbus_message_iter_open_container(list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, (char[]){ (char)type, 0 }, &inside);
-    dbus_message_iter_append_basic(&inside, type, value);
-    dbus_message_iter_close_container(&pair, &inside);
-    dbus_message_iter_close_container(list, &pair);
-}
-
 static const char *word_in(DBusMessageIter *results, const char *wanted) {
-    DBusMessageIter at = *results;
-    for (; dbus_message_iter_get_arg_type(&at) == DBUS_TYPE_DICT_ENTRY; dbus_message_iter_next(&at)) {
-        DBusMessageIter pair, value;
-        const char *key, *word;
-        dbus_message_iter_recurse(&at, &pair);
-        dbus_message_iter_get_basic(&pair, &key);
-        dbus_message_iter_next(&pair);
-        dbus_message_iter_recurse(&pair, &value);
-        if (strcmp(key, wanted) || dbus_message_iter_get_arg_type(&value) != DBUS_TYPE_STRING) continue;
-        dbus_message_iter_get_basic(&value, &word);
-        return word;
-    }
-    return NULL;
+    DBusMessageIter value;
+    const char *word = NULL;
+    if (bloodcast_option(results, wanted, DBUS_TYPE_STRING, &value)) dbus_message_iter_get_basic(&value, &word);
+    return word;
 }
 
 static DBusHandlerResult portal_said(DBusConnection *bus, DBusMessage *m, void *unused) {
     (void)bus, (void)unused;
-    const char *path = dbus_message_get_path(m);
-    if (!awaited || !path || !dbus_message_is_signal(m, "org.freedesktop.portal.Request", "Response") || strcmp(path, awaited)) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-    DBusMessageIter all, results;
-    uint32_t said = 2;
-    dbus_message_iter_init(m, &all);
-    dbus_message_iter_get_basic(&all, &said);
-    dbus_message_iter_next(&all);
-    dbus_message_iter_recurse(&all, &results);
-    free(awaited);
-    awaited = NULL;
+    DBusMessageIter results;
+    uint32_t said;
+    if (!bloodcast_portal_said(m, &awaited, &said, &results)) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     if (said == 0) next_step(&results);
     else {
         // The user said no, or took it back. Then the word is worth nothing any more.
@@ -265,12 +239,10 @@ static DBusHandlerResult portal_said(DBusConnection *bus, DBusMessage *m, void *
 // The portal answers with a signal, from a place known before.
 static char *expect(void (*then)(DBusMessageIter *)) {
     static unsigned last;
-    char *name = bloodcast_format("bloodcast%u", ++last), *us = strdup(dbus_bus_get_unique_name(bloodcast_bus()) + 1);
-    for (char *c = us; *c; c++) if (*c == '.') *c = '_';
+    char *name = bloodcast_format("bloodcast%u", ++last);
     free(awaited);
-    awaited = bloodcast_format(DESKTOP_PATH "/request/%s/%s", us, name);
+    awaited = bloodcast_portal_request(name);
     next_step = then;
-    free(us);
     return name;
 }
 
@@ -337,7 +309,7 @@ static void portal_start(DBusMessageIter *results) {
     dbus_message_iter_append_basic(&all, DBUS_TYPE_OBJECT_PATH, &of);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &parent);
     open_options(&all, &list);
-    add_option(&list, "handle_token", DBUS_TYPE_STRING, &name);
+    bloodcast_add_option(&list, "handle_token", DBUS_TYPE_STRING, &name);
     dbus_message_iter_close_container(&all, &list);
     bloodcast_ask(bloodcast_bus(), call, 120000, portal_answered, NULL);
     free(name);
@@ -355,10 +327,10 @@ static void portal_choose(DBusMessageIter *results) {
     dbus_message_iter_init_append(call, &all);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_OBJECT_PATH, &of);
     open_options(&all, &list);
-    add_option(&list, "handle_token", DBUS_TYPE_STRING, &name);
-    add_option(&list, "types", DBUS_TYPE_UINT32, &keyboard);
-    add_option(&list, "persist_mode", DBUS_TYPE_UINT32, &until_revoked);
-    if (known) add_option(&list, "restore_token", DBUS_TYPE_STRING, &known);
+    bloodcast_add_option(&list, "handle_token", DBUS_TYPE_STRING, &name);
+    bloodcast_add_option(&list, "types", DBUS_TYPE_UINT32, &keyboard);
+    bloodcast_add_option(&list, "persist_mode", DBUS_TYPE_UINT32, &until_revoked);
+    if (known) bloodcast_add_option(&list, "restore_token", DBUS_TYPE_STRING, &known);
     dbus_message_iter_close_container(&all, &list);
     bloodcast_ask(bloodcast_bus(), call, 10000, portal_answered, NULL);
     free(name);
@@ -368,19 +340,15 @@ static void portal_choose(DBusMessageIter *results) {
 static bool portal_open(bool ask) {
     if (awaited || session || !bloodcast_bus()) return false;
     static bool listens;
-    if (!listens) {
-        listens = true;
-        dbus_bus_add_match(bloodcast_bus(), "type='signal',interface='org.freedesktop.portal.Request',member='Response'", NULL);
-        dbus_connection_add_filter(bloodcast_bus(), portal_said, NULL, NULL);
-    }
+    bloodcast_portal_listen(&listens, portal_said);
     asking = ask;
     char *name = expect(portal_choose);
     DBusMessage *call = remote("CreateSession");
     DBusMessageIter all, list;
     dbus_message_iter_init_append(call, &all);
     open_options(&all, &list);
-    add_option(&list, "handle_token", DBUS_TYPE_STRING, &name);
-    add_option(&list, "session_handle_token", DBUS_TYPE_STRING, &name);
+    bloodcast_add_option(&list, "handle_token", DBUS_TYPE_STRING, &name);
+    bloodcast_add_option(&list, "session_handle_token", DBUS_TYPE_STRING, &name);
     dbus_message_iter_close_container(&all, &list);
     bloodcast_ask(bloodcast_bus(), call, 10000, portal_answered, NULL);
     free(name);
@@ -391,12 +359,8 @@ static bool portal_open(bool ask) {
 
 static void portal_version(DBusMessage *answer, void *unused) {
     (void)unused;
-    DBusMessageIter all, value;
     uint32_t version = 0;
-    if (answer && dbus_message_iter_init(answer, &all) && dbus_message_iter_get_arg_type(&all) == DBUS_TYPE_VARIANT) {
-        dbus_message_iter_recurse(&all, &value);
-        if (dbus_message_iter_get_arg_type(&value) == DBUS_TYPE_UINT32) dbus_message_iter_get_basic(&value, &version);
-    }
+    bloodcast_variant(answer, DBUS_TYPE_UINT32, &version);
     // Before the second it could not remember what the user said, and would ask at every paste.
     portal = version >= 2 ? PORTAL_THERE : PORTAL_NONE;
     bloodcast_wake_loop();
@@ -406,10 +370,7 @@ static void find_portal(void) {
     static bool asked;
     if (asked || !bloodcast_bus()) return;
     asked = true;
-    DBusMessage *call = dbus_message_new_method_call(DESKTOP_PORTAL, DESKTOP_PATH, "org.freedesktop.DBus.Properties", "Get");
-    const char *of = REMOTE, *what = "version";
-    dbus_message_append_args(call, DBUS_TYPE_STRING, &of, DBUS_TYPE_STRING, &what, DBUS_TYPE_INVALID);
-    bloodcast_ask(bloodcast_bus(), call, 10000, portal_version, NULL);
+    bloodcast_ask_version(REMOTE, portal_version);
 }
 
 // --- Which way

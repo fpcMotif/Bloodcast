@@ -167,19 +167,14 @@ void bloodcast_keep_time(uint64_t on) {
     timing = on != 0;
     if (!timing) { let_go(); return; }
     DBusMessage *call = dbus_message_new_method_call(PORTAL, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Inhibit", "Inhibit");
-    const char *window = "", *key = "reason", *why = "A timer is running";
+    const char *window = "", *why = "A timer is running";
     uint32_t suspend = 4;
-    DBusMessageIter all, list, pair, value;
+    DBusMessageIter all, list;
     dbus_message_iter_init_append(call, &all);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &window);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_UINT32, &suspend);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &list);
-    dbus_message_iter_open_container(&list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, "s", &value);
-    dbus_message_iter_append_basic(&value, DBUS_TYPE_STRING, &why);
-    dbus_message_iter_close_container(&pair, &value);
-    dbus_message_iter_close_container(&list, &pair);
+    bloodcast_add_option(&list, "reason", DBUS_TYPE_STRING, &why);
     dbus_message_iter_close_container(&all, &list);
     bloodcast_ask(bloodcast_bus(), call, 5000, holds, NULL);
 }

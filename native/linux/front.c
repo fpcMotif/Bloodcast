@@ -71,12 +71,7 @@ static char *own_name(DBusConnection *bus, const char *who) {
     dbus_message_append_args(call, DBUS_TYPE_STRING, &of, DBUS_TYPE_STRING, &key, DBUS_TYPE_INVALID);
     DBusMessage *answer = answer_to(bus, call);
     char *found = NULL;
-    if (answer && dbus_message_has_signature(answer, "v")) {
-        DBusMessageIter all, value;
-        dbus_message_iter_init(answer, &all);
-        dbus_message_iter_recurse(&all, &value);
-        if (dbus_message_iter_get_arg_type(&value) == DBUS_TYPE_STRING) dbus_message_iter_get_basic(&value, &name), found = strdup(name);
-    }
+    if (answer && dbus_message_has_signature(answer, "v") && bloodcast_variant(answer, DBUS_TYPE_STRING, &name)) found = strdup(name);
     if (answer) dbus_message_unref(answer);
     return found;
 }

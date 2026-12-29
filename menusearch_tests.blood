@@ -10,14 +10,6 @@ priv fn over_notes() -> State {
 
 priv fn found_titles(s: State) -> str { std.text.join([r.title.clone() for r in s.results], "|") }
 
-priv fn menu_scene(s: State) -> ui.Scene<Msg> {
-    let w = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w
-}
-
 test "shortcuts read as macOS shows them" {
     let cases: Vec<((u64, u64, u64, u64), str)> = [
         ((83u64, 0u64, 0u64, 0u64), "⌘ S"), ((115u64, 0u64, 0u64, 1u64), "⇧ ⌘ S"), ((70u64, 0u64, 0u64, 4u64), "⌃ ⌘ F"), ((86u64, 0u64, 9u64, 3u64), "⌥ ⇧ ⌘ V")
@@ -153,7 +145,7 @@ test "shortcuts stand in one column that the highlight never moves" {
     let ends: Vec<f32> = []
     for sel in [0u64, 3u64, 6u64] {
         s.sel = sel
-        let w = menu_scene(s)
+        let w = drawn(s)
         for i in 0..s.results.len() {
             let row = w.rect_of(list_id().index(i)) ?? ui.Rect.zero()
             let caps = w.rect_of(list_id().index(i).child("caps")) ?? ui.Rect.zero()

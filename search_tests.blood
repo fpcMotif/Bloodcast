@@ -175,7 +175,7 @@ test "links are not offered for any text when commands and links are left out" {
 test "the long name of a link that asks stays inside the window" {
     let s = State {}
     run_item(mut s, "", begin(Template { name: "Look through every page of the old manuals, the new manuals and all of the notes that go with them", text: "https://x.example/{query}" }, [], ""))
-    let w = shown(s)
+    let w = drawn(s)
     let id = main_id().child("empty").child("hero").child("title")
     let r = w.rect_of(id) ?? ui.Rect.zero()
     assert r.w > 300.0 && r.x >= 24.0 && r.x + r.w <= WIN_W - 24.0 && text_at(w, id).ends_with("…")

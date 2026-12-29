@@ -119,10 +119,7 @@ test "screenshots stand three to a line, and each day starts a new one" {
 
 test "the pointer finds the tile that is drawn under it, and gaps belong to none" {
     let s = gallery()
-    let w = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = drawn(s)
     for i in 0..4u64 {
         let r = w.rect_of(list_id().index(200000u64 + i - s.results[i].col).index(i)) ?? ui.Rect.zero()
         assert r.w == TILE_W && r.h == TILE_H - ROW_GAP
@@ -214,10 +211,7 @@ test "every view has a button that opens it, clear of the search field" {
     let s = State {}
     for m in MODES {
         update(mut s, .SetMode(m))
-        let w = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
-        w.prefer(.Instant)
-        let sh = ui.FakeShell {}
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let w = drawn(s)
         let strip = main_id().child("header").child("search_row").child("views")
         let field = w.rect_of(search_id()) ?? ui.Rect.zero()
         for i in 0..MODES.len() {
@@ -253,14 +247,6 @@ priv fn found_settings_say(s: State, what: str) -> bool {
     false
 }
 
-priv fn shown(s: State) -> ui.Scene<Msg> {
-    let w = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w
-}
-
 /// The text that is drawn at `id`.
 priv fn text_at(w: ui.Scene<Msg>, id: ui.Id) -> str {
     let d = w.slab.v.decl
@@ -276,7 +262,7 @@ test "a long folder leaves room for the file's name, which keeps its end" {
     let folder = "a folder with a name that goes on and on and says far more than anyone needs to know about what is in it"
     answer_with(mut s, [line("/Users/you/one/report.pdf", "Today"), line("/Users/you/$folder/report about everything that happened in the year and what it cost, version 12.pdf", "Today")])
     let at = s.results.len() - 1u64
-    let w = shown(s)
+    let w = drawn(s)
     let title = text_at(w, list_id().index(at).child("title"))
     let note = w.rect_of(list_id().index(at).child("note")) ?? ui.Rect.zero()
     let r = w.rect_of(list_id().index(at).child("title")) ?? ui.Rect.zero()
@@ -284,7 +270,7 @@ test "a long folder leaves room for the file's name, which keeps its end" {
     assert note.w > 100.0 && note.w <= WORD_ROOM && r.x + r.w < note.x
     // On the selected row it stands before what Return does.
     s.sel = at
-    let chosen = text_at(shown(s), list_id().child("glide").child("light").child("word"))
+    let chosen = text_at(drawn(s),list_id().child("glide").child("light").child("word"))
     assert chosen.starts_with("a folder with") && chosen.ends_with("  ·  Open")
 }
 
@@ -293,8 +279,8 @@ test "a long path is cut before its last folder" {
     update(mut s, .SetMode(.Files))
     answer_with(mut s, [line("/a/one.txt", "Today")])
     s.look.facts = [("Where", "~/Library/Application Support/Something/Quite/Deep/And/Deeper/Still/Until/It/Ends/Reports")]
-    let w = shown(s)
-    let value = text_at(w, list_id().index(0u64))
+    let w = drawn(s)
+    let value =text_at(w, list_id().index(0u64))
     assert value == ""
     let side = main_id().child("body").child("side").index(s.results[0].source).child("facts").index(0u64).child("value")
     assert text_at(w, side).starts_with("~/Library") && text_at(w, side).ends_with("…/Reports")
@@ -309,8 +295,8 @@ test "a file that is gone says so in words" {
 
 test "a button lights up under the pointer, in a grid too" {
     let s = gallery()
-    let w = shown(s)
-    let back = back_id().child("press")
+    let w = drawn(s)
+    let back =back_id().child("press")
     let views = main_id().child("header").child("search_row").child("views")
     for id in [back, views.index(0u64).child("press"), selected_more_id(s)] {
         let r = w.rect_of(id) ?? ui.Rect.zero()
@@ -329,18 +315,18 @@ test "VoiceOver finds the selected row, headings, and no button that does nothin
     let s = State {}
     s.apps = [AppEntry { name: "Notes", path: "/Applications/Notes.app" }]
     rebuild(mut s)
-    let w = shown(s)
+    let w = drawn(s)
     assert w.a11y.speak(list_id().index(0u64)).ends_with("button, selected") && !w.a11y.speak(list_id().index(1u64)).contains("selected")
     assert w.a11y.speak(list_id().index(100000u64).child("label")).contains("heading")
     let settings = w.a11y.speak(footer_id().child("settings").child("button").child("action"))
     assert w.a11y.speak(footer_id()) == "group" && settings.starts_with("Settings ") && settings.ends_with(", button")
     update(mut s, .OpenActions)
-    let m = shown(s)
+    let m = drawn(s)
     assert m.a11y.speak(ui.key("root").child("close")) == "Close Menu, button" && m.a11y.speak(ui.key("root").child("chrome")) == "group"
     assert m.a11y.speak(menu_id()) == "group" && m.a11y.speak(menu_id().index(0u64)).ends_with("button, selected")
     update(mut s, .SetMode(.Clipboard))
     let views = main_id().child("header").child("search_row").child("views")
-    let c = shown(s)
+    let c = drawn(s)
     assert c.a11y.speak(views.index(1u64).child("press")) == "Clipboard History, button, selected" && c.a11y.speak(views.index(0u64).child("press")) == "Search, button"
     assert c.a11y.speak(main_id().child("header").child("search_row").child("filter")).contains("Filter: Everything")
 }
@@ -374,7 +360,7 @@ test "text that is written from right to left stands at the right" {
     let s = State {}
     s.clipboard = [Clip { text: "שלום עולם" }]
     update(mut s, .SetMode(.Clipboard))
-    let r = shown(s).rect_of(main_id().child("body").child("side").index(0u64).child("text").child("words")) ?? ui.Rect.zero()
+    let r = drawn(s).rect_of(main_id().child("body").child("side").index(0u64).child("text").child("words")) ?? ui.Rect.zero()
     assert r.w > 350.0 && r.h > 0.0
 }
 

@@ -6,6 +6,7 @@
 // Bytes from Blood as text, and text as bytes for Blood: the byte count, or 0 when it does not fit.
 NSString *bloodcast_text_of(const uint8_t *bytes, size_t len);
 uint64_t bloodcast_put_text(NSString *text, uint8_t *out, size_t cap);
+uint64_t bloodcast_hand_out(NSString *text, uint8_t *out, size_t cap);
 // Ends the loop's wait for something that reaches the app without an event Blood knows.
 void bloodcast_wake_loop(void);
 // One of the interface icons, or nil.

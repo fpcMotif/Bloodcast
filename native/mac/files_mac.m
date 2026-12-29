@@ -248,11 +248,8 @@ void bloodcast_look_for(const uint8_t *what, size_t len) {
 // kind, time and size. Returns the length, or 0 while there is nothing new. When `out` is too small it only
 // returns the length.
 uint64_t bloodcast_found(uint8_t *out, size_t cap) {
-    if (!g_found) return 0;
-    size_t need = [g_found lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-    if (need > cap) return need;
-    uint64_t n = bloodcast_put_text(g_found, out, cap);
-    g_found = nil;
+    uint64_t n = bloodcast_hand_out(g_found, out, cap);
+    if (n <= cap) g_found = nil;
     return n;
 }
 

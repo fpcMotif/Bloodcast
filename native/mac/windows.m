@@ -221,11 +221,8 @@ void bloodcast_windows_ask(void) {
 
 // Writes the list, once. Without room it only returns how much it needs; 0 means that there is nothing new.
 uint64_t bloodcast_windows_found(uint8_t *out, size_t cap) {
-    if (!g_listed) return 0;
-    NSUInteger need = [g_listed lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-    if (cap < need) return need;
-    uint64_t n = bloodcast_put_text(g_listed, out, cap);
-    g_listed = nil;
+    uint64_t n = bloodcast_hand_out(g_listed, out, cap);
+    if (n <= cap) g_listed = nil;
     return n;
 }
 

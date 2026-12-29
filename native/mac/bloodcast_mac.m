@@ -80,6 +80,11 @@ uint64_t bloodcast_put_text(NSString *text, uint8_t *out, size_t cap) {
     return d.length;
 }
 
+uint64_t bloodcast_hand_out(NSString *text, uint8_t *out, size_t cap) {
+    size_t need = [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    return need > cap ? need : bloodcast_put_text(text, out, cap);
+}
+
 // Writes what two file names have in common when the disk takes one for the other: "Straße" and "STRASSE", or
 // letters with their marks apart. Returns its length.
 uint64_t bloodcast_name_key(const uint8_t *name, size_t len, uint8_t *out, size_t cap) {

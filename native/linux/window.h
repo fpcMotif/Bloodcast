@@ -65,10 +65,8 @@ struct Window {
     HostEvent events[256];
     uint32_t head, tail;
     bool active;       // Blood wants a tick for each frame
-    bool tick_waits;   // one is on its way
     unsigned tick_timer;
-    uint64_t frames;
-    bool missed;       // a frame came while it could not be shown
+    bool missed;      // a frame came while it could not be shown
 
     ImeCursor ime;
     char preedit[1024], commit[1024];

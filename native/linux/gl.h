@@ -3,7 +3,6 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
-#include <GLES2/gl2ext.h>
 #include <stdbool.h>
 
 #define EGL_CALLS(X) X(eglGetError) X(eglQueryString) X(eglInitialize) X(eglTerminate) X(eglBindAPI) X(eglChooseConfig) \
@@ -31,7 +30,6 @@ typedef struct {
     EGLDisplay display;
     EGLContext context;
     EGLConfig  config;  // for a context that is tied to one, or NULL
-    bool       skips_decode; // GL_EXT_texture_sRGB_decode
 } Gl;
 
 // The one context of a platform, for all windows on it. NULL without a usable driver, and `*why` says so.

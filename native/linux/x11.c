@@ -15,7 +15,7 @@ typedef struct {
     xcb_window_t id;
     xcb_colormap_t colors;
     uint32_t depth;
-    bool mapped, rounded;
+    bool mapped;
     unsigned insist; // the timer that takes the keyboard when the window manager does not give it
 } XWindow;
 
@@ -25,7 +25,7 @@ static xcb_window_t helper;
 static xcb_window_t under; // see `watch_clicks`
 static bool dismissed;
 static Keyboard keyboard;
-static uint8_t fixes_event, randr_event, xkb_event, input_opcode;
+static uint8_t randr_event, xkb_event, input_opcode;
 static uint16_t master_pointer; // the one that pressed last
 static int32_t keyboard_id;
 static uint32_t held; // the key that is down, to tell a repeat from a press
@@ -854,10 +854,7 @@ xcb_connection_t *bloodcast_x(void) {
     xcb_create_window(x, 0, helper, screen->root, -1, -1, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, XCB_COPY_FROM_PARENT, XCB_CW_EVENT_MASK, &events);
     xcb_change_window_attributes(x, screen->root, XCB_CW_EVENT_MASK, &events);
     const xcb_query_extension_reply_t *there = xcb_get_extension_data(x, &xcb_xfixes_id);
-    if (there && there->present) {
-        fixes_event = there->first_event;
-        free(xcb_xfixes_query_version_reply(x, xcb_xfixes_query_version(x, 5, 0), NULL));
-    }
+    if (there && there->present) free(xcb_xfixes_query_version_reply(x, xcb_xfixes_query_version(x, 5, 0), NULL));
     there = xcb_get_extension_data(x, &xcb_randr_id);
     if (there && there->present) {
         xcb_randr_query_version_reply_t *got = xcb_randr_query_version_reply(x, xcb_randr_query_version(x, 1, 5), NULL);

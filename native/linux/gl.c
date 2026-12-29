@@ -93,7 +93,6 @@ Gl *bloodcast_gl(GlPlatform on, void *native, const char **why) {
         bloodcast_gl_close(gl);
         return NULL;
     }
-    gl->skips_decode = bloodcast_gl_has((const char *)p_glGetString(GL_EXTENSIONS), "GL_EXT_texture_sRGB_decode");
     return gl;
 }
 

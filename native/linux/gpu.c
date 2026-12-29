@@ -77,7 +77,7 @@ typedef struct { GLuint tex, fbo; int w, h; } Picture;
 #define SOFT_LEVELS 4
 typedef struct { Picture level[SOFT_LEVELS], turn; } Softened; // level n is 2^n times smaller; 0 stays empty
 
-typedef struct { uint32_t id, w, h; GLuint tex; } Image;
+typedef struct { uint32_t id; GLuint tex; } Image;
 
 struct BloodcastGpu {
     Shared          *s;
@@ -544,7 +544,7 @@ static bool sort(Bytes *out, Sorted *to, const void *items, uint64_t count, size
 // macOS it is a wide one in the accent color, right at its edge, and half clear. It is mixed with what is under it here,
 // because half clear is not the same on the window's glass as on the page.
 static void color_rings(const BloodcastGpu *g, QuadInst *quads, uint64_t count) {
-    uint32_t rgb = g->look.accent ? g->look.accent : g->look.light ? 0x0076F6u : 0x2D7CFCu;
+    uint32_t rgb = g->look.light ? 0x0076F6u : 0x2D7CFCu;
     float ink[3];
     for (int c = 0; c < 3; c++) {
         uint8_t full = (uint8_t)(rgb >> (16 - 8 * c));
@@ -915,8 +915,6 @@ uint64_t bloodcast_gpu_image(BloodcastGpu *g, uint32_t id, const uint8_t *rgba, 
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, (GLsizei)w, (GLsizei)h, 0, GL_RGBA, GL_UNSIGNED_BYTE, ready);
     p_glGenerateMipmap(GL_TEXTURE_2D);
     if (ready != rgba) free((void *)ready);
-    i->w = w;
-    i->h = h;
     return id;
 }
 

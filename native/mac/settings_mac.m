@@ -460,7 +460,6 @@ static void announce(NSWindow *w, NSString *text) {
         words.orientation = NSUserInterfaceLayoutOrientationVertical;
         words.alignment = NSLayoutAttributeLeading;
         words.spacing = 0;
-        words.translatesAutoresizingMaskIntoConstraints = NO;
         [c addSubview:i];
         [c addSubview:words];
         c.imageView = i;
@@ -592,7 +591,6 @@ static void announce(NSWindow *w, NSString *text) {
         made = b;
     }
     made.identifier = key;
-    made.translatesAutoresizingMaskIntoConstraints = NO;
     [made setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     [made setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     self.controls[[NSString stringWithFormat:@"%@:%@", kind, key]] = made;
@@ -628,7 +626,6 @@ static void announce(NSWindow *w, NSString *text) {
 
 - (NSView *)row:(NSArray<NSString *> *)r controls:(NSArray<NSArray<NSString *> *> *)controls {
     NSView *row = [NSView new];
-    row.translatesAutoresizingMaskIntoConstraints = NO;
     NSTextField *title = paragraph(field(r, 2), 13, NSColor.labelColor);
     NSMutableArray<NSView *> *words = [NSMutableArray arrayWithObject:title];
     if (field(r, 3).length) {
@@ -642,12 +639,10 @@ static void announce(NSWindow *w, NSString *text) {
     left.orientation = NSUserInterfaceLayoutOrientationVertical;
     left.alignment = NSLayoutAttributeLeading;
     left.spacing = 2;
-    left.translatesAutoresizingMaskIntoConstraints = NO;
     NSMutableArray<NSView *> *ends = [NSMutableArray array];
     for (NSArray<NSString *> *c in controls) [ends addObject:[self control:c name:field(r, 2)]];
     NSStackView *right = [NSStackView stackViewWithViews:ends];
     right.spacing = 10;
-    right.translatesAutoresizingMaskIntoConstraints = NO;
     [right setHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     [row addSubview:left];
     [row addSubview:right];
@@ -674,7 +669,6 @@ static void announce(NSWindow *w, NSString *text) {
     icon.accessibilityElement = NO;
     NSStackView *s = [NSStackView stackViewWithViews:@[icon, label(field(h, 1), 22, NSFontWeightBold, NSColor.labelColor), label(field(h, 2), 13, NSFontWeightRegular, NSColor.secondaryLabelColor), label(field(h, 3), 11, NSFontWeightRegular, NSColor.tertiaryLabelColor)]];
     s.orientation = NSUserInterfaceLayoutOrientationVertical;
-    s.alignment = NSLayoutAttributeCenterX;
     s.spacing = 3;
     return s;
 }
@@ -685,11 +679,10 @@ static void announce(NSWindow *w, NSString *text) {
     [self.subs removeAllObjects];
     BloodcastPage *page = [BloodcastPage new];
     page.translatesAutoresizingMaskIntoConstraints = NO;
-    NSStackView *all = [NSStackView new];
+    NSStackView *all = [NSStackView stackViewWithViews:@[]];
     all.orientation = NSUserInterfaceLayoutOrientationVertical;
     all.alignment = NSLayoutAttributeLeading;
     all.spacing = 20;
-    all.translatesAutoresizingMaskIntoConstraints = NO;
     [page addSubview:all];
     NSStackView *card = nil;
     for (NSUInteger i = 0; i < lines.count; i++) {
@@ -703,10 +696,9 @@ static void announce(NSWindow *w, NSString *text) {
         } else if ([kind isEqualToString:@"G"]) {
             BloodcastCard *ground = [BloodcastCard new];
             ground.wantsLayer = YES;
-            card = [NSStackView new];
+            card = [NSStackView stackViewWithViews:@[]];
             card.orientation = NSUserInterfaceLayoutOrientationVertical;
             card.spacing = 0;
-            card.translatesAutoresizingMaskIntoConstraints = NO;
             [ground addSubview:card];
             [NSLayoutConstraint activateConstraints:@[[card.topAnchor constraintEqualToAnchor:ground.topAnchor], [card.bottomAnchor constraintEqualToAnchor:ground.bottomAnchor], [card.leadingAnchor constraintEqualToAnchor:ground.leadingAnchor], [card.trailingAnchor constraintEqualToAnchor:ground.trailingAnchor]]];
             if (field(l, 1).length) {

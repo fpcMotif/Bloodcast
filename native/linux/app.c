@@ -34,11 +34,7 @@ static bool started_with(const char *word) {
     return false;
 }
 
-char *bloodcast_word(size_t n) {
-    char **w = words();
-    for (size_t i = 0; w[i]; i++) if (i == n) return w[i];
-    return NULL;
-}
+char *bloodcast_word(size_t n) { return n < 64 ? words()[n] : NULL; }
 
 bool bloodcast_started_as(const char *word) {
     char *first = bloodcast_word(1);
@@ -328,18 +324,15 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
         char text[16], *argv[] = { words()[0] ? words()[0] : "bloodcast", NULL };
         snprintf(text, sizeof text, "%d", fd);
         setenv("BLOODCAST_CARRIED", text, 1);
-        keep_open("BLOODCAST_LOCK", lock);
-        keep_open("BLOODCAST_DOOR", door);
-        keep_open("BLOODCAST_BUS", bloodcast_bus_fd());
+        const struct { const char *name; int fd; } kept[] = { { "BLOODCAST_LOCK", lock }, { "BLOODCAST_DOOR", door }, { "BLOODCAST_BUS", bloodcast_bus_fd() } };
+        for (int i = 0; i < 3; i++) keep_open(kept[i].name, kept[i].fd);
         // The same program, even when an update has put another one in its place.
         execv("/proc/self/exe", argv);
         unsetenv("BLOODCAST_CARRIED");
-        unsetenv("BLOODCAST_LOCK");
-        unsetenv("BLOODCAST_DOOR");
-        unsetenv("BLOODCAST_BUS");
-        if (bloodcast_bus_fd() >= 0) fcntl(bloodcast_bus_fd(), F_SETFD, FD_CLOEXEC);
-        if (lock >= 0) fcntl(lock, F_SETFD, FD_CLOEXEC);
-        if (door >= 0) fcntl(door, F_SETFD, FD_CLOEXEC);
+        for (int i = 0; i < 3; i++) {
+            unsetenv(kept[i].name);
+            if (kept[i].fd >= 0) fcntl(kept[i].fd, F_SETFD, FD_CLOEXEC);
+        }
     }
     close(fd);
     return 0;

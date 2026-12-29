@@ -831,15 +831,16 @@ uint64_t bloodcast_shortcut_kept(uint64_t code, uint64_t mods) {
     return said == eventHotKeyExistsErr;
 }
 
-static void press_cmd_v(void) {
-    CGKeyCode key = key_for('v', true, kVK_ANSI_V);
+void bloodcast_press_command(CGKeyCode key, pid_t pid) {
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateCombinedSessionState);
     for (int down = 1; down >= 0; down--) {
         CGEventRef e = CGEventCreateKeyboardEvent(source, key, down == 1);
         if (!e) continue;
         CGEventSetFlags(e, kCGEventFlagMaskCommand);
+        // Straight to the app: the palette has the keyboard.
+        if (pid) CGEventPostToPid(pid, e);
         // Keys posted lower down do not arrive when only some apps are allowed.
-        CGEventPost(kCGSessionEventTap, e);
+        else CGEventPost(kCGSessionEventTap, e);
         CFRelease(e);
     }
     if (source) CFRelease(source);
@@ -876,7 +877,7 @@ static void paste_when_ready(int tries, int64_t back) {
         }
         // Its window needs a moment more to take the keyboard.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            if (target_in_front()) press_cmd_v();
+            if (target_in_front()) bloodcast_press_command(key_for('v', true, kVK_ANSI_V), 0);
             if (back == 0) {
                 g_under_way--;
                 return;

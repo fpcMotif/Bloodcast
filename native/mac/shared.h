@@ -21,6 +21,7 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
 NSWindow *bloodcast_palette_window(void);
 NSWindow *bloodcast_settings_window(void);
 NSScreen *bloodcast_pointed_screen(void);
+void bloodcast_press_command(CGKeyCode key, pid_t pid);
 // The process the palette was opened over, or 0.
 int64_t bloodcast_target(void);
 // The clipboard's change count, negative for a secret. It is the same again once what an app copied for Bloodcast is gone.

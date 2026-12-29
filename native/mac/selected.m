@@ -81,19 +81,6 @@ static void await_front(pid_t pid) {
     CFRelease(app);
 }
 
-static void press_copy(pid_t pid, CGKeyCode key) {
-    CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateCombinedSessionState);
-    for (int down = 1; down >= 0; down--) {
-        CGEventRef e = CGEventCreateKeyboardEvent(source, key, down == 1);
-        if (!e) continue;
-        CGEventSetFlags(e, kCGEventFlagMaskCommand);
-        // Straight to the app: the palette has the keyboard.
-        CGEventPostToPid(pid, e);
-        CFRelease(e);
-    }
-    if (source) CFRelease(source);
-}
-
 #pragma mark The clipboard, lent to an app
 
 NSPasteboardType const BloodcastPutBack = @"io.github.chloevpin.bloodcast.put-back";
@@ -165,7 +152,7 @@ static NSString *copy_there(pid_t pid, CGKeyCode key, CFAbsoluteTime latest) {
     if (CFAbsoluteTimeGetCurrent() > latest || pb.changeCount != count) return nil;
     g_lent_at = count;
     g_lent = stamp;
-    press_copy(pid, key);
+    bloodcast_press_command(key, pid);
     CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
     for (; pb.changeCount == count && CFAbsoluteTimeGetCurrent() - start < kCopied; usleep(5000));
     if (pb.changeCount == count) {

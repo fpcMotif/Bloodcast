@@ -23,11 +23,13 @@ priv fn lay_file(name: str, text: str) needs { std.sys.Fs } { let _ = try std.sy
 priv fn file_now(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("${tester()}/$name") ?? "(none)" }
 
 /// Everything in the folder, to compare it byte for byte.
-priv fn all_files() -> str needs { std.sys.Fs } {
+priv fn all_files() -> str needs { std.sys.Fs } { files_where(|_| true) }
+
+priv fn files_where(wanted: |str| -> bool) -> str needs { std.sys.Fs } {
     let out = ""
     for dir in [tester(), "${tester()}/snippets"] {
         let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
-        for e in entries { if !(e.kind is .Dir) { out.push("[$dir/${e.name}]${std.sys.Fs.read_text("$dir/${e.name}") ?? "(unreadable)"}") } }
+        for e in entries { if !(e.kind is .Dir) && wanted(e.name) { out.push("[$dir/${e.name}]${std.sys.Fs.read_text("$dir/${e.name}") ?? "(unreadable)"}") } }
     }
     out
 }
@@ -40,7 +42,8 @@ priv fn previewed(text: str) -> Importing needs { std.sys.Fs, std.sys.Env, Nativ
     p
 }
 
-priv fn set_up() needs { std.sys.Fs } {
+priv fn set_up() needs { std.sys.Fs, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/tester")
     let _ = try std.sys.Fs.make_dir_all("${tester()}/snippets")
     lay_file("commands.tsv", "# mine\nGitHub\turl\thttps://github.com\nbroken line\nMaps\turl\thttps://maps.example/?q={query}")
     lay_file("snippets/Address.md", "1 Example Street\n")
@@ -145,7 +148,6 @@ test "names in the file that are alike are kept apart, and the same twice comes 
 @tag("mac")
 test "looking at the preview and leaving it writes nothing" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let before = all_files()
         let p = previewed(SNIPPETS)
@@ -162,7 +164,6 @@ test "looking at the preview and leaving it writes nothing" {
 @tag("mac")
 test "snippets come in with their aliases, and undoing gives back every byte" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let before = all_files()
         let p = previewed(SNIPPETS)
@@ -184,7 +185,6 @@ test "snippets come in with their aliases, and undoing gives back every byte" {
 @tag("mac")
 test "a name that is taken is replaced or kept twice only when chosen" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let before = all_files()
         for c in [Choice.Replace, Choice.Both] {
@@ -213,7 +213,6 @@ test "a name that is taken is replaced or kept twice only when chosen" {
 @tag("mac")
 test "quicklinks join commands.tsv, whose other lines stay as they are" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let before = all_files()
         let p = previewed(LINKS)
@@ -235,7 +234,6 @@ test "quicklinks join commands.tsv, whose other lines stay as they are" {
 @tag("mac")
 test "undoing leaves what was changed since, and loses nothing it had replaced" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let p = previewed(SNIPPETS)
         update_import(mut p, .Pick { row: 1u64, choice: .Replace })
@@ -261,7 +259,6 @@ test "undoing leaves what was changed since, and loses nothing it had replaced" 
 @tag("mac")
 test "files that changed behind the preview are looked at again, and unreadable ones stop it" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let p = previewed(SNIPPETS)
         lay_file("snippets/Greeting.md", "mine now")
@@ -283,7 +280,6 @@ test "files that changed behind the preview are looked at again, and unreadable 
 
 test "the record of an import can't reach files outside of it" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         for name in ["../.zshrc", "snippets/../settings.txt", "settings.txt", "snippets/.x.md", "/etc/hosts"] {
             lay_file("import-undo.json", std.json.encode(UndoFile { version: 2u64, imports: [ImportRecord { what: "x", files: [ChangedFile { name: name.clone(), had: false, before: "", after: "x" }], bound: [] }] }))
@@ -301,7 +297,6 @@ test "the record of an import can't reach files outside of it" {
 @tag("mac")
 test "an import that fails halfway takes back what it wrote" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let before = all_files()
         let p = previewed(LINKS)
@@ -379,7 +374,6 @@ test "the page shows full addresses, and every control on it means something" {
 @tag("mac")
 test "the loop reads, imports and undoes what the page asked for" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         // The first reading makes the settings file.
         let s = State {}
@@ -405,7 +399,6 @@ test "the loop reads, imports and undoes what the page asked for" {
 @tag("mac")
 test "a large export doesn't hold up the window" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let before = all_files()
         let many = ""

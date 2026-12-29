@@ -805,10 +805,12 @@ uint64_t bloodcast_key_code(uint64_t ch, uint64_t cmd, uint64_t fallback) {
     return key_for((UniChar)ch, cmd != 0, (CGKeyCode)fallback);
 }
 
+static UInt32 carbon_mods(uint64_t mods) { return (mods & 1 ? cmdKey : 0) | (mods & 2 ? shiftKey : 0) | (mods & 4 ? optionKey : 0) | (mods & 8 ? controlKey : 0); }
+
 // Whether macOS itself uses a shortcut, such as Cmd+Space for Spotlight. `mods` has Blood's bits: Cmd 1,
 // Shift 2, Option 4, Control 8.
 uint64_t bloodcast_shortcut_taken(uint64_t code, uint64_t mods) {
-    UInt32 want = (mods & 1 ? cmdKey : 0) | (mods & 2 ? shiftKey : 0) | (mods & 4 ? optionKey : 0) | (mods & 8 ? controlKey : 0);
+    UInt32 want = carbon_mods(mods);
     CFArrayRef list = NULL;
     if (CopySymbolicHotKeys(&list) != noErr || !list) return 0;
     for (NSDictionary *k in (__bridge_transfer NSArray *)list) {
@@ -824,9 +826,8 @@ uint64_t bloodcast_shortcut_by_hand(void) { return 0; }
 // Whether another app keeps a shortcut for itself, so that macOS would accept it here and never deliver it. An
 // app that merely has the same one can't be noticed: then both answer.
 uint64_t bloodcast_shortcut_kept(uint64_t code, uint64_t mods) {
-    UInt32 with = (mods & 1 ? cmdKey : 0) | (mods & 2 ? shiftKey : 0) | (mods & 4 ? optionKey : 0) | (mods & 8 ? controlKey : 0);
     EventHotKeyRef ref = NULL;
-    OSStatus said = RegisterEventHotKey((UInt32)code, with, (EventHotKeyID){'BLtr', 1}, GetApplicationEventTarget(), kEventHotKeyExclusive, &ref);
+    OSStatus said = RegisterEventHotKey((UInt32)code, carbon_mods(mods), (EventHotKeyID){'BLtr', 1}, GetApplicationEventTarget(), kEventHotKeyExclusive, &ref);
     if (ref) UnregisterEventHotKey(ref);
     return said == eventHotKeyExistsErr;
 }
@@ -1509,9 +1510,8 @@ uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
     EventTypeSpec kind = {kEventClassKeyboard, kEventHotKeyPressed};
     if (g_key_count == MAX_KEYS) return 0;
     if (!g_key_handler && InstallApplicationEventHandler(key_pressed, 1, &kind, NULL, &g_key_handler) != noErr) return 0;
-    UInt32 with = (mods & 1 ? cmdKey : 0) | (mods & 2 ? shiftKey : 0) | (mods & 4 ? optionKey : 0) | (mods & 8 ? controlKey : 0);
     EventHotKeyID number = {'BLcr', (UInt32)which};
-    if (RegisterEventHotKey((UInt32)code, with, number, GetApplicationEventTarget(), 0, &g_keys[g_key_count]) != noErr) return 0;
+    if (RegisterEventHotKey((UInt32)code, carbon_mods(mods), number, GetApplicationEventTarget(), 0, &g_keys[g_key_count]) != noErr) return 0;
     g_key_count++;
     return 1;
 }

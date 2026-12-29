@@ -9,7 +9,6 @@
 #import <ApplicationServices/ApplicationServices.h>
 #include <stdatomic.h>
 
-int64_t bloodcast_target(void);
 uint64_t bloodcast_can_paste(void);
 void bloodcast_tell(const uint8_t *text, size_t len);
 

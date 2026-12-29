@@ -668,19 +668,16 @@ priv fn plain_label(s: State, item: ResultItem) -> str {
     if label.ends_with("…") { "Run" } else { label }
 }
 
+priv fn yes_no(move title: str, move about: Option<ResultItem>, move label: str, move act: MenuAct) -> Menu {
+    Menu { open: true, asks: true, about, title, items: [MenuItem { label: "Cancel", act: .Close }, MenuItem { label, act, danger: true }] }
+}
+
 priv fn open_confirm(mut s: State, item: ResultItem, from: Option<(f32, f32)>) {
     let title = item.title.clone()
     s.pointer = Pointer {}
-    s.menu = Menu {
-        open: true
-        asks: true
-        about: .Some(item.clone())
-        title: if title == "Empty Trash" { "Empty the Trash for good?" } else if item.kind is .Command { "${plain_label(s, item)} $title now?" } else if process_of(s, item) is .Some(p) { "${primary_label(s, item)} ${told_apart(s, p)} now?" } else if item.kind is .Timer { "${primary_label(s, item)} $title now?" } else if is_asking(s) { "${plain_label(s, item)} ${s.asking.what.name} now?" } else { "${title.replace(" Out", " out").replace(" Down", " down")} now?" }
-        items: [
-            MenuItem { label: "Cancel", act: .Close }
-            MenuItem { label: if item.kind is .Command | .Fallback | .Process | .Timer { if primary_label(s, item).ends_with("…") { "Go On" } else { primary_label(s, item) } } else { title.clone() }, act: .Run(action_of(s, item)), danger: true }
-        ]
-    }
+    let asked = if title == "Empty Trash" { "Empty the Trash for good?" } else if item.kind is .Command { "${plain_label(s, item)} $title now?" } else if process_of(s, item) is .Some(p) { "${primary_label(s, item)} ${told_apart(s, p)} now?" } else if item.kind is .Timer { "${primary_label(s, item)} $title now?" } else if is_asking(s) { "${plain_label(s, item)} ${s.asking.what.name} now?" } else { "${title.replace(" Out", " out").replace(" Down", " down")} now?" }
+    let label = if item.kind is .Command | .Fallback | .Process | .Timer { if primary_label(s, item).ends_with("…") { "Go On" } else { primary_label(s, item) } } else { title.clone() }
+    s.menu = yes_no(asked, .Some(item.clone()), label, .Run(action_of(s, item)))
     place_menu(mut s, from)
 }
 
@@ -1190,23 +1187,13 @@ priv fn pick(mut s: State, index: u64) {
             more_time(mut s, id, secs)
             let _ = follow(mut s, it)
         }
-        .AskFirst { question, act } => {
-            s.menu = Menu {
-                open: true, asks: true, about: item.clone(), title: question.clone()
-                items: [MenuItem { label: "Cancel", act: .Close }, MenuItem { label: choice.label.clone(), act: .Run(act.clone()), danger: true }]
-            }
+        .AskFirst { question: asked, act } => {
+            s.menu = yes_no(asked.clone(), item.clone(), choice.label.clone(), .Run(act.clone()))
             place_menu(mut s, from)
         }
         .AskClear => {
-            s.menu = Menu {
-                open: true
-                asks: true
-                title: if pin_count(s.clipboard) > 0u64 { "Clear all but pinned copies?" } else { "Clear all clipboard history?" }
-                items: [
-                    MenuItem { label: "Cancel", act: .Close }
-                    MenuItem { label: "Clear History", act: .ClearClips, danger: true }
-                ]
-            }
+            let asked = if pin_count(s.clipboard) > 0u64 { "Clear all but pinned copies?" } else { "Clear all clipboard history?" }
+            s.menu = yes_no(asked, .None, "Clear History", .ClearClips)
             place_menu(mut s, from)
         }
         .ClearClips => {

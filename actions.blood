@@ -17,10 +17,10 @@ fn put_on_clipboard(mut s: State, mut sh: ui.Window, text: str) needs { ui.Windo
 }
 
 /// The same for a copied picture or a file, which is on the clipboard already when `ok`.
-fn was_copied(mut s: State, ok: bool, problem: str) needs { Native } {
+fn was_copied(mut s: State, ok: bool, problem: str, paste: bool) needs { Native } {
     if ok { s.clip_stamp = Native.clipboard_stamp() }
     finish(mut s, ok, problem)
-    s.want_paste = false
+    s.want_paste = paste && s.want_hide
 }
 
 /// What to call something that is opened, in a message.
@@ -39,7 +39,11 @@ priv fn name_of(s: State, what: str) -> str {
 /// What to say when a file is gone. A long name would push the reason off the end of the line.
 pub fn gone(path: str) -> str { "${head_of(open_name(path), 60u64)} is not there any more" }
 
+/// Whether `path` is one of the user's own files, or their folder.
+fn is_own(s: State, path: str) -> bool { s.own_dir.len() > 0u64 && path.starts_with(s.own_dir) }
+
 fn open_thing(mut s: State, what: str, as_text: bool) needs { Native } {
+    if is_own(s, what) { s.edited = true }
     let name = name_of(s, what)
     let run = Native.open(if as_text { 1u64 } else { 0u64 }, what)
     if run > 0u64 { started(mut s, run, name, .Opening) }
@@ -174,9 +178,6 @@ fn save_link(mut s: State, name: str, link: str) needs { std.sys.Fs, std.sys.Env
     say(mut s, "Saved as “$name”")
 }
 
-/// Whether `path` is one of the user's own files, or their folder.
-fn is_own(s: State, path: str) -> bool { s.own_dir.len() > 0u64 && path.starts_with(s.own_dir) }
-
 fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Random } {
     match move act {
         // Views are opened, and questions asked, by `update` itself.
@@ -195,16 +196,10 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
             put_on_clipboard(mut s, mut sh, text)
             s.want_paste = s.want_hide
         }
-        .CopyPicture(id) => was_copied(mut s, Native.picture_copy(id) == 1u64, "The image is not there any more"),
-        .PastePicture(id) => {
-            was_copied(mut s, Native.picture_copy(id) == 1u64, "The image is not there any more")
-            s.want_paste = s.want_hide
-        }
-        .CopyFile(path) => was_copied(mut s, Native.file_copy(path) == 1u64, gone(path)),
-        .PasteFile(path) => {
-            was_copied(mut s, Native.file_copy(path) == 1u64, gone(path))
-            s.want_paste = s.want_hide
-        }
+        .CopyPicture(id) => was_copied(mut s, Native.picture_copy(id) == 1u64, "The image is not there any more", false),
+        .PastePicture(id) => was_copied(mut s, Native.picture_copy(id) == 1u64, "The image is not there any more", true),
+        .CopyFile(path) => was_copied(mut s, Native.file_copy(path) == 1u64, gone(path), false),
+        .PasteFile(path) => was_copied(mut s, Native.file_copy(path) == 1u64, gone(path), true),
         .OpenWith { path, app } => finish(mut s, Native.open_with(path, app) == 1u64, gone(path)),
         .Trash(path) => {
             if Native.trash(path) == 1u64 {
@@ -224,14 +219,8 @@ fn execute_action(mut s: State, mut sh: ui.Window, move act: Action) needs { ui.
             s.pane.show = true
             s.pane.want_paste = true
         }
-        .Open(what) => {
-            if is_own(s, what) { s.edited = true }
-            open_thing(mut s, what, false)
-        }
-        .Edit(path) => {
-            if is_own(s, path) { s.edited = true }
-            open_thing(mut s, path, true)
-        }
+        .Open(what) => open_thing(mut s, what, false),
+        .Edit(path) => open_thing(mut s, path, true),
         .RunShell(cmd) => {
             // Copied is what it says, and not what it complains of.
             let run = Native.run(if cmd.users { 1u64 } else { 0u64 }, match cmd.printed { .Dropped => 0u64, .Copied => 1u64, .Shown => 2u64 }, cmd.command)
@@ -391,11 +380,6 @@ fn register(mut sh: ui.Window, id: u32, text: str) -> bool needs { ui.WindowHost
 fn drop_hotkeys(mut s: State, mut sh: ui.Window) needs { ui.WindowHost } {
     if !s.sandbox { for i in 0..s.bound.len() + 1u64 { let _ = sh.unregister_hotkey(HOTKEY_ID + i.to_u32()) } }
     s.bound.clear()
-}
-
-/// A shortcut's modifiers as the native side counts them.
-fn mods_of(hk: Hotkey) -> u64 {
-    (if hk.cmd { 1u64 } else { 0u64 }) + (if hk.shift { 2u64 } else { 0u64 }) + (if hk.opt { 4u64 } else { 0u64 }) + (if hk.ctrl { 8u64 } else { 0u64 })
 }
 
 /// Register the shortcut from the settings, or say that there is none, and those of the bindings. When another

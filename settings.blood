@@ -204,6 +204,15 @@ pub fn end_alias(mut s: State) {
     if target.len() > 0u64 { apply_pane(mut s, .SetAlias { target, text }) }
 }
 
+priv fn visit(mut s: State, p: Page) {
+    s.pane.find = ""
+    if p != s.pane.page {
+        s.pane.past.push(s.pane.page)
+        s.pane.future.clear()
+    }
+    s.pane.page = p
+}
+
 priv fn apply_pane(mut s: State, move msg: PaneMsg) {
     let sure = s.pane.sure
     s.pane.sure = .None
@@ -216,29 +225,18 @@ priv fn apply_pane(mut s: State, move msg: PaneMsg) {
     }
     match move msg {
         .Go(p) => {
-            s.pane.find = ""
-            if p != s.pane.page {
-                s.pane.past.push(s.pane.page)
-                s.pane.future.clear()
-            }
-            s.pane.page = p
+            visit(mut s, p)
             settle_bindings(mut s)
         }
         .Back => {
-            let n = s.pane.past.len()
-            if n == 0u64 { return }
-            let to = s.pane.past[n - 1u64]
-            s.pane.past.truncate(n - 1u64)
+            let .Some(to) = (try s.pane.past.pop()).ok() else { return }
             s.pane.future.push(s.pane.page)
             s.pane.find = ""
             s.pane.page = to
             settle_bindings(mut s)
         }
         .Forward => {
-            let n = s.pane.future.len()
-            if n == 0u64 { return }
-            let to = s.pane.future[n - 1u64]
-            s.pane.future.truncate(n - 1u64)
+            let .Some(to) = (try s.pane.future.pop()).ok() else { return }
             s.pane.past.push(s.pane.page)
             s.pane.find = ""
             s.pane.page = to
@@ -363,14 +361,7 @@ priv fn apply_pane(mut s: State, move msg: PaneMsg) {
         }
         .Import(m) => {
             // What was chosen is shown on the Search page.
-            if m is .Read(_) {
-                s.pane.find = ""
-                if !(s.pane.page is .Search) {
-                    s.pane.past.push(s.pane.page)
-                    s.pane.future.clear()
-                    s.pane.page = .Search
-                }
-            }
+            if m is .Read(_) { visit(mut s, .Search) }
             update_import(mut s.pane.importing, move m)
         }
         .Do(act) => s.pane.action = act,
@@ -784,8 +775,7 @@ pub fn pane_event(s: State, key: str, value: str) -> Option<PaneMsg> {
         "alias" => .Some(.SetAlias { target: rest, text: value.clone() })
         "login" => .Some(.Login(value == "1"))
         "switch" => {
-            let all: Vec<Switch> = [.Clipboard, .Commands, .Snippets, .Panes, .System, .Paste, .MenuBar, .Updates, .Currency, .Images, .Files, .ReadScreenshots]
-            for w in all { if w.name() == rest { return .Some(.Flip(w)) } }
+            for w in SWITCHES { if w.name() == rest { return .Some(.Flip(w)) } }
             .None
         }
         "keep" => .Some(.KeepHours(std.num.parse_i64(value) ?? 0))

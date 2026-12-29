@@ -127,8 +127,7 @@ fn carried() -> str needs { Native } {
 
 fn watch_key(id: u32, text: str) needs { Native } {
     let hk = parse_hotkey(text) ?? Hotkey {}
-    let mods = (if hk.cmd { 1u64 } else { 0u64 }) + (if hk.shift { 2u64 } else { 0u64 }) + (if hk.opt { 4u64 } else { 0u64 }) + (if hk.ctrl { 8u64 } else { 0u64 })
-    let _ = Native.watch_key(id.to_u64(), hotkey_code(text, hk).to_u64(), mods)
+    let _ = Native.watch_key(id.to_u64(), hotkey_code(text, hk).to_u64(), mods_of(hk))
 }
 
 /// Carry out the shortcut with this number when that takes no window of ours, and say whether it did.

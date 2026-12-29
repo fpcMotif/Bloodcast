@@ -37,20 +37,13 @@ pub struct DateStyle {
 pub fn style_of(date: str, time: str) -> DateStyle {
     let d = unquoted(date)
     let t = unquoted(time)
-    DateStyle { month_first: (find_byte(d, 77u8) ?? find_byte(d, 76u8) ?? d.len()) < (find_byte(d, 100u8) ?? 0u64), twelve: find_byte(t, 104u8) is .Some(_) || find_byte(t, 75u8) is .Some(_) }
+    DateStyle { month_first: (d.find("M") ?? d.find("L") ?? d.len()) < (d.find("d") ?? 0u64), twelve: t.contains("h") || t.contains("K") }
 }
 
 /// A pattern without the words in it, as in `d 'de' MMMM`.
 priv fn unquoted(pattern: str) -> str {
-    let out = ""
     let parts = pattern.split("'")
-    for i in 0..parts.len() { if i % 2u64 == 0u64 { out.push(parts[i]) } }
-    out
-}
-
-priv fn find_byte(text: str, b: u8) -> Option<u64> {
-    for i in 0..text.len() { if text.byte(i) == b { return .Some(i) } }
-    .None
+    std.text.join([parts[i].clone() for i in 0..parts.len() if i % 2u64 == 0u64], "")
 }
 
 @derive(Copy, Eq)

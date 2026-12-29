@@ -55,7 +55,12 @@ pub fn clipboard_push(mut items: Vec<Clip>, move clip: Clip) {
         if clip.from.len() == 0u64 { clip.from = c.from.clone() }
     }
     items.retain(|c| !c.same(clip))
-    let _ = try items.insert(0u64, move clip)
+    items.push(move clip)
+    let i = items.len() - 1u64
+    while i > 0u64 {
+        items.swap(i, i - 1u64)
+        i -= 1u64
+    }
     let loose: u64 = 0
     items.retain { c =>
         if c.pin == 0u64 { loose += 1u64 }

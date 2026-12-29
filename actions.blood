@@ -17,7 +17,7 @@ fn put_on_clipboard(mut s: State, mut sh: ui.Window, text: str) needs { ui.Windo
 }
 
 /// The same for a copied picture or a file, which is on the clipboard already when `ok`.
-fn was_copied(mut s: State, ok: bool, problem: str, paste: bool) needs { Native } {
+priv fn was_copied(mut s: State, ok: bool, problem: str, paste: bool) needs { Native } {
     if ok { s.clip_stamp = Native.clipboard_stamp() }
     finish(mut s, ok, problem)
     s.want_paste = paste && s.want_hide

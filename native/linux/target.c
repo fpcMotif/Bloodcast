@@ -463,14 +463,7 @@ void bloodcast_ask_around(void) { bloodcast_on_main(ask_now, NULL); }
 // Writes that answer, once: a line with 1 when Bloodcast may paste, else 0, a tab and `bloodcast_window_powers`, then
 // the desktop file of each running app. Returns the length, or 0 while there is nothing new. When `out` is too small it
 // only returns the length.
-uint64_t bloodcast_around(uint8_t *out, size_t cap) {
-    size_t need = around.data ? strlen(around.data) : 0;
-    if (!need || cap < need) return need;
-    memcpy(out, around.data, need);
-    free(around.data);
-    around = (Text){};
-    return need;
-}
+uint64_t bloodcast_around(uint8_t *out, size_t cap) { return bloodcast_take_listed(&around.data, out, cap); }
 
 // Asks the windows of one process to close, which can still ask what to do with unsaved work. Returns whether it has any.
 bool bloodcast_close_windows_of(int64_t pid) {

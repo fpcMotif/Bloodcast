@@ -50,17 +50,11 @@ static void forget(void) {
     g_count = 0;
 }
 
-static uint64_t put(const char *text, size_t n, uint8_t *out, size_t cap) {
-    if (n > cap) return 0;
-    memcpy(out, text, n);
-    return n;
-}
-
 // Writes the window in front, then the usable part of each display. The first line is empty when there is no window.
 uint64_t bloodcast_window_front(uint8_t *out, size_t cap) {
     struct box rooms[MAX_ROOMS];
     size_t n = 0, at = look(rooms, &n);
-    char text[2048];
+    char text[2048] = "";
     int len = 0;
     if (at < g_count) {
         const struct window *w = &g_seen[at];
@@ -70,15 +64,15 @@ uint64_t bloodcast_window_front(uint8_t *out, size_t cap) {
         len += snprintf(text + len, sizeof text - (size_t)len, "\n%lld\t%lld\t%lld\t%lld", (long long)rooms[i].x, (long long)rooms[i].y, (long long)rooms[i].w, (long long)rooms[i].h);
     }
     forget();
-    return put(text, (size_t)len, out, cap);
+    return bloodcast_put_text(text, out, cap);
 }
 
 uint64_t bloodcast_window_move(uint64_t id, int64_t x, int64_t y, int64_t w, int64_t h, uint8_t *out, size_t cap) {
     struct box to = {x, y, w, h};
     if (!id || id != g_front || !desktop()->move(id, &to)) return 0;
     char text[100];
-    int n = snprintf(text, sizeof text, "%lld\t%lld\t%lld\t%lld", (long long)to.x, (long long)to.y, (long long)to.w, (long long)to.h);
-    return put(text, (size_t)n, out, cap);
+    snprintf(text, sizeof text, "%lld\t%lld\t%lld\t%lld", (long long)to.x, (long long)to.y, (long long)to.w, (long long)to.h);
+    return bloodcast_put_text(text, out, cap);
 }
 
 // Minimizes the window in front (0), takes it into or out of full screen (1), gives it back to a desktop that arranges
@@ -114,15 +108,17 @@ void bloodcast_windows_ask(void) {
     bloodcast_wake_loop();
 }
 
-uint64_t bloodcast_windows_found(uint8_t *out, size_t cap) {
-    if (!g_listed) return 0;
-    size_t need = strlen(g_listed);
+uint64_t bloodcast_take_listed(char **text, uint8_t *out, size_t cap) {
+    if (!*text) return 0;
+    size_t need = strlen(*text);
     if (cap < need) return need;
-    memcpy(out, g_listed, need);
-    free(g_listed);
-    g_listed = NULL;
+    memcpy(out, *text, need);
+    free(*text);
+    *text = NULL;
     return need;
 }
+
+uint64_t bloodcast_windows_found(uint8_t *out, size_t cap) { return bloodcast_take_listed(&g_listed, out, cap); }
 
 void bloodcast_windows_forget(void) {
     free(g_listed);

@@ -55,12 +55,7 @@ pub fn clipboard_push(mut items: Vec<Clip>, move clip: Clip) {
         if clip.from.len() == 0u64 { clip.from = c.from.clone() }
     }
     items.retain(|c| !c.same(clip))
-    items.push(move clip)
-    let i = items.len() - 1u64
-    while i > 0u64 {
-        items.swap(i, i - 1u64)
-        i -= 1u64
-    }
+    let _ = try items.insert(0u64, move clip)
     let loose: u64 = 0
     items.retain { c =>
         if c.pin == 0u64 { loose += 1u64 }
@@ -86,11 +81,7 @@ priv fn pinned_bytes(items: Vec<Clip>) -> u64 {
     sum
 }
 
-pub fn pin_count(items: Vec<Clip>) -> u64 {
-    let n: u64 = 0
-    for c in items { if c.pin > 0u64 { n += 1u64 } }
-    n
-}
+pub fn pin_count(items: Vec<Clip>) -> u64 { items.count(|c| c.pin > 0u64) }
 
 /// Pin the copy at `at` after the ones that are pinned, or take its pin away. Returns why that can't be done, or
 /// `""`.

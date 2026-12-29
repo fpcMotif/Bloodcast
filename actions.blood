@@ -364,11 +364,7 @@ fn poll_clipboard(mut s: State) -> bool needs { Native, std.sys.Clock } {
     false
 }
 
-fn picture_count(s: State) -> u64 {
-    let n: u64 = 0
-    for c in s.clipboard { if c.image.id != 0u64 { n += 1u64 } }
-    n
-}
+fn picture_count(s: State) -> u64 { s.clipboard.count(|c| c.image.id != 0u64) }
 
 /// Let go of the pictures that are not in the history any more.
 fn keep_pictures(mut s: State) needs { Native } {

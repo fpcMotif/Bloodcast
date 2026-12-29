@@ -56,11 +56,7 @@ priv fn is_target(target: str) -> bool {
     false
 }
 
-pub fn shortcut_count(bindings: Vec<Binding>) -> u64 {
-    let n: u64 = 0
-    for b in bindings { if b.shortcut.len() > 0u64 { n += 1u64 } }
-    n
-}
+pub fn shortcut_count(bindings: Vec<Binding>) -> u64 { bindings.count(|b| b.shortcut.len() > 0u64) }
 
 /// Read the bindings. The first line to use an alias or a shortcut keeps it, and `launcher` is the shortcut
 /// that opens Bloodcast. What makes no sense is left out and adds a line to `problems`; the rest of its line

@@ -985,13 +985,10 @@ pub fn second_label(s: State, item: ResultItem) -> str {
 
 /// Let the user choose what kind of thing the view shows. The menu hangs from the button in the header.
 priv fn open_filter(mut s: State) {
-    let items: Vec<MenuItem> = []
-    let at: u64 = 0
-    for f in filters(s.mode) {
-        if f.0 == s.only { at = items.len() }
-        items.push(MenuItem { label: f.1.clone(), act: .Only(f.0.clone()) })
-    }
-    if items.len() == 0u64 { return }
+    let kinds = filters(s.mode)
+    if kinds.len() == 0u64 { return }
+    let at = kinds.find_index(|f| f.0 == s.only) ?? 0u64
+    let items: Vec<MenuItem> = [MenuItem { label: f.1.clone(), act: .Only(f.0.clone()) } for f in kinds]
     s.pointer = Pointer {}
     s.menus += 1
     s.menu = Menu { open: true, title: if s.mode is .Processes { "Sort" } else { "Show" }, items, sel: at, keys: "⌘P", x: WIN_W - 20.0 - VIEWS_W - 10.0 - MENU_W, y: HEADER_H - 6.0 }
@@ -1483,12 +1480,7 @@ pub fn expire_clips(mut s: State) {
 
 /// Take a new app list. Nothing moves when it is the same as before.
 pub fn take_apps(mut s: State, move apps: Vec<AppEntry>) {
-    let same = apps.len() == s.apps.len()
-    for i in 0..apps.len() {
-        if !same { break }
-        same = apps[i].path == s.apps[i].path
-    }
-    if same { return }
+    if [a.path.clone() for a in apps] == [a.path.clone() for a in s.apps] { return }
     s.apps = move apps
     rebuild_around(mut s)
     s.dirty = true

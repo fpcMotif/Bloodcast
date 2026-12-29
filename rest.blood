@@ -22,17 +22,12 @@ pub fn pack(s: State) -> str {
 priv fn cut_line(text: str, at: u64) -> Option<(Vec<str>, u64)> {
     for i in at..text.len() {
         if text.byte(i) != 10u8 { continue }
-        let line = text[at..i].clone()
-        let parts: Vec<str> = []
-        for part in line.split("\t") { parts.push(part.clone()) }
-        return .Some((move parts, i + 1u64))
+        return .Some((text[at..i].clone().split("\t"), i + 1u64))
     }
     .None
 }
 
-priv fn number(text: str) -> Option<i64> {
-    try { .Some(std.text.parse_i64(text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
-}
+priv fn number(text: str) -> Option<i64> { (try std.text.parse_i64(text)).ok() }
 
 /// Take over what `pack` wrote. Returns false, and changes nothing, when it is damaged.
 pub fn unpack(mut s: State, text: str) -> bool {
@@ -44,20 +39,12 @@ pub fn unpack(mut s: State, text: str) -> bool {
     if head.0.len() < 4u64 || head.0.len() == 5u64 || head.0.len() > 12u64 { return false }
     let moved: Vec<Moved> = []
     if head.0.len() > 6u64 && !read_moved(head.0[6], mut moved) { return false }
-    let awake: i64 = 0
-    if head.0.len() > 7u64 {
-        let .Some(until) = number(head.0[7]) else { return false }
-        awake = until
-    }
+    let .Some(awake) = if head.0.len() > 7u64 { number(head.0[7]) } else { Option.Some(0i64) } else { return false }
     let timers: Vec<Timer> = []
     if head.0.len() > 8u64 && !read_timers(head.0[8], mut timers) { return false }
     let rung: Vec<Timer> = []
     if head.0.len() > 9u64 && !read_timers(head.0[9], mut rung) { return false }
-    let passed: i64 = 0
-    if head.0.len() > 10u64 {
-        let .Some(left) = number(head.0[10]) else { return false }
-        passed = left
-    }
+    let .Some(passed) = if head.0.len() > 10u64 { number(head.0[10]) } else { Option.Some(0i64) } else { return false }
     let .Some(stamp) = number(head.0[0]) else { return false }
     let .Some(ask_at) = number(head.0[2]) else { return false }
     let at = head.1

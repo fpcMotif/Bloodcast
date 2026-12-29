@@ -410,19 +410,8 @@ pub fn with_command(text: str, c: CommandEntry) -> str {
 
 /// Percent-encode `text` for use inside a URL query.
 pub fn url_encode(text: str) -> str {
-    let hex = "0123456789ABCDEF"
     let out = ""
-    for i in 0..text.len() {
-        let b = text.byte(i)
-        let plain = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 45u8 || b == 46u8 || b == 95u8 || b == 126u8
-        if plain {
-            std.text.push_byte(mut out, b & 127u8)
-        } else {
-            out.push("%")
-            std.text.push_byte(mut out, hex.byte((b / 16u8).to_u64()) & 127u8)
-            std.text.push_byte(mut out, hex.byte((b % 16u8).to_u64()) & 127u8)
-        }
-    }
+    std.enc.push_percent(mut out, text, .Component)
     out
 }
 

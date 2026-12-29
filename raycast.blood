@@ -338,20 +338,8 @@ pub fn is_runnable(path: str) -> bool {
 
 /// `text` with its `%20` and the like put back, or `None` when that gives no text.
 priv fn percent_decoded(text: str) -> Option<str> {
-    let out: Vec<u8> = []
-    let i: u64 = 0
-    while i < text.len() {
-        if text.byte(i) == 37u8 {
-            if i + 2u64 >= text.len() { return .None }
-            let .Some(b) = (try std.text.from_hex(text[i + 1u64..i + 3u64])).ok() else { return .None }
-            out.push(b[0u64])
-            i += 3u64
-        } else {
-            out.push(text.byte(i))
-            i += 1u64
-        }
-    }
-    (try std.text.from_utf8_slice(out)).ok()
+    let out = ""
+    if (try std.enc.push_percent_decode(mut out, text)) is .Err { .None } else { .Some(out) }
 }
 
 /// The path in a `file:` address, or `None` when it is on another computer or makes no sense.

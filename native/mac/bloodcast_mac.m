@@ -953,9 +953,9 @@ void bloodcast_ring(const uint8_t *text, size_t len) {
 
 static double to_linear(double c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
 
-static CGContextRef bitmap(uint8_t *px, size_t side) {
+CGContextRef bloodcast_bitmap(uint8_t *px, size_t w, size_t h) {
     CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(px, side, side, 8, side * 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGContextRef c = CGBitmapContextCreate(px, w, h, 8, w * 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(cs);
     return c;
 }
@@ -994,7 +994,7 @@ static NSData *icon_coverage(NSString *name, double pt, double scale, size_t sid
     double best_score = -1.0;
     for (int step = 0; step < 16; step++) {
         NSMutableData *px = [NSMutableData dataWithLength:side * side * 4];
-        CGContextRef c = bitmap(px.mutableBytes, side);
+        CGContextRef c = bloodcast_bitmap(px.mutableBytes, side, side);
         if (!c) return nil;
         double x = floor((side - size.width) / 2.0) + (step % 4) * 0.25, y = floor((side - size.height) / 2.0) + (step / 4) * 0.25;
         draw_image(c, image, NSMakeRect(x, y, size.width, size.height));
@@ -1567,7 +1567,7 @@ static void make_file_icon(NSString *path, size_t side, void (^done)(NSData *)) 
     dispatch_async(q, ^{
         @autoreleasepool {
             NSMutableData *px = [NSMutableData dataWithLength:side * side * 4];
-            CGContextRef c = bitmap(px.mutableBytes, side);
+            CGContextRef c = bloodcast_bitmap(px.mutableBytes, side, side);
             if (c) draw_image(c, [NSWorkspace.sharedWorkspace iconForFile:path], NSMakeRect(0, 0, side, side));
             CGContextRelease(c);
             done(px);
@@ -1584,7 +1584,7 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
     if (kept) { done(kept); return; }
     size_t side = (size_t)lround(pt * scale);
     make_file_icon(path, side, ^(NSData *px) {
-        CGContextRef c = bitmap((uint8_t *)px.bytes, side);
+        CGContextRef c = bloodcast_bitmap((uint8_t *)px.bytes, side, side);
         CGImageRef i = c ? CGBitmapContextCreateImage(c) : NULL;
         CGContextRelease(c);
         if (!i) return;
@@ -1637,8 +1637,8 @@ static NSString *icon_path(NSString *name) {
 }
 
 // Premultiplied pixels as straight ones.
-static void straighten(uint8_t *px, size_t side) {
-    for (size_t i = 0; i < side * side; i++) {
+void bloodcast_straighten(uint8_t *px, size_t count) {
+    for (size_t i = 0; i < count; i++) {
         uint8_t *p = px + i * 4;
         if (p[3] > 0 && p[3] < 255) for (int k = 0; k < 3; k++) p[k] = (uint8_t)MIN(255, (p[k] * 255 + p[3] / 2) / p[3]);
     }
@@ -1694,7 +1694,7 @@ uint64_t bloodcast_draw_icon(uint64_t kind, uint64_t wait, float box, float pt, 
         NSData *px = file_icon(icon_path(n), side, wait);
         if (!px) return UINT64_MAX;
         memcpy(out, px.bytes, px.length);
-        straighten(out, side);
+        bloodcast_straighten(out, side * side);
         return side;
     }
 }
@@ -1729,7 +1729,7 @@ void bloodcast_check_icons(void) {
             NSData *was = [NSData dataWithBytes:px.bytes length:px.length];
             make_file_icon(icon_path(name), side, ^(NSData *is) {
                 NSMutableData *now = [is mutableCopy];
-                straighten(now.mutableBytes, side);
+                bloodcast_straighten(now.mutableBytes, side * side);
                 if ([now isEqualToData:was]) return;
                 dispatch_async(dispatch_get_main_queue(), ^{ g_outdated = true; bloodcast_wake_loop(); });
             });

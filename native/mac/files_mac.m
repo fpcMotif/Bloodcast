@@ -516,9 +516,7 @@ static NSMutableSet<NSString *> *g_making;
 
 static void fill_thumb(CGImageRef image, double w, double h, double scale, double radius, uint8_t *out) {
     size_t pw = (size_t)lround(w * scale), ph = (size_t)lround(h * scale);
-    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(out, pw, ph, 8, pw * 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(cs);
+    CGContextRef c = bloodcast_bitmap(out, pw, ph);
     if (!c) return;
     double iw = CGImageGetWidth(image), ih = CGImageGetHeight(image), by = MIN(MIN(pw / iw, ph / ih), scale);
     double dw = MAX(1, round(iw * by)), dh = MAX(1, round(ih * by));
@@ -533,10 +531,7 @@ static void fill_thumb(CGImageRef image, double w, double h, double scale, doubl
     CGContextRestoreGState(c);
     CGPathRelease(round_);
     CGContextRelease(c);
-    for (size_t i = 0; i < pw * ph; i++) {
-        uint8_t *p = out + i * 4;
-        if (p[3] > 0 && p[3] < 255) for (int k = 0; k < 3; k++) p[k] = (uint8_t)MIN(255, (p[k] * 255 + p[3] / 2) / p[3]);
-    }
+    bloodcast_straighten(out, pw * ph);
 }
 
 // Draws the picture of a file, or of the kept picture `#number`, into a box of `w` x `h` points at `scale`, as

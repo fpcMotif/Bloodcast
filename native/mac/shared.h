@@ -35,6 +35,8 @@ uint64_t bloodcast_texts_unread(void);
 void bloodcast_whole_letters(void);
 // The emoji `text` in the middle of a square, see native/mac/emoji.m.
 uint64_t bloodcast_emoji_draw(NSString *text, float box, float pt, float scale, uint8_t *out, size_t cap);
+CGContextRef bloodcast_bitmap(uint8_t *px, size_t w, size_t h) CF_RETURNS_RETAINED;
+void bloodcast_straighten(uint8_t *px, size_t count);
 // The path of the running program.
 const char *bloodcast_self_path(void);
 // Whether the user is choosing a colour from the screen, see system.m.

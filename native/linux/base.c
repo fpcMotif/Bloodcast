@@ -239,11 +239,7 @@ void bloodcast_wake_loop(void) {
 
 void bloodcast_on_main(void (*run)(void *), void *data) {
     pthread_mutex_lock(&tasks_lock);
-    if (task_count == task_cap) {
-        task_cap = task_cap ? task_cap * 2 : 16;
-        tasks = realloc(tasks, task_cap * sizeof *tasks);
-        if (!tasks) abort();
-    }
+    MAKE_ROOM(tasks, task_count, task_cap, 16);
     tasks[task_count++] = (Task){ run, data };
     pthread_mutex_unlock(&tasks_lock);
     ring();
@@ -252,11 +248,7 @@ void bloodcast_on_main(void (*run)(void *), void *data) {
 void bloodcast_watch(int fd, void (*ready)(void *), void *data) {
     if (fd < 0) return;
     bloodcast_unwatch(fd);
-    if (watch_count == watch_cap) {
-        watch_cap = watch_cap ? watch_cap * 2 : 32;
-        watches = realloc(watches, (size_t)watch_cap * sizeof *watches);
-        if (!watches) abort();
-    }
+    MAKE_ROOM(watches, watch_count, watch_cap, 32);
     watches[watch_count++] = (Watch){ fd, { ready, data } };
 }
 
@@ -269,11 +261,7 @@ void bloodcast_unwatch(int fd) {
 }
 
 unsigned bloodcast_after(uint32_t ms, void (*due)(void *), void *data) {
-    if (timer_count == timer_cap) {
-        timer_cap = timer_cap ? timer_cap * 2 : 16;
-        timers = realloc(timers, (size_t)timer_cap * sizeof *timers);
-        if (!timers) abort();
-    }
+    MAKE_ROOM(timers, timer_count, timer_cap, 16);
     if (!++last_timer) last_timer = 1;
     timers[timer_count++] = (Timer){ last_timer, bloodcast_now_ns() + ms * 1000000ull, { due, data } };
     return last_timer;
@@ -397,11 +385,7 @@ static void *worker(void *unused) {
 
 void bloodcast_in_background(void (*run)(void *), void *data) {
     pthread_mutex_lock(&work_lock);
-    if (work_count == work_cap) {
-        work_cap = work_cap ? work_cap * 2 : 16;
-        work = realloc(work, work_cap * sizeof *work);
-        if (!work) abort();
-    }
+    MAKE_ROOM(work, work_count, work_cap, 16);
     work[work_count++] = (Task){ run, data };
     pthread_t thread;
     if (!working && pthread_create(&thread, NULL, worker, NULL) == 0) {

@@ -38,6 +38,14 @@ typedef struct {
 void bloodcast_add(Text *t, const char *more);
 void bloodcast_add_bytes(Text *t, const void *more, size_t len);
 
+#define MAKE_ROOM(all, count, cap, first) do { \
+    if ((count) == (cap)) { \
+        (cap) = (cap) ? (cap) * 2 : (first); \
+        (all) = realloc((all), (size_t)(cap) * sizeof *(all)); \
+        if (!(all)) abort(); \
+    } \
+} while (0)
+
 // The whole of a small file, or NULL. To free.
 char *bloodcast_read_file(const char *path, size_t *len);
 // A line of our own that outlives the session, by its name: reads it, to free, or writes it, or with NULL drops it.

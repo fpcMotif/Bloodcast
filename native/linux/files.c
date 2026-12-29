@@ -44,21 +44,13 @@ static uint32_t add_name(Index *x, const char *name) {
 }
 
 static uint32_t add_folder(Index *x, const char *name, uint32_t parent) {
-    if (x->folder_count == x->folder_cap) {
-        x->folder_cap = x->folder_cap ? x->folder_cap * 2 : 1024;
-        x->folders = realloc(x->folders, x->folder_cap * sizeof *x->folders);
-        if (!x->folders) abort();
-    }
+    MAKE_ROOM(x->folders, x->folder_count, x->folder_cap, 1024);
     x->folders[x->folder_count] = (Folder){ add_name(x, name), parent };
     return x->folder_count++;
 }
 
 static void add_file(Index *x, uint32_t name, uint32_t folder) {
-    if (x->file_count == x->file_cap) {
-        x->file_cap = x->file_cap ? x->file_cap * 2 : 4096;
-        x->files = realloc(x->files, x->file_cap * sizeof *x->files);
-        if (!x->files) abort();
-    }
+    MAKE_ROOM(x->files, x->file_count, x->file_cap, 4096);
     x->files[x->file_count++] = (Entry){ name, folder, NOT_KNOWN };
 }
 
@@ -222,11 +214,7 @@ typedef struct { uint32_t file; double rank; time_t when; char *path; } Hit;
 typedef struct { Hit *all; size_t count, cap; } Hits;
 
 static void add_hit(Hits *h, Hit hit) {
-    if (h->count == h->cap) {
-        h->cap = h->cap ? h->cap * 2 : 512;
-        h->all = realloc(h->all, h->cap * sizeof *h->all);
-        if (!h->all) abort();
-    }
+    MAKE_ROOM(h->all, h->count, h->cap, 512);
     h->all[h->count++] = hit;
 }
 

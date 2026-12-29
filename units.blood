@@ -202,7 +202,7 @@ priv fn number_end(s: str, from: u64) -> u64 {
         let b = s.byte(i)
         let math = (b >= 40u8 && b <= 57u8) || b == 32u8 || b == 94u8
         let signed = i + 1u64 < s.len() && (s.byte(i + 1u64) == 43u8 || s.byte(i + 1u64) == 45u8)
-        let power = i > from && ascii_lower(b) == 101u8 && digit_at(s, i - 1u64) && digit_at(s, i + if signed { 2u64 } else { 1u64 })
+        let power = i > from && std.text.ascii_lower(b) == 101u8 && digit_at(s, i - 1u64) && digit_at(s, i + if signed { 2u64 } else { 1u64 })
         if !math && !power { return i }
     }
     s.len()

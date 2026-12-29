@@ -409,7 +409,7 @@ priv const PIN_SCORE: i64 = 100000
 priv fn add_clipboard(mut out: Vec<ResultItem>, s: State, f: Search) {
     for i in 0..s.clipboard.len() {
         let text = s.clipboard[i].text
-        let .Some(score) = rank(f, text_score(f.q, plain(text)), 0, "") else { continue }
+        let .Some(score) = rank(f, if f.q.len() == 0u64 { 0 } else { text_score(f.q, plain(text)) }, 0, "") else { continue }
         let kind = clip_kind(s.clipboard[i])
         if s.only.len() > 0u64 && kind != s.only { continue }
         let pin = s.clipboard[i].pin

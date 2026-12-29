@@ -46,9 +46,9 @@ test "subtitle matches are penalized below title matches" {
 }
 
 test "ascii case helpers" {
-    assert ascii_lower(65u8) == 97u8
-    assert ascii_lower(122u8) == 122u8
-    assert ascii_lower(45u8) == 45u8
+    assert std.text.ascii_lower(65u8) == 97u8
+    assert std.text.ascii_lower(122u8) == 122u8
+    assert std.text.ascii_lower(45u8) == 45u8
     assert eq_ci("Safari", "safari")
     assert !eq_ci("Safari", "safar")
 }

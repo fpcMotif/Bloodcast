@@ -76,8 +76,8 @@ pub fn by_name(a: str, b: str) -> std.Ordering {
     let y = plain(b)
     let n = if x.len() < y.len() { x.len() } else { y.len() }
     for i in 0..n {
-        let p = ascii_lower(x.byte(i))
-        let q = ascii_lower(y.byte(i))
+        let p = std.text.ascii_lower(x.byte(i))
+        let q = std.text.ascii_lower(y.byte(i))
         if p != q { return if p < q { .Less } else { .Greater } }
     }
     x.len().cmp(y.len())
@@ -347,7 +347,7 @@ priv fn is_host(host: str) -> bool {
             let b = p.byte(i)
             let digit = b >= 48u8 && b <= 57u8
             if !digit { numbers = false }
-            if !(digit || b == 45u8 || b >= 128u8 || (ascii_lower(b) >= 97u8 && ascii_lower(b) <= 122u8)) { return false }
+            if !(digit || b == 45u8 || b >= 128u8 || (std.text.ascii_lower(b) >= 97u8 && std.text.ascii_lower(b) <= 122u8)) { return false }
         }
     }
     if numbers {

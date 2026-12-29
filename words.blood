@@ -136,7 +136,7 @@ pub fn read(query: str) -> Reader {
 
 priv fn lower_word(s: str) -> str {
     let out = ""
-    for c in s.chars() { if c != 39u32 { std.text.push_scalar(mut out, if c < 128u32 { ascii_lower(c.to_u8()).to_u32() } else { c }) } }
+    for c in s.chars() { if c != 39u32 { std.text.push_scalar(mut out, if c < 128u32 { std.text.ascii_lower(c.to_u8()).to_u32() } else { c }) } }
     out
 }
 

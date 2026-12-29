@@ -7,19 +7,8 @@
 /// words, and those outrank a scattered subsequence.
 namespace bloodcast
 
-/// ASCII-lowercase of `b`; other bytes pass through unchanged.
-pub fn ascii_lower(b: u8) -> u8 {
-    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
-}
-
 /// Case-insensitive (ASCII) equality of `a` and `b`.
-pub fn eq_ci(a: str, b: str) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() {
-        if ascii_lower(a.byte(i)) != ascii_lower(b.byte(i)) { return false }
-    }
-    true
-}
+pub fn eq_ci(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a, b) }
 
 /// The unaccented letters of U+00C0 to U+017F, or `.` where there is none.
 priv const BASE_LETTERS: str = "AAAAAA.CEEEEIIII.NOOOOO.OUUUUY..aaaaaa.ceeeeiiii.nooooo.ouuuuy.yAaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIi..JjKk.LlLlLl..LlNnNnNn...OoOoOo..RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZz."
@@ -28,71 +17,39 @@ priv const BASE_LETTERS: str = "AAAAAA.CEEEEIIII.NOOOOO.OUUUUY..aaaaaa.ceeeeiiii
 /// case. Marks that nobody sees are left out: some apps, such as WhatsApp, have one in their name. ASCII
 /// stays as it is, because its capitals tell where words start.
 pub fn plain(text: str) -> str {
-    let ascii = for i in 0..text.len() { if text.byte(i) >= 128u8 { break false } } else { true }
-    if ascii { return text.clone() }
     let out = ""
-    for c in text.chars() {
+    let at: u64 = 0
+    loop {
+        let end = std.bytes.find_non_ascii(text, at, text.len())
+        out.push(text[at..end])
+        if end == text.len() { return out }
+        let c = std.text.decode_char(text, end).c
+        at = end + std.text.decode_char(text, end).len
         // Combining marks follow their letter in names that come from the file system.
         if c >= 0x300u32 && c <= 0x36Fu32 { continue }
         // Soft hyphens, direction marks, joiners and what picks the look of an emoji.
         if c == 0xADu32 || (c >= 0x200Bu32 && c <= 0x200Fu32) || (c >= 0x202Au32 && c <= 0x202Eu32) || (c >= 0x2060u32 && c <= 0x2069u32) || c == 0xFE0Fu32 || c == 0xFEFFu32 { continue }
-        if c == 0xA0u32 || c == 0x202Fu32 {
-            std.text.push_scalar(mut out, 32u32)
-            continue
-        }
-        if c == 0x2018u32 || c == 0x2019u32 {
-            std.text.push_scalar(mut out, 39u32)
-            continue
-        }
-        if c >= 0xC0u32 && c < 0x180u32 {
-            let b = BASE_LETTERS.byte((c - 0xC0u32).to_u64())
-            if b != 46u8 {
-                std.text.push_scalar(mut out, b.to_u32())
-                continue
-            }
-        }
-        std.text.push_scalar(mut out, if c < 128u32 { c } else { std.text.fold_char(c) })
+        let base = if c >= 0xC0u32 && c < 0x180u32 { BASE_LETTERS.byte((c - 0xC0u32).to_u64()) } else { 46u8 }
+        std.text.push_scalar(mut out, if c == 0xA0u32 || c == 0x202Fu32 { 32u32 } else if c == 0x2018u32 || c == 0x2019u32 { 39u32 } else if base != 46u8 { base.to_u32() } else { std.text.fold_char(c) })
     }
-    out
 }
-
-priv fn is_letter_or_digit(b: u8) -> bool { (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) }
 
 /// First byte offset `>= from` where `needle` occurs in `hay`, ignoring ASCII case.
-pub fn find_ci(needle: str, hay: str, from: u64) -> Option<u64> {
-    let m = needle.len()
-    let n = hay.len()
-    if m == 0u64 {
-        if from <= n { return .Some(from) } else { return .None }
-    }
-    if from > n || m > n - from { return .None }
-    let last = n - m
-    let i = from
-    while i <= last {
-        let j: u64 = 0
-        while j < m {
-            if ascii_lower(hay.byte(i + j)) != ascii_lower(needle.byte(j)) { break }
-            j += 1
-        }
-        if j == m { return .Some(i) }
-        i += 1
-    }
-    .None
-}
+pub fn find_ci(needle: str, hay: str, from: u64) -> Option<u64> { (try std.text.find_fold_from(hay, needle, from)).ok() }
 
 /// Whether `pos` starts a new word in `text`: the beginning, after a space or a sign other than an
 /// apostrophe, or at a capital after a small letter or a digit, as in TextEdit and 1Password.
-pub fn is_boundary(text: str, pos: u64) -> bool {
+pub fn is_boundary(text: [u8], pos: u64) -> bool {
     if pos == 0u64 { return true }
     if pos >= text.len() { return false }
-    let prev = text.byte(pos - 1)
-    if prev < 128u8 && !is_letter_or_digit(prev) && prev != 39u8 { return true }
-    let cur = text.byte(pos)
+    let prev = text[pos - 1]
+    if prev < 128u8 && !std.text.is_ascii_alnum(prev) && prev != 39u8 { return true }
+    let cur = text[pos]
     ((prev >= 97u8 && prev <= 122u8) || (prev >= 48u8 && prev <= 57u8)) && cur >= 65u8 && cur <= 90u8
 }
 
 /// Score a scattered in-order subsequence match, or `-1` when `q` is not a subsequence.
-fn subseq_score(q: str, text: str) -> i64 {
+fn subseq_score(q: [u8], text: [u8]) -> i64 {
     let ql = q.len()
     let tl = text.len()
     let qi: u64 = 0
@@ -102,7 +59,7 @@ fn subseq_score(q: str, text: str) -> i64 {
     let last: i64 = -1
     let boundaries: u64 = 0
     while qi < ql && ti < tl {
-        if ascii_lower(q.byte(qi)) == ascii_lower(text.byte(ti)) {
+        if std.text.ascii_lower(q[qi]) == std.text.ascii_lower(text[ti]) {
             if qi == 0u64 { first = ti }
             if is_boundary(text, ti) { boundaries += 1 }
             if last >= 0 {
@@ -126,6 +83,7 @@ fn subseq_score(q: str, text: str) -> i64 {
 
 /// Score a match of every word in `q` on its own, in any order, or `-1`.
 priv fn words_score(q: str, text: str) -> i64 {
+    if !q.contains(" ") { return -1 }
     let words: u64 = 0
     for raw in q.split(" ") {
         let word = raw.trim()
@@ -139,13 +97,13 @@ priv fn words_score(q: str, text: str) -> i64 {
 /// Score `q` as the first letters of the first words in `text`, like "vsc" for Visual Studio Code, or `-1`.
 /// All of the words are better than the start of a later word: "as" is App Store before Migration Assistant.
 /// Some of them are not.
-priv fn initials_score(q: str, text: str) -> i64 {
+priv fn initials_score(q: [u8], text: [u8]) -> i64 {
     if q.len() < 2u64 { return -1 }
     let n: u64 = 0
     for at in 0..text.len() {
-        if !is_boundary(text, at) || (text.byte(at) < 128u8 && !is_letter_or_digit(text.byte(at))) { continue }
+        if !is_boundary(text, at) || (text[at] < 128u8 && !std.text.is_ascii_alnum(text[at])) { continue }
         if n == q.len() { return 660 }
-        if ascii_lower(text.byte(at)) != ascii_lower(q.byte(n)) { return -1 }
+        if std.text.ascii_lower(text[at]) != std.text.ascii_lower(q[n]) { return -1 }
         n += 1u64
     }
     if n == q.len() { 750 } else { -1 }
@@ -193,22 +151,22 @@ pub fn text_score(q: str, text: str) -> i64 {
 }
 
 /// Whether all of `q` from `qi` on stands in `text` from `ti` on, ignoring ASCII case.
-priv fn continues(q: str, qi: u64, text: str, ti: u64) -> bool {
+priv fn continues(q: [u8], qi: u64, text: [u8], ti: u64) -> bool {
     if qi > q.len() || ti > text.len() || q.len() - qi > text.len() - ti { return false }
-    for i in 0..q.len() - qi { if ascii_lower(q.byte(qi + i)) != ascii_lower(text.byte(ti + i)) { return false } }
+    for i in 0..q.len() - qi { if std.text.ascii_lower(q[qi + i]) != std.text.ascii_lower(text[ti + i]) { return false } }
     true
 }
 
 /// Whether a word that starts at `at` in `text` begins with `q`, but for one wrong, extra, missing or
 /// swapped letter. The first letter must be right.
-priv fn nearly_starts(q: str, text: str, at: u64) -> bool {
+priv fn nearly_starts(q: [u8], text: [u8], at: u64) -> bool {
     let i: u64 = 0
-    while i < q.len() && at + i < text.len() && ascii_lower(q.byte(i)) == ascii_lower(text.byte(at + i)) { i += 1 }
+    while i < q.len() && at + i < text.len() && std.text.ascii_lower(q[i]) == std.text.ascii_lower(text[at + i]) { i += 1 }
     if i == 0u64 { return false }
     let t = at + i
     if i == q.len() || continues(q, i + 1u64, text, t + 1u64) || continues(q, i + 1u64, text, t) || continues(q, i, text, t + 1u64) { return true }
     i + 1u64 < q.len() && t + 1u64 < text.len()
-        && ascii_lower(q.byte(i)) == ascii_lower(text.byte(t + 1u64)) && ascii_lower(q.byte(i + 1u64)) == ascii_lower(text.byte(t))
+        && std.text.ascii_lower(q[i]) == std.text.ascii_lower(text[t + 1u64]) && std.text.ascii_lower(q[i + 1u64]) == std.text.ascii_lower(text[t])
         && continues(q, i + 2u64, text, t + 2u64)
 }
 
@@ -216,7 +174,7 @@ priv fn nearly_starts(q: str, text: str, at: u64) -> bool {
 priv const GUESS_FROM: u64 = 5
 
 /// Score a word of `text` that `q` misses by one letter, or `-1`. Both are `plain` already.
-pub fn guess_score(q: str, text: str) -> i64 {
+pub fn guess_score(q: [u8], text: [u8]) -> i64 {
     if q.len() < GUESS_FROM { return -1 }
     for at in 0..text.len() {
         if is_boundary(text, at) && nearly_starts(q, text, at) { return 300 - (if at > 40u64 { 40 } else { at.to_i64() }) }
@@ -225,7 +183,7 @@ pub fn guess_score(q: str, text: str) -> i64 {
 }
 
 /// Whether some word in `text` starts with `q`, ignoring ASCII case.
-pub fn has_word(q: str, text: str) -> bool {
+pub fn has_word(q: [u8], text: [u8]) -> bool {
     for at in 0..text.len() { if is_boundary(text, at) && continues(q, 0u64, text, at) { return true } }
     false
 }

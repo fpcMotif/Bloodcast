@@ -802,13 +802,13 @@ static bool draw_scene(BloodcastGpu *g, const BloodcastFrame *f) {
         if (n) draw_quads(g, (const QuadInst *)(stream.bytes + quads.at) + from, quads.at + from * sizeof(QuadInst), n);
         if (tris.first[k + 1] + images.first[k + 1] + strokes.first[k + 1] + glyph_first[k + 1] > tris.first[k] + images.first[k] + strokes.first[k] + glyph_first[k]) in_layer(g);
         n = tris.first[k + 1] - tris.first[k];
-        if (n && use(s, P_TRIANGLE, w, h, scale)) draw(P_TRIANGLE,tris.at + tris.first[k] * sizeof(TriInst), n);
+        if (n && use(s, P_TRIANGLE, w, h, scale)) draw(P_TRIANGLE, tris.at + tris.first[k] * sizeof(TriInst), n);
         n = images.first[k + 1] - (from = images.first[k]);
         if (n) draw_images(g, (const ImageInst *)(stream.bytes + images.at) + from, images.at + from * sizeof(ImageInst), n);
         n = strokes.first[k + 1] - strokes.first[k];
-        if (n && use(s, P_STROKE, w, h, scale)) draw(P_STROKE,strokes.at + strokes.first[k] * sizeof(StrokeInst), n);
+        if (n && use(s, P_STROKE, w, h, scale)) draw(P_STROKE, strokes.at + strokes.first[k] * sizeof(StrokeInst), n);
         n = glyph_first[k + 1] - glyph_first[k];
-        if (n && use(s, P_GLYPH, w, h, scale)) draw(P_GLYPH,letters_at + glyph_first[k] * sizeof(GlyphInst), n);
+        if (n && use(s, P_GLYPH, w, h, scale)) draw(P_GLYPH, letters_at + glyph_first[k] * sizeof(GlyphInst), n);
     }
     lay_down(g, 0.0f);
     p_glDisable(GL_BLEND);

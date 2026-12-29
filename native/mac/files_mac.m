@@ -69,7 +69,7 @@ static NSString *condition_for(char kind) {
 
 static NSArray<NSString *> *scope_for(NSString *place) {
     NSString *home = NSHomeDirectory();
-    if ([place isEqualToString:@"mac"]) return nil;
+    if ([place isEqualToString:@"mac"]) return @[(__bridge id)kMDQueryScopeComputer];
     if ([place isEqualToString:@"documents"]) return @[[home stringByAppendingPathComponent:@"Desktop"], [home stringByAppendingPathComponent:@"Documents"], [home stringByAppendingPathComponent:@"Downloads"]];
     return @[home];
 }
@@ -137,9 +137,7 @@ static NSArray<NSString *> *find_files(NSString *query, char kind, NSString *pla
     NSArray *values = @[(__bridge id)kMDItemFSName, (__bridge id)kMDItemFSContentChangeDate, (__bridge id)kMDItemLastUsedDate, (__bridge id)kMDItemFSSize, (__bridge id)kMDItemContentTypeTree];
     MDQueryRef q = newest_first([all componentsJoinedByString:@" && "], values, words.count || only ? kMDItemFSContentChangeDate : kMDItemLastUsedDate);
     if (!q) return @[];
-    NSArray *scope = scope_for(place);
-    if (scope) MDQuerySetSearchScope(q, (__bridge CFArrayRef)scope, 0);
-    else MDQuerySetSearchScope(q, (__bridge CFArrayRef)@[(__bridge id)kMDQueryScopeComputer], 0);
+    MDQuerySetSearchScope(q, (__bridge CFArrayRef)scope_for(place), 0);
     NSMutableArray<NSString *> *out = [NSMutableArray array];
     if (MDQueryExecute(q, kMDQuerySynchronous)) {
         CFIndex n = MDQueryGetResultCount(q);

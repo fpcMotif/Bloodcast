@@ -602,7 +602,6 @@ uint64_t bloodcast_hand_over(void) {
     return 0;
 }
 
-// Writes the app's version, or nothing outside an app bundle.
 uint64_t bloodcast_app_names(const uint8_t *paths, size_t len, uint8_t *out, size_t cap) {
     @autoreleasepool {
         NSArray<NSString *> *all = [bloodcast_text_of(paths, len) componentsSeparatedByString:@"\0"];
@@ -617,6 +616,7 @@ uint64_t bloodcast_app_names(const uint8_t *paths, size_t len, uint8_t *out, siz
     }
 }
 
+// Writes the app's version, or nothing outside an app bundle.
 uint64_t bloodcast_version(uint8_t *out, size_t cap) {
     return bloodcast_put_text([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], out, cap);
 }

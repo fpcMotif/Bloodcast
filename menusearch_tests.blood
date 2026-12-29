@@ -8,8 +8,6 @@ priv fn over_notes() -> State {
     s
 }
 
-priv fn found_titles(s: State) -> str { std.text.join([r.title.clone() for r in s.results], "|") }
-
 test "shortcuts read as macOS shows them" {
     let cases: Vec<((u64, u64, u64, u64), str)> = [
         ((83u64, 0u64, 0u64, 0u64), "⌘ S"), ((115u64, 0u64, 0u64, 1u64), "⇧ ⌘ S"), ((70u64, 0u64, 0u64, 4u64), "⌃ ⌘ F"), ((86u64, 0u64, 9u64, 3u64), "⌥ ⇧ ⌘ V")
@@ -25,7 +23,7 @@ test "shortcuts read as macOS shows them" {
 test "the menus are listed in their order, under the name of each" {
     let s = over_notes()
     assert s.app_menus.state is .Read
-    assert found_titles(s) == "New Note|PDF…|Paste and Match Style|Find Next|Show Folders|Enter Full Screen|Settings…"
+    assert titles(s) == "New Note|PDF…|Paste and Match Style|Find Next|Show Folders|Enter Full Screen|Settings…"
     let sections: Vec<str> = [r.section.clone() for r in s.results]
     assert sections == ["File", "File", "Edit", "Edit", "View", "View", "Notes"]
     assert menu_place(s, s.results[1]) == "File › Export as" && menu_place(s, s.results[4]).ends_with("✓")
@@ -38,7 +36,7 @@ test "an item is found by its name, its menus and the start of its words" {
         assert s.results.len() > 0u64 && s.results[0].title == c.1 && s.results[0].section == "Results"
     }
     update(mut s, .SetQuery("edit"))
-    assert found_titles(s) == "Paste and Match Style|Find Next"
+    assert titles(s) == "Paste and Match Style|Find Next"
     update(mut s, .SetQuery("zzz"))
     assert s.results.len() == 0u64 && empty_title(s) == "No results" && empty_subtitle(s).starts_with("Nothing you can choose in ")
 }
@@ -85,7 +83,7 @@ test "without the permission one row says what is missing and asks for it" {
     update(mut s, .SetMode(.Menus))
     s.app_menus.state = .Denied
     rebuild(mut s)
-    assert found_titles(s) == "Allow Bloodcast to use the menus of Safari" && s.results[0].section.contains("permission")
+    assert titles(s) == "Allow Bloodcast to use the menus of Safari" && s.results[0].section.contains("permission")
     assert s.action is .None
     // It stays there whatever is typed.
     update(mut s, .SetQuery("save"))

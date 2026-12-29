@@ -20,14 +20,7 @@ priv fn fixture() -> State {
     s
 }
 
-priv fn titles(s: State) -> str {
-    let out = ""
-    for i in 0..s.results.len() {
-        if i > 0u64 { out.push("|") }
-        out.push(s.results[i].title)
-    }
-    out
-}
+priv fn titles(s: State) -> str { std.text.join([r.title.clone() for r in s.results], "|") }
 
 priv fn action_tag(a: Action) -> str {
     match a {
@@ -78,15 +71,7 @@ priv fn action_text(a: Action) -> str {
 }
 
 /// Titles of the results in `section`.
-priv fn in_section(s: State, section: str) -> str {
-    let out = ""
-    for r in s.results {
-        if r.section != section { continue }
-        if out.len() > 0u64 { out.push("|") }
-        out.push(r.title)
-    }
-    out
-}
+priv fn in_section(s: State, section: str) -> str { std.text.join([r.title.clone() for r in s.results if r.section == section], "|") }
 
 test "empty query lists every source in its own section, apps first" {
     let s = fixture()

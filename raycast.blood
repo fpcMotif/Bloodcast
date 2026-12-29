@@ -263,6 +263,15 @@ priv fn Names.free(mut n: Names, name: str, key: str) -> str {
     "$name $at"
 }
 
+priv fn Names.number(mut n: Names, mut row: ImportRow) {
+    let free = n.free(row.name, row.key)
+    if free != row.name {
+        also(mut row.note, "Another one in the file has the same name")
+        row.key = "${row.key}${free[row.name.len()..]}"
+        row.name = free
+    }
+}
+
 /// Whether the import has this already. It does from now on.
 priv fn Names.is_again(mut n: Names, key: str, body: str) -> bool { !n.seen.insert("$key\n$body") }
 
@@ -497,12 +506,7 @@ priv fn plan_snippet(item: Exported, own: Own, mut names: Names) -> ImportRow {
         }
         return row
     }
-    let free = names.free(row.name, row.key)
-    if free != row.name {
-        also(mut row.note, "Another one in the file has the same name")
-        row.key = "${row.key}${free[row.name.len()..]}"
-        row.name = free
-    }
+    names.number(mut row)
     row
 }
 
@@ -534,12 +538,7 @@ priv fn plan_link(item: Exported, commands: Vec<OwnCommand>, mut names: Names) -
         row.shown = command_shown(row.body)
         return row
     }
-    let free = names.free(row.name, row.key)
-    if free != row.name {
-        also(mut row.note, "Another one in the file has the same name")
-        row.key = "${row.key}${free[row.name.len()..]}"
-        row.name = free
-    }
+    names.number(mut row)
     row
 }
 
@@ -761,12 +760,8 @@ priv fn choice_word(c: Choice) -> str {
 }
 
 pub fn choice_of(word: str) -> Option<Choice> {
-    match word {
-        "leave" => .Some(.Leave)
-        "replace" => .Some(.Replace)
-        "both" => .Some(.Both)
-        _ => .None
-    }
+    let choices: Vec<Choice> = [.Leave, .Replace, .Both]
+    choices.find(|c| choice_word(c) == word)
 }
 
 priv fn row_sub(p: Importing, r: ImportRow) -> str {

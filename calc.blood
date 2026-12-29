@@ -250,7 +250,6 @@ priv fn factorial(v: f64) -> f64 fails { CalcError } {
     out
 }
 
-/// Where the digits that start at `from` end.
 priv fn past_digits(s: str, from: u64) -> u64 {
     let end = from
     while end < s.len() && is_digit(s.byte(end)) { end += 1 }

@@ -137,7 +137,6 @@ pub fn Mode.next(m: Mode) -> Mode { beside(m, 1u64) }
 
 pub fn Mode.prev(m: Mode) -> Mode { beside(m, MODES.len() - 1u64) }
 
-/// The view `by` places on among those of Tab. From any other it is the search.
 priv fn beside(m: Mode, by: u64) -> Mode {
     for i in 0..MODES.len() { if MODES[i] == m { return MODES[(i + by) % MODES.len()] } }
     .All

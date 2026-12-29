@@ -193,7 +193,6 @@ pub fn mark_at(text: str, open: u64) -> Option<Mark> {
     .Some(m)
 }
 
-/// The first placeholder at or after `from`, and where it starts.
 priv fn next_mark(text: str, from: u64) -> Option<(u64, Mark)> {
     let at = from
     loop {

@@ -32,7 +32,7 @@ static bool open_libraries(void) {
     return true;
 }
 
-bool bloodcast_gl_has(const char *list, const char *name) {
+static bool bloodcast_gl_has(const char *list, const char *name) {
     size_t n = strlen(name);
     for (const char *p = list; p && (p = strstr(p, name)); p += n) {
         if ((p == list || p[-1] == ' ') && (p[n] == ' ' || p[n] == 0)) return true;

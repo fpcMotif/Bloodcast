@@ -463,15 +463,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let menu_text_st = v.style(ui.Style { font: title_font, color: .Some(ink) })
     let menu_red_st = v.style(ui.Style { font: title_font, color: .Some(red) })
     let menu_red_lit_st = v.style(ui.Style { font: title_font, color: .Some(ui.Color.from_rgb(INK_DANGER_LIT, 1.0)) })
+    let list_keys: [(ui.KeyIn, ui.Mods, Msg); 7] = [
+        (ui.KeyIn.Escape, ui.Mods {}, .Hide)
+        (ui.KeyIn.Enter, ui.Mods {}, .ActivateSelected)
+        (ui.KeyIn.Enter, ui.Mods { cmd: true }, .SecondAction)
+        (ui.KeyIn.Tab, ui.Mods {}, .CycleMode(false))
+        (ui.KeyIn.Tab, ui.Mods { shift: true }, .CycleMode(true))
+        (ui.KeyIn.Down, ui.Mods {}, .Move(1))
+        (ui.KeyIn.Up, ui.Mods {}, .Move(-1))
+    ]
 
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
-        v.key(ui.KeyIn.Escape, ui.Mods {}, .Hide)
-        v.key(ui.KeyIn.Enter, ui.Mods {}, .ActivateSelected)
-        v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .SecondAction)
-        v.key(ui.KeyIn.Tab, ui.Mods {}, .CycleMode(false))
-        v.key(ui.KeyIn.Tab, ui.Mods { shift: true }, .CycleMode(true))
-        v.key(ui.KeyIn.Down, ui.Mods {}, .Move(1))
-        v.key(ui.KeyIn.Up, ui.Mods {}, .Move(-1))
+        for k in list_keys { v.key(k.0, k.1, k.2.clone()) }
         v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { cmd: true }, .Quit)
         v.key(ui.KeyIn.Char { ch: 114u32 }, ui.Mods { cmd: true }, .Reload)
         v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .OpenSettings)
@@ -490,13 +493,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     }
                     v.field("search", field_hint(s), s.query, field_spec, |move t| .SetQuery(move t))
                     place_letters(mut v, s.query, field_font)
-                    v.on_key(ui.KeyIn.Down, ui.Mods {}, .Move(1))
-                    v.on_key(ui.KeyIn.Up, ui.Mods {}, .Move(-1))
-                    v.on_key(ui.KeyIn.Enter, ui.Mods {}, .ActivateSelected)
-                    v.on_key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .SecondAction)
-                    v.on_key(ui.KeyIn.Escape, ui.Mods {}, .Hide)
-                    v.on_key(ui.KeyIn.Tab, ui.Mods {}, .CycleMode(false))
-                    v.on_key(ui.KeyIn.Tab, ui.Mods { shift: true }, .CycleMode(true))
+                    for k in list_keys { v.on_key(k.0, k.1, k.2.clone()) }
                     // Off a Mac the field would take this one for itself, to redo.
                     if selected_file(s).len() > 0u64 { v.on_key(ui.KeyIn.Char { ch: 121u32 }, ui.Mods { cmd: true }, .Peek) }
                     // Deleting what is not there steps out of a view.

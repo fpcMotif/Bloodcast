@@ -20,27 +20,13 @@ pub enum Page {
 }
 
 pub const PAGE_COUNT: u64 = 6
+priv const PAGES: [Page; 6] = [.General, .Clipboard, .Files, .Search, .Shortcuts, .About]
 
-pub fn page_at(i: u64) -> Page {
-    match i {
-        1 => .Clipboard
-        2 => .Files
-        3 => .Search
-        4 => .Shortcuts
-        5 => .About
-        _ => .General
-    }
-}
+pub fn page_at(i: u64) -> Page { if i < PAGE_COUNT { PAGES[i] } else { .General } }
 
 pub fn Page.index(p: Page) -> u64 {
-    match p {
-        .General => 0
-        .Clipboard => 1
-        .Files => 2
-        .Search => 3
-        .Shortcuts => 4
-        .About => 5
-    }
+    for i in 0..PAGE_COUNT { if PAGES[i] == p { return i } }
+    0u64
 }
 
 pub fn Page.label(p: Page) -> str {

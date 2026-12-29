@@ -133,26 +133,14 @@ pub fn Mode.hint(m: Mode) -> str {
     }
 }
 
-pub fn Mode.next(m: Mode) -> Mode {
-    match m {
-        .All => .Clipboard
-        .Clipboard => .Files
-        .Files => .Screenshots
-        .Screenshots => .Snippets
-        .Snippets => .Emoji
-        .Emoji | .Windows | .Menus | .Bookmarks | .Processes => .All
-    }
-}
+pub fn Mode.next(m: Mode) -> Mode { beside(m, 1u64) }
 
-pub fn Mode.prev(m: Mode) -> Mode {
-    match m {
-        .All => .Emoji
-        .Clipboard | .Windows | .Menus | .Bookmarks | .Processes => .All
-        .Files => .Clipboard
-        .Screenshots => .Files
-        .Snippets => .Screenshots
-        .Emoji => .Snippets
-    }
+pub fn Mode.prev(m: Mode) -> Mode { beside(m, MODES.len() - 1u64) }
+
+/// The view `by` places on among those of Tab. From any other it is the search.
+priv fn beside(m: Mode, by: u64) -> Mode {
+    for i in 0..MODES.len() { if MODES[i] == m { return MODES[(i + by) % MODES.len()] } }
+    .All
 }
 
 /// What choosing a menu row does.
@@ -693,11 +681,7 @@ pub fn menu_row_top(m: Menu, index: u64) -> f32 {
 }
 
 /// How tall an open menu is drawn.
-pub fn menu_height(m: Menu) -> f32 {
-    let h = MENU_HEAD_H + 2.0 * MENU_PAD
-    for item in m.items { h += MENU_ROW_H + if item.apart { MENU_APART_H } else { 0.0 } }
-    h
-}
+pub fn menu_height(m: Menu) -> f32 { menu_row_top(m, m.items.len()) + MENU_PAD }
 
 /// Put the open menu at the pointer, or else at the selected row: hanging from the button that opens it, above
 /// the row where there is no room below, and beside the list in a view. It never covers the pointer, so that

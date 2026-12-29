@@ -3,6 +3,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+static inline id ax_value(AXUIElementRef element, CFStringRef name) {
+    CFTypeRef value = NULL;
+    return element && AXUIElementCopyAttributeValue(element, name, &value) == kAXErrorSuccess ? CFBridgingRelease(value) : nil;
+}
+
 // Bytes from Blood as text, and text as bytes for Blood: the byte count, or 0 when it does not fit.
 NSString *bloodcast_text_of(const uint8_t *bytes, size_t len);
 uint64_t bloodcast_put_text(NSString *text, uint8_t *out, size_t cap);

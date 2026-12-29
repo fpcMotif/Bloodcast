@@ -9,11 +9,6 @@
 // How long an app that hangs may keep Bloodcast waiting, in seconds.
 static const float kPatience = 0.4f;
 
-static id ax_value(AXUIElementRef element, CFStringRef name) {
-    CFTypeRef value = NULL;
-    return element && AXUIElementCopyAttributeValue(element, name, &value) == kAXErrorSuccess ? CFBridgingRelease(value) : nil;
-}
-
 static bool ax_true(AXUIElementRef element, CFStringRef name) {
     id value = ax_value(element, name);
     return [value isKindOfClass:NSNumber.class] && [value boolValue];

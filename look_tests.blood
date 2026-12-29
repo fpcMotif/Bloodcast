@@ -270,7 +270,7 @@ test "a long folder leaves room for the file's name, which keeps its end" {
     assert note.w > 100.0 && note.w <= WORD_ROOM && r.x + r.w < note.x
     // On the selected row it stands before what Return does.
     s.sel = at
-    let chosen = text_at(drawn(s),list_id().child("glide").child("light").child("word"))
+    let chosen = text_at(drawn(s), list_id().child("glide").child("light").child("word"))
     assert chosen.starts_with("a folder with") && chosen.ends_with("  ·  Open")
 }
 
@@ -280,7 +280,7 @@ test "a long path is cut before its last folder" {
     answer_with(mut s, [line("/a/one.txt", "Today")])
     s.look.facts = [("Where", "~/Library/Application Support/Something/Quite/Deep/And/Deeper/Still/Until/It/Ends/Reports")]
     let w = drawn(s)
-    let value =text_at(w, list_id().index(0u64))
+    let value = text_at(w, list_id().index(0u64))
     assert value == ""
     let side = main_id().child("body").child("side").index(s.results[0].source).child("facts").index(0u64).child("value")
     assert text_at(w, side).starts_with("~/Library") && text_at(w, side).ends_with("…/Reports")
@@ -296,7 +296,7 @@ test "a file that is gone says so in words" {
 test "a button lights up under the pointer, in a grid too" {
     let s = gallery()
     let w = drawn(s)
-    let back =back_id().child("press")
+    let back = back_id().child("press")
     let views = main_id().child("header").child("search_row").child("views")
     for id in [back, views.index(0u64).child("press"), selected_more_id(s)] {
         let r = w.rect_of(id) ?? ui.Rect.zero()

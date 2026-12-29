@@ -782,7 +782,7 @@ test "a click on empty space closes the menu and nothing else" {
     update(mut s, .OpenActions)
     w.invalidate()
     draw_again(s, mut w)
-    let menu =w.rect_of(menu_id()) ?? ui.Rect.zero()
+    let menu = w.rect_of(menu_id()) ?? ui.Rect.zero()
     let y = menu.y + 6.0 + MENU_HEAD_H + 10.0
     w.input_with(mut s, ui.Input.Down { x: menu.x + 40.0, y }, draw, on_msg)
     w.input_with(mut s, ui.Input.Up { x: menu.x + 40.0, y }, draw, on_msg)

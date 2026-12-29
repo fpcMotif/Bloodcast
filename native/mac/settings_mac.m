@@ -6,9 +6,25 @@
 
 static const CGFloat kSide = 212, kMargin = 20, kInset = 12, kWidest = 620;
 
-@class BloodcastSettings;
+@interface BloodcastSettings : NSObject <NSWindowDelegate, NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate>
+@property(nonatomic) NSWindow *window;
+@property(nonatomic) NSTableView *side, *table;
+@property(nonatomic) NSSearchField *find, *find_target;
+@property(nonatomic) NSPopUpButton *shown;
+@property(nonatomic) NSScrollView *scroll, *grid;
+@property(nonatomic) NSView *content, *head;
+@property(nonatomic) NSToolbarItemGroup *ways;
+@property(nonatomic) NSTextField *note, *none;
+@property(nonatomic) NSUInteger notes;
+@property(nonatomic) NSView *note_box;
+@property(nonatomic) NSArray<NSArray<NSString *> *> *pages, *rows;
+@property(nonatomic) NSMutableDictionary<NSString *, NSView *> *controls;
+@property(nonatomic) NSMutableDictionary<NSString *, NSTextField *> *subs;
+@property(nonatomic, copy) NSString *shape, *shown_note, *recording, *where, *last;
+@property(nonatomic) BOOL filling, fresh;
+@end
+
 static BloodcastSettings *g_settings;
-static void forget_shown(void);
 
 static NSMutableArray<NSString *> *g_events;
 static void tell(NSString *key, NSString *value) {
@@ -16,7 +32,7 @@ static void tell(NSString *key, NSString *value) {
     if (!g_settings) return;
     // The control shows what the user did already. If Bloodcast decides otherwise it has to be put back, even
     // when `form` says the same as before.
-    forget_shown();
+    g_settings.last = nil;
     if (!g_events) g_events = [NSMutableArray array];
     [g_events addObject:[NSString stringWithFormat:@"%@\t%@", key, [value stringByReplacingOccurrencesOfString:@"\t" withString:@" "]]];
     bloodcast_wake_loop();
@@ -135,24 +151,6 @@ static void announce(NSWindow *w, NSString *text) {
 - (BOOL)isFlipped { return YES; }
 @end
 
-@interface BloodcastSettings : NSObject <NSWindowDelegate, NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate>
-@property(nonatomic) NSWindow *window;
-@property(nonatomic) NSTableView *side, *table;
-@property(nonatomic) NSSearchField *find, *find_target;
-@property(nonatomic) NSPopUpButton *shown;
-@property(nonatomic) NSScrollView *scroll, *grid;
-@property(nonatomic) NSView *content, *head;
-@property(nonatomic) NSToolbarItemGroup *ways;
-@property(nonatomic) NSTextField *note, *none;
-@property(nonatomic) NSUInteger notes;
-@property(nonatomic) NSView *note_box;
-@property(nonatomic) NSArray<NSArray<NSString *> *> *pages, *rows;
-@property(nonatomic) NSMutableDictionary<NSString *, NSView *> *controls;
-@property(nonatomic) NSMutableDictionary<NSString *, NSTextField *> *subs;
-@property(nonatomic, copy) NSString *shape, *shown_note, *recording, *where, *last;
-@property(nonatomic) BOOL filling, fresh;
-@end
-
 @interface BloodcastSettingsWindow : NSWindow
 @end
 @implementation BloodcastSettingsWindow
@@ -174,8 +172,6 @@ static void announce(NSWindow *w, NSString *text) {
     return YES;
 }
 @end
-
-static void forget_shown(void) { g_settings.last = nil; }
 
 @implementation BloodcastSettings
 

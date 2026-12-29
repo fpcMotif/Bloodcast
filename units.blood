@@ -184,8 +184,7 @@ priv fn named(all: Vec<Unit>, name: str) -> Vec<u64> {
         for i in 0..all.len() {
             for n in all[i].names {
                 if fits(n, name) != want { continue }
-                let known = for j in out { if all[j].family == all[i].family { break true } } else { false }
-                if !known { out.push(i) }
+                if !out.any(|j| all[j].family == all[i].family) { out.push(i) }
                 break
             }
         }
@@ -265,14 +264,7 @@ priv fn follower(name: str) -> str {
 }
 
 /// `three` as a number, or 0.
-priv fn number_word(word: str) -> u64 {
-    let n: u64 = 0
-    for known in COUNT_WORDS.split(" ") {
-        if eq_ci(known, word) { return n }
-        n += 1
-    }
-    0
-}
+priv fn number_word(word: str) -> u64 { COUNT_WORDS.split(" ").find_index(|known| eq_ci(known, word)) ?? 0u64 }
 
 priv fn quantity(all: Vec<Unit>, family: str, text: str) -> Option<Quantity> {
     let s = text.trim()
@@ -394,9 +386,8 @@ priv fn convert_all(query: str) -> Option<Answer> {
         while find_ci(sep, q, from) is .Some(at) {
             from = at + 1u64
             let lhs = q[0u64..at].trim()
-            let numbered = for i in 0..lhs.len() { if digit_at(lhs, i) { break true } } else { false }
             let first = lhs[0u64..find_ci(" ", lhs, 0u64) ?? 0u64].clone()
-            if !numbered && number_word(first) == 0u64 && !eq_ci(first, "a") && !eq_ci(first, "an") && !eq_ci(first, "half") { continue }
+            if !has_digit(lhs) && number_word(first) == 0u64 && !eq_ci(first, "a") && !eq_ci(first, "an") && !eq_ci(first, "half") { continue }
             if all.len() == 0u64 { all = units() }
             let a = pair(all, lhs, q[at + sep.len()..].trim())
             if a is .Some(_) { return a }

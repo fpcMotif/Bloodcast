@@ -140,9 +140,7 @@ pub fn mark_at(text: str, open: u64) -> Option<Mark> {
         m.word = "argument"
         m.name = "query"
     }
-    let known = false
-    for k in MARKS { if k == m.word { known = true } }
-    if !known { return .None }
+    if !MARKS.any(|k| k == m.word) { return .None }
     let dated = m.word == "date" || m.word == "time" || m.word == "datetime" || m.word == "day"
     let changing = false
     let due = false
@@ -156,9 +154,7 @@ pub fn mark_at(text: str, open: u64) -> Option<Mark> {
         }
         if changing {
             let change = std.text.ascii_lower_str(w)
-            let there = false
-            for c in CHANGES { if c == change { there = true } }
-            if !there || !due { return .None }
+            if !CHANGES.any(|c| c == change) || !due { return .None }
             m.changes.push(change)
             due = false
             continue
@@ -261,8 +257,7 @@ pub fn pieces_of(text: str, snippets: Vec<SnippetEntry>) -> Vec<Piece> {
 /// Whether anything in `text` is filled in.
 pub fn has_marks(text: str) -> bool {
     if !text.contains("{") { return false }
-    for p in read_pieces(text) { if p is .Fill(_) { return true } }
-    false
+    read_pieces(text).any(|p| p is .Fill(_))
 }
 
 /// `text` so that it comes out as it is.
@@ -304,8 +299,7 @@ pub fn questions_of(pieces: Vec<Piece>) -> Vec<Question> {
 
 /// Whether filling in takes anything that has to be looked up at that moment, such as the time.
 pub fn needs_now(pieces: Vec<Piece>) -> bool {
-    for p in pieces { if p is .Fill(m) { if m.word != "argument" { return true } } }
-    false
+    pieces.any(|p| if p is .Fill(m) { m.word != "argument" } else { false })
 }
 
 /// How often `word` is there.

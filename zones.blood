@@ -32,9 +32,7 @@ pub fn floor_mod(a: i64, b: i64) -> i64 { a - floor_div(a, b) * b }
 pub fn whole_abs(n: i64) -> i64 { if n < 0 { -n } else { n } }
 
 priv fn numbers(text: str) -> Vec<i64> {
-    let out: Vec<i64> = []
-    for part in text.split(" ") { if part.len() > 0u64 { out.push(std.num.parse_i64(part) ?? 0) } }
-    out
+    [std.num.parse_i64(part) ?? 0 for part in text.split(" ") if part.len() > 0u64]
 }
 
 /// The day of a change of the clock: weekday `d`, with Sunday as 0, in week `w` of a month, where 5 is the last.
@@ -186,8 +184,7 @@ priv const MONTH_FIRST: str = "New_York Detroit Chicago Denver Boise Phoenix Los
 
 priv fn is_among(zone: str, list: str) -> bool {
     let parts = zone.split("/")
-    for name in list.split(" ") { if name == parts[parts.len() - 1u64] { return true } }
-    false
+    list.split(" ").contains(parts[parts.len() - 1u64])
 }
 
 pub fn month_first(m: Moment) -> bool {

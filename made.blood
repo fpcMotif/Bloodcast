@@ -73,8 +73,7 @@ priv fn Draw.below(mut d: Draw, n: u64) -> Option<u64> {
 priv fn whole_number(word: str) -> Option<i64> {
     if word.len() == 0u64 || word.len() > 15u64 { return .None }
     let digits = if word.starts_with("-") { word[1u64..].clone() } else { word.clone() }
-    if digits.len() == 0u64 { return .None }
-    for i in 0..digits.len() { if digits.byte(i) < 48u8 || digits.byte(i) > 57u8 { return .None } }
+    if !all_digits(digits) { return .None }
     (try std.text.parse_i64(word)).ok()
 }
 

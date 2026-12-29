@@ -300,8 +300,7 @@ priv fn exchange(amount: f64, from: str, to: str) -> Option<Exchange> {
 }
 
 priv fn Rates.of(k: Rates, code: str) -> Option<Rate> {
-    for e in k.each { if e.code == code { return .Some(e.clone()) } }
-    .None
+    k.each.find(|e| e.code == code)
 }
 
 /// The latest day that any of the rates is from.

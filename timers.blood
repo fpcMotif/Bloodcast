@@ -80,8 +80,7 @@ priv fn name_in(words: Vec<str>, from: u64, to: u64) -> str {
 priv fn joined_words(words: Vec<str>, from: u64, to: u64) -> str { std.text.join([words[i].clone() for i in from..to], " ") }
 
 priv fn among(word: str, choices: str) -> bool {
-    for c in choices.split("|") { if eq_ci(word, c) { return true } }
-    false
+    choices.split("|").any(|c| eq_ci(word, c))
 }
 
 /// Whether the time in `words` goes on after `to`, in a way that is not known or not typed to its end yet. What comes
@@ -212,8 +211,7 @@ pub fn time_left(t: Timer, now: i64) -> str {
     let left = if t.ends > now { t.ends - now } else { 0 }
     let secs = left % 60
     let mins = left / 60 % 60
-    let tail = "${if secs < 10 { "0" } else { "" }}$secs"
-    if left < 3600 { "$mins:$tail left" } else { "${left / 3600}:${if mins < 10 { "0" } else { "" }}$mins:$tail left" }
+    if left < 3600 { "$mins:${two(secs)} left" } else { "${left / 3600}:${two(mins)}:${two(secs)} left" }
 }
 
 /// The same for VoiceOver, which would start anew with every second.

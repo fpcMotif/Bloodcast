@@ -197,13 +197,6 @@ static bool x_heard(xcb_generic_event_t *ev) {
     return false;
 }
 
-static xcb_window_t owner_of(xcb_atom_t selection) {
-    xcb_get_selection_owner_reply_t *got = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), selection), NULL);
-    xcb_window_t who = got ? got->owner : 0;
-    free(got);
-    return who;
-}
-
 static bool x_open(void) {
     static int is = -1;
     if (is >= 0) return is;
@@ -215,7 +208,7 @@ static bool x_open(void) {
     clipboard = bloodcast_x_atom("CLIPBOARD");
     bloodcast_x_listen(x_heard);
     xcb_xfixes_select_selection_input(bloodcast_x(), bloodcast_x_helper(), clipboard, XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER | XCB_XFIXES_SELECTION_EVENT_MASK_SELECTION_WINDOW_DESTROY | XCB_XFIXES_SELECTION_EVENT_MASK_SELECTION_CLIENT_CLOSE);
-    owner = owner_of(clipboard);
+    owner = bloodcast_x_owner(clipboard);
     xcb_flush(bloodcast_x());
     return is = 1;
 }
@@ -314,7 +307,7 @@ static void x_kinds(char ***out, size_t *count) {
 static bool x_own(void) {
     owned_at = bloodcast_x_time();
     xcb_set_selection_owner(bloodcast_x(), bloodcast_x_helper(), clipboard, owned_at);
-    return owner_of(clipboard) == bloodcast_x_helper();
+    return bloodcast_x_owner(clipboard) == bloodcast_x_helper();
 }
 
 // --- Wayland. wlroots had it first, and the protocol all agreed on later has the same messages under other names.
@@ -595,7 +588,7 @@ int64_t bloodcast_selected_text(uint8_t *out, size_t cap) {
         wl_display_roundtrip(bloodcast_wl());
         if (selected_kind) text = wl_read(selected, selected_kind, cap, &len, &too_much);
     } else {
-        xcb_window_t from = owner_of(XCB_ATOM_PRIMARY);
+        xcb_window_t from = bloodcast_x_owner(XCB_ATOM_PRIMARY);
         // It is ours after a paste, and then nothing is selected.
         if (!from || from == bloodcast_x_helper()) return 0;
         for (int i = 0; i < 2 && !text && !too_much; i++) text = x_read(XCB_ATOM_PRIMARY, i ? XCB_ATOM_STRING : bloodcast_x_atom("UTF8_STRING"), cap, &len, &too_much);
@@ -821,7 +814,7 @@ void bloodcast_clipboard_leave(void) {
         for (uint64_t end = bloodcast_now_ns() + 150000000u, now; (now = bloodcast_now_ns()) < end;) bloodcast_pump((uint32_t)((end - now) / 1000000u) + 1);
         return;
     }
-    if (!owner_of(bloodcast_x_atom("CLIPBOARD_MANAGER"))) return;
+    if (!bloodcast_x_owner(bloodcast_x_atom("CLIPBOARD_MANAGER"))) return;
     xcb_atom_t got, property = bloodcast_x_atom("BLOODCAST_SAVE");
     xcb_convert_selection(bloodcast_x(), bloodcast_x_helper(), bloodcast_x_atom("CLIPBOARD_MANAGER"), bloodcast_x_atom("SAVE_TARGETS"), property, bloodcast_x_time());
     xcb_flush(bloodcast_x());

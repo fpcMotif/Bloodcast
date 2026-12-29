@@ -73,12 +73,19 @@ void *bloodcast_x_property(xcb_window_t window, xcb_atom_t property, xcb_atom_t 
     return t.data;
 }
 
-static uint32_t number_property(xcb_window_t window, const char *name, xcb_atom_t type) {
+uint32_t bloodcast_x_number(xcb_window_t window, const char *name, xcb_atom_t type) {
     size_t len;
     uint32_t *got = bloodcast_x_property(window, bloodcast_x_atom(name), type, &len);
     uint32_t v = got && len >= 4 ? got[0] : 0;
     free(got);
     return v;
+}
+
+xcb_window_t bloodcast_x_owner(xcb_atom_t selection) {
+    xcb_get_selection_owner_reply_t *got = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), selection), NULL);
+    xcb_window_t who = got ? got->owner : 0;
+    free(got);
+    return who;
 }
 
 bool bloodcast_x_supports(const char *name) {
@@ -94,10 +101,9 @@ char *bloodcast_x_setting(const char *key) {
     if (!bloodcast_x()) return NULL;
     size_t n = strlen(key);
     char *name = NULL;
-    xcb_get_selection_owner_reply_t *who = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), bloodcast_x_atom("_XSETTINGS_S0")), NULL);
     size_t len = 0;
     xcb_atom_t all = bloodcast_x_atom("_XSETTINGS_SETTINGS");
-    uint8_t *list = who && who->owner ? bloodcast_x_property(who->owner, all, all, &len) : NULL;
+    uint8_t *list = bloodcast_x_property(bloodcast_x_owner(bloodcast_x_atom("_XSETTINGS_S0")), all, all, &len);
     // The type, a gap, the name's length, the name, a serial of four bytes, then the value's length and the value.
     uint8_t *at = list ? memmem(list, len, key, n) : NULL;
     if (at) {
@@ -108,19 +114,13 @@ char *bloodcast_x_setting(const char *key) {
         if (size && size < 128 && value + 4 + size <= list + len) name = strndup((char *)value + 4, size);
     }
     free(list);
-    free(who);
     return name;
 }
 
-static bool managed(void) { return number_property(screen->root, "_NET_SUPPORTING_WM_CHECK", XCB_ATOM_WINDOW) != 0; }
+static bool managed(void) { return bloodcast_x_number(screen->root, "_NET_SUPPORTING_WM_CHECK", XCB_ATOM_WINDOW) != 0; }
 
 // Whether windows can be see-through: somebody owns the selection that says so.
-static bool composited(void) {
-    xcb_get_selection_owner_reply_t *got = xcb_get_selection_owner_reply(x, xcb_get_selection_owner(x, bloodcast_x_atom("_NET_WM_CM_S0")), NULL);
-    bool there = got && got->owner;
-    free(got);
-    return there;
-}
+static bool composited(void) { return bloodcast_x_owner(bloodcast_x_atom("_NET_WM_CM_S0")) != 0; }
 
 void bloodcast_x_tell(xcb_window_t window, const char *type, uint32_t a, uint32_t b, uint32_t c) {
     xcb_client_message_event_t ev = { .response_type = XCB_CLIENT_MESSAGE, .format = 32, .window = window, .type = bloodcast_x_atom(type), .data.data32 = { a, b, c, 1 } };
@@ -372,7 +372,7 @@ static bool x_display(Window *w, bool at_pointer, DisplayMetrics *out) {
     monitor_box(w, at_pointer, &all, &primary);
     room = all;
     size_t len;
-    uint32_t desk = number_property(screen->root, "_NET_CURRENT_DESKTOP", XCB_ATOM_CARDINAL);
+    uint32_t desk = bloodcast_x_number(screen->root, "_NET_CURRENT_DESKTOP", XCB_ATOM_CARDINAL);
     uint32_t *work = bloodcast_x_property(screen->root, bloodcast_x_atom("_NET_WORKAREA"), XCB_ATOM_CARDINAL, &len);
     if (work && len >= (desk + 1) * 16u) {
         int32_t *a = (int32_t *)work + desk * 4, right = a[0] + a[2], bottom = a[1] + a[3];

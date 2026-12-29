@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 #include <dbus/dbus.h>
 #include <xcb/xcb.h>
 
@@ -70,6 +71,7 @@ uint64_t bloodcast_now_ns(void);
 
 // --- The desktop
 
+int bloodcast_spawn_read(pid_t *pid, char *const *argv);
 // The session's bus, or NULL. Only for the main thread. Answers to calls are taken by the loop.
 DBusConnection *bloodcast_bus(void);
 // Bloodcast's own socket to it, or -1. A new Bloodcast that takes our place keeps it for a moment, so that the icon in

@@ -5,7 +5,6 @@
 #include "window.h"
 #include <X11/keysym.h>
 #include <errno.h>
-#include <spawn.h>
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -151,24 +150,17 @@ static bool on_x(void) {
 
 // Runs a program and returns what it wrote, to free, or NULL when it failed.
 char *bloodcast_output_of(char *const *argv) {
-    int pipes[2];
     pid_t pid;
-    if (pipe2(pipes, O_CLOEXEC)) return NULL;
-    posix_spawn_file_actions_t files;
-    posix_spawn_file_actions_init(&files);
-    posix_spawn_file_actions_adddup2(&files, pipes[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    int bad = posix_spawnp(&pid, argv[0], &files, NULL, argv, environ);
-    posix_spawn_file_actions_destroy(&files);
-    close(pipes[1]);
+    int from = bloodcast_spawn_read(&pid, argv);
+    if (from < 0) return NULL;
     Text all = {};
     bloodcast_add(&all, "");
     char part[4096];
-    for (ssize_t n; !bad && ((n = read(pipes[0], part, sizeof part)) > 0 || (n < 0 && errno == EINTR));) if (n > 0) bloodcast_add_bytes(&all, part, (size_t)n);
-    close(pipes[0]);
+    for (ssize_t n; (n = read(from, part, sizeof part)) > 0 || (n < 0 && errno == EINTR);) if (n > 0) bloodcast_add_bytes(&all, part, (size_t)n);
+    close(from);
     int status = 1;
-    if (!bad) while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    if (!bad && status == 0) return all.data;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (status == 0) return all.data;
     free(all.data);
     return NULL;
 }

@@ -9,34 +9,43 @@
 
 #define WAIT_MS 500
 
+int bloodcast_spawn_read(pid_t *pid, char *const *argv) {
+    int ends[2];
+    if (pipe2(ends, O_CLOEXEC)) return -1;
+    posix_spawn_file_actions_t files;
+    posix_spawn_file_actions_init(&files);
+    posix_spawn_file_actions_adddup2(&files, ends[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    bool ok = posix_spawnp(pid, argv[0], &files, NULL, argv, environ) == 0;
+    posix_spawn_file_actions_destroy(&files);
+    close(ends[1]);
+    if (ok) return ends[0];
+    close(ends[0]);
+    return -1;
+}
+
 // Runs a tool and puts what it prints into `out`. The ones used here talk to the sound server and answer at once, unless
 // that hangs.
 static bool tool(char *out, size_t cap, const char *line) {
-    int ends[2], status = -1;
+    int status = -1;
     pid_t child;
     char full[300];
     snprintf(full, sizeof full, "LC_ALL=C; export LC_ALL; exec %s", line);
-    if (pipe2(ends, O_CLOEXEC)) return false;
-    posix_spawn_file_actions_t does;
-    posix_spawn_file_actions_init(&does);
-    posix_spawn_file_actions_adddup2(&does, ends[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addopen(&does, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    bool began = !posix_spawn(&child, "/bin/sh", &does, NULL, (char *[]){"sh", "-c", full, NULL}, environ);
-    posix_spawn_file_actions_destroy(&does);
-    close(ends[1]);
+    int from = bloodcast_spawn_read(&child, (char *[]){"/bin/sh", "-c", full, NULL});
+    if (from < 0) return false;
     size_t len = 0;
-    while (began) {
-        struct pollfd wait = {ends[0], POLLIN, 0};
+    for (;;) {
+        struct pollfd wait = {from, POLLIN, 0};
         if (poll(&wait, 1, WAIT_MS * 2) <= 0) { kill(child, SIGKILL); break; }
         char rest[512];
         bool room = len + 1 < cap;
-        ssize_t got = read(ends[0], room ? out + len : rest, room ? cap - 1 - len : sizeof rest);
+        ssize_t got = read(from, room ? out + len : rest, room ? cap - 1 - len : sizeof rest);
         if (got <= 0) break;
         if (room) len += (size_t)got;
     }
     out[len] = 0;
-    close(ends[0]);
-    return began && waitpid(child, &status, 0) == child && status == 0;
+    close(from);
+    return waitpid(child, &status, 0) == child && status == 0;
 }
 
 // The volume in percent and whether it is silent. PipeWire's own tool comes first, then the one of PulseAudio, which

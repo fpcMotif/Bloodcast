@@ -3,8 +3,6 @@
 #include "desktop.h"
 #include "settings.h"
 #include "window.h"
-#include <fcntl.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -122,17 +120,9 @@ static void chooser_said(void *unused) {
 }
 
 static bool ask_program(char *const *argv) {
-    int ends[2];
-    if (pipe2(ends, O_CLOEXEC)) return false;
-    posix_spawn_file_actions_t files;
-    posix_spawn_file_actions_init(&files);
-    posix_spawn_file_actions_adddup2(&files, ends[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    bool ok = posix_spawnp(&chooser, argv[0], &files, NULL, argv, environ) == 0;
-    posix_spawn_file_actions_destroy(&files);
-    close(ends[1]);
-    if (!ok) return close(ends[0]), false;
-    from_chooser = ends[0];
+    int from = bloodcast_spawn_read(&chooser, argv);
+    if (from < 0) return false;
+    from_chooser = from;
     bloodcast_watch(from_chooser, chooser_said, NULL);
     return true;
 }

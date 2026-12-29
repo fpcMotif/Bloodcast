@@ -18,16 +18,19 @@ pub fn own_path(name: str) -> str needs { std.sys.Env } {
 pub fn without_mark(text: str) -> str { if text.starts_with("\u{FEFF}") { text[3u64..].clone() } else { text.clone() } }
 
 priv fn load_path(path: str) -> Loaded needs { std.sys.Fs } {
-    let got: Option<str> = try std.sys.Fs.read_text(path)
-    if got is .Some(text) {
-        return .Ready(without_mark(text))
-    }
+    let got: Option<str> = (try std.sys.Fs.read_text(path)).ok()
+    if got is .Some(text) { return .Ready(text.clone()) }
     if std.sys.Fs.exists(path) ?? true { .Unreadable } else { .Missing }
 }
 
 pub fn load_own(name: str) -> Loaded needs { std.sys.Fs, std.sys.Env } {
     let path = own_path(name)
-    if path.len() == 0u64 { .Missing } else { load_path(path) }
+    if path.len() == 0u64 { return .Missing }
+    match load_path(path) {
+        .Ready(text) => .Ready(without_mark(text))
+        .Missing => .Missing
+        .Unreadable => .Unreadable
+    }
 }
 
 /// The file's text, or `""`. An unreadable file adds a line to `problems`.
@@ -53,6 +56,18 @@ pub fn write_own(name: str, text: str) -> bool needs { std.sys.Fs, std.sys.Env }
     let real: str = std.sys.Fs.resolve(path) ?? path
     let wrote = try std.sys.write_text(real, text)
     wrote is .Ok
+}
+
+fn write_private(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let opened = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 384u32)
+    match move opened {
+        .Err(_) => false
+        .Ok(fd) => {
+            let wrote = try std.sys.Fs.write_all(fd, text)
+            let closed = try std.sys.Fs.close(move fd)
+            wrote is .Ok && closed is .Ok
+        }
+    }
 }
 
 /// Create the file with `text` unless something is there already.

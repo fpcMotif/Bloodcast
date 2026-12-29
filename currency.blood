@@ -388,9 +388,7 @@ priv fn read_table(text: str) -> Vec<Rate> fails { std.json.Bad } {
     let docs = std.json.Cursor.new(text)
     let .Some(list) = docs.next_doc()? else { return out }
     // Whatever follows would mean that this is something else.
-    let ahead = std.json.Cursor.new(text)
-    let _ = ahead.next_doc()?
-    if ahead.next_doc()? is .Some(_) || !(list.kind()? is .Array) { return out }
+    if !is_one_doc(text)? || !(list.kind()? is .Array) { return out }
     let known: Set<str> = Set.new<str>()
     for line in MONEY_NAMES.lines() { let _ = known.insert(line.split("|")[0].clone()) }
     while list.next_elem()? is .Some(row) {
@@ -484,16 +482,7 @@ fn save_rates(k: Rates) -> bool needs { std.sys.Fs, std.sys.Env } {
     let half = "$path.half"
     // One that was left behind may be readable for others.
     if (std.sys.Fs.exists(half) ?? false) && (try std.sys.Fs.remove(half)) is .Err { return false }
-    let opened = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(half), .Truncate, 384u32)
-    let whole = match move opened {
-        .Err(_) => false
-        .Ok(fd) => {
-            let wrote = try std.sys.Fs.write_all(fd, write_rates(k))
-            let closed = try std.sys.Fs.close(move fd)
-            wrote is .Ok && closed is .Ok
-        }
-    }
-    if whole && (try std.sys.Fs.rename(half, path)) is .Ok { return true }
+    if write_private(half, write_rates(k)) && (try std.sys.Fs.rename(half, path)) is .Ok { return true }
     if (try std.sys.Fs.remove(half)) is .Err { return false }
     false
 }

@@ -237,11 +237,13 @@ priv fn unique_lines(text: str) -> Option<str> {
 priv fn is_json(text: str) -> bool {
     let t = text.trim()
     if !(t.starts_with("{") || t.starts_with("[")) { return false }
-    try {
-        let docs = std.json.Cursor.new(t)
-        let one = docs.next_doc()? is .Some(_)
-        one && docs.next_doc()? is .None
-    } catch { std.json.Bad { .. } => false }
+    is_one_doc(t) catch { std.json.Bad { .. } => false }
+}
+
+priv fn is_one_doc(text: str) -> bool fails { std.json.Bad } {
+    let docs = std.json.Cursor.new(text)
+    let one = docs.next_doc()? is .Some(_)
+    one && docs.next_doc()? is .None
 }
 
 /// The same JSON with a line for each value, or without any space between them. Only the spaces change: numbers and

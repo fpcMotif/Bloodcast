@@ -165,10 +165,7 @@ priv fn read_items(text: str) -> Export fails { std.json.Bad } {
     let docs = std.json.Cursor.new(text)
     let .Some(list) = docs.next_doc()? else { return .Bad("The file is empty") }
     // Whatever follows would mean that this is something else.
-    let ahead = std.json.Cursor.new(text)
-    let _ = ahead.next_doc()?
-    if ahead.next_doc()? is .Some(_) { return .Bad("This is not a snippet or quicklink export from Raycast") }
-    if !(list.kind()? is .Array) { return .Bad("This is not a snippet or quicklink export from Raycast") }
+    if !is_one_doc(text)? || !(list.kind()? is .Array) { return .Bad("This is not a snippet or quicklink export from Raycast") }
     let kind: Option<ExportKind> = .None
     let count: u64 = 0
     let look = list

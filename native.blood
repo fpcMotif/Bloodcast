@@ -106,7 +106,7 @@ extern service Native {
     fn opened_at_login() -> u64 = "bloodcast_opened_at_login"
     fn hand_over() -> u64 = "bloodcast_hand_over"
     fn version(mut out: [u8]) -> u64 = "bloodcast_version"
-    fn app_name(path: [u8], mut out: [u8]) -> u64 = "bloodcast_app_name"
+    @target(os: "macos") fn app_names(paths: [u8], mut out: [u8]) -> u64 = "bloodcast_app_names"
     fn utc_offset() -> i64 = "bloodcast_utc_offset"
     fn date_words(locale: [u8], mut out: [u8]) -> u64 = "bloodcast_date_words"
     fn front_app(remember: u64, mut out: [u8]) -> u64 = "bloodcast_front_app"
@@ -198,15 +198,13 @@ fn poll_around(mut s: State) needs { Native } {
 /// Give freshly scanned `apps` the names that macOS shows. Those in `known` keep theirs, which saves asking.
 fn show_names(mut apps: Vec<AppEntry>, known: Vec<AppEntry>, home: str) needs { Native } {
     // On Linux they are in the files the apps were found by.
-    if this_os() is .Linux { return }
-    let old: Map<str, str> = Map.new<str, str>()
-    for a in known { old.insert(a.path.clone(), a.name.clone()) }
-    let shown: Vec<str> = []
-    for a in apps {
-        let name = old.lookup_str(a.path) ?? ""
-        shown.push(if name.len() > 0u64 { name } else { text_from(512u64) { mut out => Native.app_name(a.path, mut out) } })
-    }
-    take_names(mut apps, shown, home)
+    if std.os.target() is .Linux { return }
+    let names: Map<str, str> = Map.new<str, str>()
+    for a in known { names.insert(a.path.clone(), a.name.clone()) }
+    let asked: Vec<str> = [a.path.clone() for a in apps if !names.contains_str(a.path)]
+    let told = text_from(512u64 * asked.len()) { mut out => Native.app_names(std.text.join(asked, "\0"), mut out) }.split("\0")
+    for i in 0..asked.len() { if i < told.len() { names.insert(asked[i].clone(), told[i].clone()) } }
+    take_names(mut apps, [names.lookup_str(a.path) ?? "" for a in apps], home)
 }
 
 /// The app's version, or `""` when it runs outside its bundle.

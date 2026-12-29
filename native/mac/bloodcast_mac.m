@@ -598,11 +598,17 @@ uint64_t bloodcast_hand_over(void) {
 }
 
 // Writes the app's version, or nothing outside an app bundle.
-uint64_t bloodcast_app_name(const uint8_t *path, size_t len, uint8_t *out, size_t cap) {
+uint64_t bloodcast_app_names(const uint8_t *paths, size_t len, uint8_t *out, size_t cap) {
     @autoreleasepool {
-        NSString *name = [NSFileManager.defaultManager displayNameAtPath:bloodcast_text_of(path, len)];
-        // Finder can be set to show the ending.
-        return bloodcast_put_text([name.pathExtension isEqualToString:@"app"] ? name.stringByDeletingPathExtension : name, out, cap);
+        NSArray<NSString *> *all = [bloodcast_text_of(paths, len) componentsSeparatedByString:@"\0"];
+        NSMutableArray<NSString *> *names = [all mutableCopy];
+        dispatch_apply(all.count, DISPATCH_APPLY_AUTO, ^(size_t i) {
+            NSString *name = [NSFileManager.defaultManager displayNameAtPath:all[i]];
+            // Finder can be set to show the ending.
+            if ([name.pathExtension isEqualToString:@"app"]) name = name.stringByDeletingPathExtension;
+            @synchronized (names) { names[i] = name; }
+        });
+        return bloodcast_put_text([names componentsJoinedByString:@"\0"], out, cap);
     }
 }
 

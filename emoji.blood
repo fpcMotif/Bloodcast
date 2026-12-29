@@ -93,7 +93,7 @@ pub fn Emoji.with_tone(e: Emoji, tone: u64) -> str {
 priv fn word_fit(word: [u8], text: [u8], by_space: bool) -> u64 {
     let best: u64 = 0
     for at in 0..text.len() {
-        if !continues(word, 0u64, text, at) { continue }
+        if std.text.ascii_lower(text[at]) != std.text.ascii_lower(word[0]) || !continues(word, 0u64, text, at) { continue }
         // The words are apart by spaces, and may be signs such as <3, whose 3 is no word.
         if by_space { if at > 0u64 && text[at - 1u64] != 32u8 && text[at - 1u64] != 45u8 { continue } } else if !is_boundary(text, at) { continue }
         let end = at + word.len()

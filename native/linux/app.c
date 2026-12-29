@@ -446,13 +446,6 @@ uint64_t bloodcast_set_login_item(uint64_t on) {
 
 // --- Small things
 
-uint64_t bloodcast_app_name(const uint8_t *bytes, size_t len, uint8_t *out, size_t cap) {
-    char *path = bloodcast_text_of(bytes, len), *text = bloodcast_read_file(path, NULL), *name = text ? bloodcast_entry(text, "Desktop Entry", "Name", true) : NULL;
-    uint64_t n = bloodcast_put_text(name, out, cap);
-    free(path), free(text), free(name);
-    return n;
-}
-
 // Two names are the same here only when they are.
 uint64_t bloodcast_name_key(const uint8_t *name, size_t len, uint8_t *out, size_t cap) {
     if (len > cap) return 0;

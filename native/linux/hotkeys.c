@@ -195,19 +195,24 @@ static bool in_list(const char *list, const char *name) {
     return false;
 }
 
+static void add_others(Text *t, const char *list, const char *name, bool begins) {
+    for (const char *at = strchr(list, '\''); at;) {
+        const char *end = strchr(at + 1, '\'');
+        if (!end) break;
+        size_t len = (size_t)(end - at - 1);
+        if (begins ? strncmp(at + 1, name, strlen(name)) : strncasecmp(at + 1, name, len) || strlen(name) != len) {
+            if (t->len > 1) bloodcast_add(t, ", ");
+            bloodcast_add_bytes(t, at, len + 2);
+        }
+        at = strchr(end + 1, '\'');
+    }
+}
+
 // `list` without `name`, to free.
 static char *without(const char *list, const char *name) {
     Text t = {};
     bloodcast_add(&t, "[");
-    for (const char *at = strchr(list, '\''); at;) {
-        const char *end = strchr(at + 1, '\'');
-        if (!end) break;
-        if (strncasecmp(at + 1, name, (size_t)(end - at - 1)) || strlen(name) != (size_t)(end - at - 1)) {
-            if (t.len > 1) bloodcast_add(&t, ", ");
-            bloodcast_add_bytes(&t, at, (size_t)(end - at + 1));
-        }
-        at = strchr(end + 1, '\'');
-    }
+    add_others(&t, list, name, false);
     bloodcast_add(&t, "]");
     return t.len > 2 ? t.data : (free(t.data), strdup("@as []"));
 }
@@ -245,15 +250,7 @@ static void gnome_sync(const Set *set) {
     if (!list) return;
     Text next = {};
     bloodcast_add(&next, "[");
-    for (const char *at = strchr(list, '\''); at;) {
-        const char *end = strchr(at + 1, '\'');
-        if (!end) break;
-        if (strncmp(at + 1, OWN_KEYS, sizeof OWN_KEYS - 1)) {
-            if (next.len > 1) bloodcast_add(&next, ", ");
-            bloodcast_add_bytes(&next, at, (size_t)(end - at + 1));
-        }
-        at = strchr(end + 1, '\'');
-    }
+    add_others(&next, list, OWN_KEYS, true);
     for (size_t i = 0; i < set->count; i++) {
         const Hotkey *h = &set->keys[i];
         char *path = bloodcast_format(OWN_KEYS "%llu/", (unsigned long long)h->id), *schema = bloodcast_format(MEDIA_KEYS ".custom-keybinding:%s", path);

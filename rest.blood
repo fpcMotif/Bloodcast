@@ -28,6 +28,7 @@ priv fn cut_line(text: str, at: u64) -> Option<(Vec<str>, u64)> {
 }
 
 priv fn number(text: str) -> Option<i64> { (try std.text.parse_i64(text)).ok() }
+priv fn number_at(parts: Vec<str>, i: u64) -> Option<i64> { if i < parts.len() { number(parts[i]) } else { .Some(0) } }
 
 /// Take over what `pack` wrote. Returns false, and changes nothing, when it is damaged.
 pub fn unpack(mut s: State, text: str) -> bool {
@@ -39,12 +40,12 @@ pub fn unpack(mut s: State, text: str) -> bool {
     if head.0.len() < 4u64 || head.0.len() == 5u64 || head.0.len() > 12u64 { return false }
     let moved: Vec<Moved> = []
     if head.0.len() > 6u64 && !read_moved(head.0[6], mut moved) { return false }
-    let .Some(awake) = if head.0.len() > 7u64 { number(head.0[7]) } else { Option.Some(0i64) } else { return false }
+    let .Some(awake) = number_at(head.0, 7u64) else { return false }
     let timers: Vec<Timer> = []
     if head.0.len() > 8u64 && !read_timers(head.0[8], mut timers) { return false }
     let rung: Vec<Timer> = []
     if head.0.len() > 9u64 && !read_timers(head.0[9], mut rung) { return false }
-    let .Some(passed) = if head.0.len() > 10u64 { number(head.0[10]) } else { Option.Some(0i64) } else { return false }
+    let .Some(passed) = number_at(head.0, 10u64) else { return false }
     let .Some(stamp) = number(head.0[0]) else { return false }
     let .Some(ask_at) = number(head.0[2]) else { return false }
     let at = head.1

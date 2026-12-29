@@ -1113,4 +1113,3 @@ bool bloodcast_gpu_backdrop_changed(BloodcastGpu *g) {
 
 int bloodcast_gpu_backdrop_fd(BloodcastGpu *g) { return g ? bloodcast_behind_fd(g->behind) : -1; }
 bool bloodcast_gpu_wants_blur(BloodcastGpu *g) { return g && g->look.backdrop && !bloodcast_behind_picture(g->behind); }
-Behind *bloodcast_gpu_behind(BloodcastGpu *g) { return g->behind; }

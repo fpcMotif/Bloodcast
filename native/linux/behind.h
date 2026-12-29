@@ -35,9 +35,6 @@ int     bloodcast_behind_fd(Behind *b);
 const BehindPicture *bloodcast_behind_picture(Behind *b);
 // The pixels are on the graphics card now. Where they lie is still known.
 void    bloodcast_behind_taken(Behind *b);
-// For tests: this is what lies behind, until `forget`.
-Behind *bloodcast_gpu_behind(BloodcastGpu *g);
-void    bloodcast_behind_pretend(Behind *b, const uint8_t *rgba, int w, int h, float x, float y, float scale);
 
 // --- The two ways to see the screen. Both give the memory to free in `own`.
 

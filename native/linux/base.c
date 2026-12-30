@@ -425,3 +425,10 @@ int __isoc23_fscanf(FILE *from, const char *format, ...) {
     va_end(all);
     return n;
 }
+#ifdef __x86_64__
+__asm__(".symver old_fmodf, fmodf@GLIBC_2.2.5");
+#else
+__asm__(".symver old_fmodf, fmodf@GLIBC_2.17");
+#endif
+float old_fmodf(float, float);
+__attribute__((visibility("hidden"))) float fmodf(float x, float y) { return old_fmodf(x, y); }

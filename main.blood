@@ -52,6 +52,7 @@ struct PaletteWindow {
     ev: buf<ui.engine.HostEvent>
     visible: bool = false
     shown_at: u64 = 0
+    used_at: u64 = 0
     /// It has had the keyboard since it was shown, so losing it means the user went elsewhere.
     had_focus: bool = false
     /// When it lost the keyboard and it is not known yet to whom, or 0.
@@ -288,13 +289,17 @@ fn PaletteWindow.listen(mut p: PaletteWindow, mut s: State, wait_ms: u64) -> boo
 }
 
 /// Do what the pressed shortcuts of the bindings stand for.
-fn PaletteWindow.press(p: PaletteWindow, mut s: State, pressed: Vec<u32>) needs { Native, std.sys.Clock } {
+fn PaletteWindow.press(mut p: PaletteWindow, mut s: State, pressed: Vec<u32>) needs { Native, std.sys.Clock } {
     for id in pressed {
         let .Some(target) = s.bound.get_cloned((id - HOTKEY_ID - 1u32).to_u64()) else { continue }
         s.now = wall_seconds()
+        p.used_at = std.sys.Clock.now()
         // A snippet is pasted into the app in front, with or without the palette.
         if !s.sandbox && (!p.visible || s.unsure) {
-            if !p.visible { s.front_app = front_app(true) }
+            if !p.visible {
+                s.front_app = front_app(true)
+                s.utc_offset = Native.utc_offset()
+            }
             s.can_paste = s.prefs.paste && Native.can_paste() == 1u64
         }
         press_shortcut(mut s, target, p.visible)
@@ -380,8 +385,7 @@ fn run() -> u8 needs { ui.WindowHost, Shade, Native, std.sys.Clock, std.sys.Fs, 
     }
     // Nobody asked to see it when macOS starts it at login.
     let quiet = !headless && (renewed || Native.opened_at_login() == 1u64)
-    let pressed = if quiet { rest(mut state) } else { 0u32 }
-    if state.want_quit { return 0u8 }
+    if quiet { sync_menus(state) }
     let sh = ui.Window.open(WIN_W, WIN_H, "Bloodcast", ui.tokens.Theme.Dark, if headless { ui.SurfaceMode.Headless {} } else { ui.SurfaceMode.FloatingPanel { start_hidden: true, focus: ui.PanelFocus.Activating, min_w_pt: 460.0, min_h_pt: 320.0 } })
     if !sh.is_open() {
         std.sys.Stdio.eprintln("bloodcast: could not open the palette window")
@@ -391,7 +395,6 @@ fn run() -> u8 needs { ui.WindowHost, Shade, Native, std.sys.Clock, std.sys.Fs, 
         std.sys.Stdio.eprintln("bloodcast: native glass is not available on this system")
     }
     if !headless { let _ = sh.set_dock_icon_visible(false) }
-    state.glow = load_glow(sh)
     let w: ui.Scene<Msg> = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
     let p = PaletteWindow { sh, w, ev: std.buf.filled<ui.engine.HostEvent>(32u64, no_event()) }
     let unregistered = false
@@ -402,12 +405,19 @@ fn run() -> u8 needs { ui.WindowHost, Shade, Native, std.sys.Clock, std.sys.Fs, 
     let panes: Vec<SettingsWindow> = []
     let expired_at = state.now
     apply_hotkeys(mut state, mut p.sh)
-    if pressed == HOTKEY_ID { state.summon = true } else if pressed > HOTKEY_ID { p.press(mut state, [pressed]) }
+    state.glow = load_glow(p.sh)
     if state.sandbox { check_first_shortcut(mut check, mut p, mut state) }
-    if state.by_hand && !quiet { tell_refusal(mut state, "This desktop lets no app have shortcuts. Settings says what to do") }
-    if !quiet { p.show(mut state) }
+    if quiet {
+        state.summon = Native.reopened() == 1u64
+        if state.os is .Mac {
+            p.first_picture(mut state)
+            Native.rest(1u64)
+        }
+    } else {
+        if state.by_hand { tell_refusal(mut state, "This desktop lets no app have shortcuts. Settings says what to do") }
+        p.show(mut state)
+    }
     sync_menus(state)
-    let used_at = std.sys.Clock.now()
     // The time the palette opened when the user's files were read again last.
     let read_at = state.shows
     while p.sh.is_open() {
@@ -448,9 +458,13 @@ fn run() -> u8 needs { ui.WindowHost, Shade, Native, std.sys.Clock, std.sys.Fs, 
         } else if !(act is .None) {
             // With the palette hidden, a global shortcut asked for it, and a problem brings the palette.
             if !p.visible { say(mut state, "") }
+            let alone = act is .Arrange(_) | .Carry(_)
             execute_action(mut state, mut p.sh, move act)
             if state.want_hide && tell.len() > 0u64 { Native.tell(tell) }
-            if !p.visible && state.status_bad {
+            if !p.visible && state.status_bad && alone {
+                Native.tell(state.status)
+                say(mut state, "")
+            } else if !p.visible && state.status_bad {
                 state.notice = state.status.clone()
                 state.summon = true
             }
@@ -552,7 +566,7 @@ fn run() -> u8 needs { ui.WindowHost, Shade, Native, std.sys.Clock, std.sys.Fs, 
         poll_processes(mut state, p.visible)
         poll_chance(mut state)
         poll_awake(mut state, wall_seconds())
-        let _ = poll_timers(mut state, wall_seconds(), p.visible)
+        if poll_timers(mut state, wall_seconds(), p.visible) { p.used_at = std.sys.Clock.now() }
         if !state.sandbox { poll_color(mut p.sh) }
         poll_app_menus(mut state, p.visible)
         if p.visible { follow_file(mut state) }
@@ -624,8 +638,8 @@ fn run() -> u8 needs { ui.WindowHost, Shade, Native, std.sys.Clock, std.sys.Fs, 
             expire_clips(mut state)
         }
         if p.visible || state.pane.open {
-            used_at = std.sys.Clock.now()
-        } else if std.sys.Clock.now() - used_at >= REST_AFTER_NS {
+            p.used_at = std.sys.Clock.now()
+        } else if p.used_at > 0u64 && std.sys.Clock.now() - p.used_at >= REST_AFTER_NS {
             renew(state)
         }
     }

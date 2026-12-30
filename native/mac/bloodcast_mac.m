@@ -712,28 +712,6 @@ uint64_t bloodcast_around(uint8_t *out, size_t cap) {
     return need > cap ? need : bloodcast_put_text(all, out, cap);
 }
 
-// Loads in the background what the first picture needs, while the main thread makes the window: the graphics driver
-// and the system font, in the sizes and weights of view.blood.
-void bloodcast_hurry(void) {
-    dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
-    dispatch_async(q, ^{ @autoreleasepool { (void)[MTLCreateSystemDefaultDevice() newCommandQueue]; } });
-    dispatch_async(q, ^{
-        @autoreleasepool {
-            static const struct { CGFloat pt, weight; } kinds[] = {{20, 0}, {13, 0}, {13, 0.23}, {12, 0}, {12, 0.23}, {11, 0.23}, {11, 0.3}};
-            uint8_t px[64 * 32];
-            CGContextRef c = CGBitmapContextCreate(px, 64, 32, 8, 64, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
-            for (size_t i = 0; c && i < sizeof kinds / sizeof *kinds; i++) {
-                NSDictionary *how = @{NSFontAttributeName: [NSFont systemFontOfSize:kinds[i].pt weight:kinds[i].weight]};
-                CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc] initWithString:@"Bloodcast" attributes:how]);
-                CGContextSetTextPosition(c, 2, 8);
-                CTLineDraw(line, c);
-                CFRelease(line);
-            }
-            CGContextRelease(c);
-        }
-    });
-}
-
 // Whether our settings window still has to make room for System Settings.
 static bool g_step_aside;
 
@@ -1486,48 +1464,6 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
     munmap(g_handover, g_handover_size);
     g_handover = NULL;
     return len;
-}
-
-// The shortcuts while resting. Blood's belong to a window.
-#define MAX_KEYS 32
-static EventHotKeyRef g_keys[MAX_KEYS];
-static size_t g_key_count;
-static EventHandlerRef g_key_handler;
-static uint64_t g_pressed;
-
-static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *context) {
-    (void)next; (void)context;
-    EventHotKeyID which;
-    if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof which, NULL, &which) != noErr
-        || which.signature != 'BLcr') return eventNotHandledErr;
-    if (!g_pressed) g_pressed = which.id;
-    bloodcast_wake_loop();
-    return noErr;
-}
-
-// Has macOS tell of a shortcut under the number `which`. `mods` as in bloodcast_shortcut_taken.
-uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
-    EventTypeSpec kind = {kEventClassKeyboard, kEventHotKeyPressed};
-    if (g_key_count == MAX_KEYS) return 0;
-    if (!g_key_handler && InstallApplicationEventHandler(key_pressed, 1, &kind, NULL, &g_key_handler) != noErr) return 0;
-    EventHotKeyID number = {'BLcr', (UInt32)which};
-    if (RegisterEventHotKey((UInt32)code, carbon_mods(mods), number, GetApplicationEventTarget(), 0, &g_keys[g_key_count]) != noErr) return 0;
-    g_key_count++;
-    return 1;
-}
-
-// The number of the shortcut pressed first, once, or 0.
-uint64_t bloodcast_pressed_key(void) {
-    uint64_t which = g_pressed;
-    g_pressed = 0;
-    return which;
-}
-
-// Gives the shortcuts back.
-void bloodcast_drop_keys(void) {
-    while (g_key_count > 0) UnregisterEventHotKey(g_keys[--g_key_count]);
-    if (g_key_handler) RemoveEventHandler(g_key_handler);
-    g_key_handler = NULL;
 }
 
 // The number of the row chosen last, once, or 0.

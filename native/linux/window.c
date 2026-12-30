@@ -135,13 +135,6 @@ uint64_t HOST(poll)(uint64_t handle, uint64_t wait_ms, HostEvent *out, uint64_t 
     return HOST(poll_live)(handle, wait_ms, out, cap, NULL, 0);
 }
 
-// The wait without a window, while Bloodcast rests. Whoever rang is looked after next, so the bell is off again: left on,
-// no wait would ever wait.
-void HOST(wait)(uint64_t wait_ms) {
-    bloodcast_pump(wait_ms > 2000 ? 2000 : (uint32_t)wait_ms);
-    bloodcast_take_wake();
-}
-
 uint64_t HOST(post_event)(uint64_t handle, uint64_t kind, uint64_t mods, int64_t a, int64_t b) {
     Window *w = window_of(handle);
     if (!w) return 0;

@@ -50,14 +50,12 @@ static const char *key_name(uint32_t sym) {
 typedef struct { uint64_t id, window; uint32_t code, mods; } Hotkey;
 static Hotkey wanted[64];
 static size_t wanted_count;
-static uint64_t pressed_id;
 
 // Somebody pressed the shortcut `id`.
 void bloodcast_hotkey_pressed(uint64_t id) {
     for (Window **w = bloodcast_windows(); *w; w++) {
         if (((*w)->kind & WINDOW_KIND_MASK) == WINDOW_PANEL) bloodcast_push(*w, (HostEvent){ .kind = EV_HOTKEY, .a = (int32_t)id });
     }
-    if (!pressed_id) pressed_id = id;
     bloodcast_wake_loop();
 }
 
@@ -574,21 +572,6 @@ uint64_t HOST(unregister_hotkey)(uint64_t window, uint64_t id) {
         return 1;
     }
     return 0;
-}
-
-// The same without a window, while Bloodcast rests.
-uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) { return take((Hotkey){ which, 0, (uint32_t)code, (uint32_t)mods & 15 }); }
-
-// The number of the shortcut pressed first, or 0.
-uint64_t bloodcast_pressed_key(void) {
-    uint64_t which = pressed_id;
-    pressed_id = 0;
-    return which;
-}
-
-void bloodcast_drop_keys(void) {
-    pressed_id = 0;
-    for (size_t i = wanted_count; i-- > 0;) if (!wanted[i].window) release(i);
 }
 
 // Whether the desktop itself uses a shortcut. GNOME and KDE give up the one that opens a menu nobody needs.

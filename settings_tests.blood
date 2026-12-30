@@ -202,6 +202,16 @@ test "closing the window right after a choice keeps the choice" {
     assert s.binding_edits.len() == 1u64
 }
 
+test "Import asks for the file at once, when the window has nothing else to tell" {
+    provide { Native } {
+        let s = opened()
+        s.sandbox = true
+        update(mut s, .Pane(.Import(.ChooseFile)))
+        let _ = poll_pane(mut s)
+        assert !s.pane.importing.want_file
+    }
+}
+
 test "an app with a comma in its name is skipped as one app" {
     let s = opened()
     s.prefs.skip = names_of(default_skip(.Mac))

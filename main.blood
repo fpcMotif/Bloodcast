@@ -173,6 +173,21 @@ fn PaletteWindow.show(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
     poll_files(mut s, true)
     if !s.headless { p.place() }
     s.shows += 1
+    p.first_picture(mut s)
+    if !s.headless {
+        Native.settings_aside()
+        Native.arrive()
+        p.sh.set_visible(true)
+        Native.check_icons()
+    }
+    p.visible = true
+    p.shown_at = std.sys.Clock.now()
+    p.had_focus = false
+    p.left = false
+    p.lost_at = 0u64
+}
+
+fn PaletteWindow.first_picture(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost, Native } {
     p.w.prefer(if s.headless { ui.MotionPref.Instant } else { motion_pref() })
     s.more_contrast = Native.more_contrast() == 1u64
     if !s.headless { Native.rest(0u64) }
@@ -188,18 +203,7 @@ fn PaletteWindow.show(mut p: PaletteWindow, mut s: State) needs { ui.WindowHost,
     p.w.invalidate()
     let k = p.w.step_host_with(s, mut p.sh, draw)
     s.dirty = false
-    if !s.headless {
-        let _ = p.sh.present(mut p.w, k, p.w.wants_frame())
-        Native.settings_aside()
-        Native.arrive()
-        p.sh.set_visible(true)
-        Native.check_icons()
-    } else { present_check(mut s, mut p.sh, mut p.w, k) }
-    p.visible = true
-    p.shown_at = std.sys.Clock.now()
-    p.had_focus = false
-    p.left = false
-    p.lost_at = 0u64
+    if s.headless { present_check(mut s, mut p.sh, mut p.w, k) } else { let _ = p.sh.present(mut p.w, k, p.w.wants_frame()) }
 }
 
 /// Draw what changed.

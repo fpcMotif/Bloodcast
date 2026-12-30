@@ -76,8 +76,8 @@ pub fn by_name(a: str, b: str) -> std.Ordering {
     let y = plain(b)
     let n = if x.len() < y.len() { x.len() } else { y.len() }
     for i in 0..n {
-        let p = ascii_lower(x.byte(i))
-        let q = ascii_lower(y.byte(i))
+        let p = std.text.ascii_lower(x.byte(i))
+        let q = std.text.ascii_lower(y.byte(i))
         if p != q { return if p < q { .Less } else { .Greater } }
     }
     x.len().cmp(y.len())
@@ -347,7 +347,7 @@ priv fn is_host(host: str) -> bool {
             let b = p.byte(i)
             let digit = b >= 48u8 && b <= 57u8
             if !digit { numbers = false }
-            if !(digit || b == 45u8 || b >= 128u8 || (ascii_lower(b) >= 97u8 && ascii_lower(b) <= 122u8)) { return false }
+            if !(digit || b == 45u8 || b >= 128u8 || (std.text.ascii_lower(b) >= 97u8 && std.text.ascii_lower(b) <= 122u8)) { return false }
         }
     }
     if numbers {
@@ -357,8 +357,7 @@ priv fn is_host(host: str) -> bool {
     }
     let last = parts[parts.len() - 1u64]
     if eq_ci(parts[0], "www") { return last.len() > 1u64 && !(last.byte(0u64) >= 48u8 && last.byte(0u64) <= 57u8) }
-    for t in TOPS.split(" ") { if eq_ci(t, last) { return true } }
-    false
+    TOPS.split(" ").any(|t| eq_ci(t, last))
 }
 
 /// The address to open for `typed`, when it is one.
@@ -410,19 +409,8 @@ pub fn with_command(text: str, c: CommandEntry) -> str {
 
 /// Percent-encode `text` for use inside a URL query.
 pub fn url_encode(text: str) -> str {
-    let hex = "0123456789ABCDEF"
     let out = ""
-    for i in 0..text.len() {
-        let b = text.byte(i)
-        let plain = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 45u8 || b == 46u8 || b == 95u8 || b == 126u8
-        if plain {
-            std.text.push_byte(mut out, b & 127u8)
-        } else {
-            out.push("%")
-            std.text.push_byte(mut out, hex.byte((b / 16u8).to_u64()) & 127u8)
-            std.text.push_byte(mut out, hex.byte((b % 16u8).to_u64()) & 127u8)
-        }
-    }
+    std.enc.push_percent(mut out, text, .Component)
     out
 }
 

@@ -5,7 +5,6 @@
 #include "window.h"
 #include <X11/keysym.h>
 #include <errno.h>
-#include <spawn.h>
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -51,14 +50,12 @@ static const char *key_name(uint32_t sym) {
 typedef struct { uint64_t id, window; uint32_t code, mods; } Hotkey;
 static Hotkey wanted[64];
 static size_t wanted_count;
-static uint64_t pressed_id;
 
 // Somebody pressed the shortcut `id`.
 void bloodcast_hotkey_pressed(uint64_t id) {
     for (Window **w = bloodcast_windows(); *w; w++) {
         if (((*w)->kind & WINDOW_KIND_MASK) == WINDOW_PANEL) bloodcast_push(*w, (HostEvent){ .kind = EV_HOTKEY, .a = (int32_t)id });
     }
-    if (!pressed_id) pressed_id = id;
     bloodcast_wake_loop();
 }
 
@@ -151,24 +148,17 @@ static bool on_x(void) {
 
 // Runs a program and returns what it wrote, to free, or NULL when it failed.
 char *bloodcast_output_of(char *const *argv) {
-    int pipes[2];
     pid_t pid;
-    if (pipe2(pipes, O_CLOEXEC)) return NULL;
-    posix_spawn_file_actions_t files;
-    posix_spawn_file_actions_init(&files);
-    posix_spawn_file_actions_adddup2(&files, pipes[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    int bad = posix_spawnp(&pid, argv[0], &files, NULL, argv, environ);
-    posix_spawn_file_actions_destroy(&files);
-    close(pipes[1]);
+    int from = bloodcast_spawn_read(&pid, argv);
+    if (from < 0) return NULL;
     Text all = {};
     bloodcast_add(&all, "");
     char part[4096];
-    for (ssize_t n; !bad && ((n = read(pipes[0], part, sizeof part)) > 0 || (n < 0 && errno == EINTR));) if (n > 0) bloodcast_add_bytes(&all, part, (size_t)n);
-    close(pipes[0]);
+    for (ssize_t n; (n = read(from, part, sizeof part)) > 0 || (n < 0 && errno == EINTR);) if (n > 0) bloodcast_add_bytes(&all, part, (size_t)n);
+    close(from);
     int status = 1;
-    if (!bad) while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    if (!bad && status == 0) return all.data;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (status == 0) return all.data;
     free(all.data);
     return NULL;
 }
@@ -195,19 +185,24 @@ static bool in_list(const char *list, const char *name) {
     return false;
 }
 
+static void add_others(Text *t, const char *list, const char *name, bool begins) {
+    for (const char *at = strchr(list, '\''); at;) {
+        const char *end = strchr(at + 1, '\'');
+        if (!end) break;
+        size_t len = (size_t)(end - at - 1);
+        if (begins ? strncmp(at + 1, name, strlen(name)) : strncasecmp(at + 1, name, len) || strlen(name) != len) {
+            if (t->len > 1) bloodcast_add(t, ", ");
+            bloodcast_add_bytes(t, at, len + 2);
+        }
+        at = strchr(end + 1, '\'');
+    }
+}
+
 // `list` without `name`, to free.
 static char *without(const char *list, const char *name) {
     Text t = {};
     bloodcast_add(&t, "[");
-    for (const char *at = strchr(list, '\''); at;) {
-        const char *end = strchr(at + 1, '\'');
-        if (!end) break;
-        if (strncasecmp(at + 1, name, (size_t)(end - at - 1)) || strlen(name) != (size_t)(end - at - 1)) {
-            if (t.len > 1) bloodcast_add(&t, ", ");
-            bloodcast_add_bytes(&t, at, (size_t)(end - at + 1));
-        }
-        at = strchr(end + 1, '\'');
-    }
+    add_others(&t, list, name, false);
     bloodcast_add(&t, "]");
     return t.len > 2 ? t.data : (free(t.data), strdup("@as []"));
 }
@@ -245,15 +240,7 @@ static void gnome_sync(const Set *set) {
     if (!list) return;
     Text next = {};
     bloodcast_add(&next, "[");
-    for (const char *at = strchr(list, '\''); at;) {
-        const char *end = strchr(at + 1, '\'');
-        if (!end) break;
-        if (strncmp(at + 1, OWN_KEYS, sizeof OWN_KEYS - 1)) {
-            if (next.len > 1) bloodcast_add(&next, ", ");
-            bloodcast_add_bytes(&next, at, (size_t)(end - at + 1));
-        }
-        at = strchr(end + 1, '\'');
-    }
+    add_others(&next, list, OWN_KEYS, true);
     for (size_t i = 0; i < set->count; i++) {
         const Hotkey *h = &set->keys[i];
         char *path = bloodcast_format(OWN_KEYS "%llu/", (unsigned long long)h->id), *schema = bloodcast_format(MEDIA_KEYS ".custom-keybinding:%s", path);
@@ -585,21 +572,6 @@ uint64_t HOST(unregister_hotkey)(uint64_t window, uint64_t id) {
         return 1;
     }
     return 0;
-}
-
-// The same without a window, while Bloodcast rests.
-uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) { return take((Hotkey){ which, 0, (uint32_t)code, (uint32_t)mods & 15 }); }
-
-// The number of the shortcut pressed first, or 0.
-uint64_t bloodcast_pressed_key(void) {
-    uint64_t which = pressed_id;
-    pressed_id = 0;
-    return which;
-}
-
-void bloodcast_drop_keys(void) {
-    pressed_id = 0;
-    for (size_t i = wanted_count; i-- > 0;) if (!wanted[i].window) release(i);
 }
 
 // Whether the desktop itself uses a shortcut. GNOME and KDE give up the one that opens a menu nobody needs.

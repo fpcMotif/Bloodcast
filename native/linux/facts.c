@@ -35,11 +35,7 @@ static struct timespec opened_read;
 
 static void add_opened(const char *uri, size_t len, time_t when) {
     if (len < 8 || strncmp(uri, "file:///", 8)) return;
-    if (opened_count == opened_cap) {
-        opened_cap = opened_cap ? opened_cap * 2 : 256;
-        opened = realloc(opened, opened_cap * sizeof *opened);
-        if (!opened) abort();
-    }
+    MAKE_ROOM(opened, opened_count, opened_cap, 256);
     char *path = malloc(len + 1);
     if (!path) abort();
     size_t n = 0;

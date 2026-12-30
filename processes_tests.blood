@@ -159,7 +159,7 @@ test "a question about a long name keeps the number and the question mark" {
     let long = "a-program-whose-name-goes-on-and-on-and-on"
     let s = looked(.Linux, "100\t1\t0\t3000000\t/usr/bin/$long\n200\t1\t0\t2000000\t/usr/bin/$long\n")
     update(mut s, .ActivateSelected)
-    let w = shown(s)
+    let w = drawn(s)
     let title = text_at(w, menu_id().child("menu_head").child("menu_title"))
     assert title.starts_with("Stop a-program") && title.ends_with("… (100) now?")
 }

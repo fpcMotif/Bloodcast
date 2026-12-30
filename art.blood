@@ -88,11 +88,9 @@ pub fn row_art(item: ResultItem) -> ArtSpec {
 pub fn key_art() -> ArtSpec { glyph("return", 14.0, 0xFFFFFFu32) }
 /// The button after it, for everything else the row can do.
 pub fn more_art() -> ArtSpec { glyph("more", 16.0, INK_GLYPH) }
-/// On the pill that tells of a newer version: it leads out of the app.
-pub fn update_art() -> ArtSpec { ArtSpec { size: 12.0, ..glyph("out", 16.0, INK_GLYPH) } }
 /// At the start of the search field: a lens, or the way back out of a view.
 pub fn lead_art(inside: bool) -> ArtSpec { ArtSpec { size: 24.0, ..glyph(if !inside { "search" } else { "back" }, 20.0, INK_SOFT) } }
-pub fn empty_art(s: State) -> ArtSpec { ArtSpec { size: 40.0, ..glyph(what_symbol(s), 32.0, INK_FAINT) } }
+pub fn empty_icon(s: State) -> hero.theme.IconName { hero.theme.IconName.parse(what_symbol(s)) ?? .Copy }
 
 /// The sign of the view, or of what has taken its place.
 pub fn what_symbol(s: State) -> str {
@@ -121,8 +119,6 @@ pub fn seen_art(s: State) -> Vec<ArtSpec> { art_of(s, rows_within(s, 0.0)) }
 
 priv fn art_of(s: State, span: (u64, u64)) -> Vec<ArtSpec> {
     let out: Vec<ArtSpec> = [lead_art(is_inside(s)), key_art(), more_art()]
-    if newer_version(s).len() > 0u64 { out.push(update_art()) }
-    if s.results.len() == 0u64 { out.push(empty_art(s)) }
     for m in MODES { out.push(view_art(m, m == s.mode)) }
     if filters(s.mode).len() > 0u64 { out.push(filter_art()) }
     for i in span.0..span.1 {
@@ -158,24 +154,14 @@ pub fn Shelf.lacks(h: Shelf, spec: ArtSpec) -> bool {
     false
 }
 
-priv fn Shelf.has(h: Shelf, spec: ArtSpec) -> bool {
-    for a in h.art {
-        if a.spec == spec { return true }
-    }
-    false
-}
-
-fn Shelf.drop_all_but(mut h: Shelf, mut sh: ui.Window, keep: Vec<ArtSpec>) needs { ui.WindowHost } {
-    for a in h.art {
-        if !keep.contains(a.spec) { sh.release_image(a.image) }
-    }
-    h.art.retain(|a| keep.contains(a.spec))
+fn Shelf.drop_where(mut h: Shelf, mut sh: ui.Window, gone: |ArtSpec| -> bool) needs { ui.WindowHost } {
+    for a in h.art { if gone(a.spec) { sh.release_image(a.image) } }
+    h.art.retain(|a| !gone(a.spec))
 }
 
 /// Let go of the pictures that are not in `keep`.
 fn Shelf.drop_thumbs_but(mut h: Shelf, mut sh: ui.Window, keep: Vec<ArtSpec>) needs { ui.WindowHost } {
-    for a in h.art { if a.spec.kind is .Thumb && !keep.contains(a.spec) { sh.release_image(a.image) } }
-    h.art.retain(|a| !(a.spec.kind is .Thumb) || keep.contains(a.spec))
+    h.drop_where(mut sh, |spec| spec.kind is .Thumb && !keep.contains(spec))
 }
 
 /// What `Native.draw_icon` calls it: the icon of a file, one of `native/icons.inc`, or an emoji.
@@ -191,8 +177,7 @@ fn keep_art(s: State) needs { Native } {
 
 /// Let go of the icons that macOS draws, so that `prepare` asks for them again.
 fn Shelf.drop_files(mut h: Shelf, mut sh: ui.Window) needs { ui.WindowHost } {
-    for a in h.art { if a.spec.kind is .File { sh.release_image(a.image) } }
-    h.art.retain(|a| !(a.spec.kind is .File))
+    h.drop_where(mut sh, |spec| spec.kind is .File)
 }
 
 /// Draw and upload the icons in `wanted` that are missing, at most `limit`; the rest follow on the next turn.
@@ -200,10 +185,10 @@ fn Shelf.drop_files(mut h: Shelf, mut sh: ui.Window) needs { ui.WindowHost } {
 /// for macOS.
 fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, seen: Vec<ArtSpec>, scale: f32, limit: u64) -> bool needs { ui.WindowHost, Native } {
     if scale != h.scale {
-        h.drop_all_but(mut sh, [])
+        h.drop_where(mut sh, |_| true)
         h.scale = scale
     }
-    if h.art.len() > MAX_ART { h.drop_all_but(mut sh, wanted) }
+    if h.art.len() > MAX_ART { h.drop_where(mut sh, |spec| !wanted.contains(spec)) }
     let thumbs: u64 = 0
     // One that fills the palette takes as much memory as several others.
     for a in h.art { if a.spec.kind is .Thumb { thumbs += if a.spec.tall > LOOK_H { 8u64 } else { 1u64 } } }
@@ -214,7 +199,7 @@ fn Shelf.prepare(mut h: Shelf, mut sh: ui.Window, wanted: Vec<ArtSpec>, seen: Ve
     let shows = false
     let bytes: Vec<u8> = []
     for spec in wanted {
-        if h.has(spec) { continue }
+        if h.art.any(|a| a.spec == spec) { continue }
         if spec.kind is .Thumb {
             let w = std.f32.round(spec.size * scale).to_u64()
             let tall = std.f32.round(spec.tall * scale).to_u64()

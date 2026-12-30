@@ -229,6 +229,10 @@ test "angles may be in degrees, and functions take what they can" {
     assert rejects("sin()") && rejects("max()") && rejects("asin(2)")
 }
 
+test "a letter of several bytes may stand where a sign or a word could" {
+    for q in ["=2é", "=5 日", "=2 “", "=20 € in $", "=2x日", "=2 €%"] { assert quick(q) is .None }
+}
+
 test "what people write with the signs of a sum is not always one" {
     for q in ["24/7", "9/11", "50/50", "2024-2025", "2024/25", "1996-99", "2026-12", "555-1234", "11/22/63", "(14)", "100%", "2 e", "2011-03-23."] { assert quick(q) is .None }
     assert quick("=24/7") is .Some { value: "3.4285714286" } && quick("2025-2024") is .Some { value: "1" } && quick("3/4") is .Some { value: "0.75" }

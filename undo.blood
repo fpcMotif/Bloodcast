@@ -90,12 +90,6 @@ priv fn with_line(lines: Vec<str>, at: u64, line: str) -> Vec<str> {
     out
 }
 
-priv fn without_line(lines: Vec<str>, at: u64) -> Vec<str> {
-    let out: Vec<str> = []
-    for i in 0..lines.len() { if i != at { out.push(lines[i].clone()) } }
-    out
-}
-
 /// Where the last line is that `fits`.
 priv fn last_line(lines: Vec<str>, fits: |str| -> bool) -> Option<u64> {
     let at: Option<u64> = .None
@@ -104,11 +98,7 @@ priv fn last_line(lines: Vec<str>, fits: |str| -> bool) -> Option<u64> {
 }
 
 /// How many lines hold `line`, whatever an editor did to their ends.
-priv fn count_line(lines: Vec<str>, line: str) -> u64 {
-    let n: u64 = 0
-    for l in lines { if bare(l) == line { n += 1u64 } }
-    n
-}
+priv fn count_line(lines: Vec<str>, line: str) -> u64 { lines.count(|l| bare(l) == line) }
 
 /// A text that an import is taken out of.
 pub struct TakenOut {
@@ -189,7 +179,7 @@ pub fn commands_without(f: ChangedFile, now: str, brought: Set<str>) -> TakenOut
         if name.len() == 0u64 { continue }
         // The last one like it: an older line of the user's comes first.
         if last_line(lines, |l| bare(l) == theirs) is .Some(at) {
-            lines = without_line(lines, at)
+            let _ = lines.try_remove(at)
             out.gone.push(name)
         } else if last_line(lines, |l| same_alias(command_in(l), name)) is .Some(_) {
             out.kept += 1u64
@@ -260,10 +250,7 @@ pub fn bindings_without(u: Unbinding, now: str) -> TakenOut {
 /// A file's exact text. Unlike `load_own`, this keeps a byte order mark, so that undoing gives back every byte.
 priv fn load_exact(name: str) -> Loaded needs { std.sys.Fs, std.sys.Env } {
     let path = own_path(name)
-    if path.len() == 0u64 { return .Unreadable }
-    let got: Option<str> = (try std.sys.Fs.read_text(path)).ok()
-    if got is .Some(text) { return .Ready(text.clone()) }
-    if std.sys.Fs.exists(path) ?? true { .Unreadable } else { .Missing }
+    if path.len() == 0u64 { .Unreadable } else { load_path(path) }
 }
 
 pub fn read_files() -> Own needs { std.sys.Fs, std.sys.Env, Native } {
@@ -425,15 +412,7 @@ priv const HALF_FILE: str = ".import-half"
 /// that a full disk or a crash never leaves half a snippet that nobody can tell from one the user changed.
 fn make_file(name: str, text: str) -> bool needs { std.sys.Fs, std.sys.Env } {
     let half = own_path(if name.starts_with("snippets/") { "snippets/$HALF_FILE" } else { HALF_FILE })
-    let opened = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(half), .Truncate, 384u32)
-    let whole = match move opened {
-        .Err(_) => false
-        .Ok(fd) => {
-            let wrote = try std.sys.Fs.write_all(fd, text)
-            let closed = try std.sys.Fs.close(move fd)
-            wrote is .Ok && closed is .Ok
-        }
-    }
+    let whole = write_private(half, text)
     let free = (try std.sys.Fs.stat(own_path(name))) is .Err(e) && e.kind is .NotFound
     if whole && free && (try std.sys.Fs.rename(half, own_path(name))) is .Ok { return true }
     // What can't go is written over the next time.
@@ -557,11 +536,9 @@ pub fn undo_import(past: Vec<ImportRecord>) -> Undone needs { std.sys.Fs, std.sy
     let r = past[past.len() - 1u64]
     let brought = brought_by(past)
     // Without its folder, a snippet that was replaced could not come back.
-    if r.files.find_index(|f| f.had && f.name.starts_with("snippets/")) is .Some(_) {
-        if (try std.sys.Fs.make_dir_all(own_path("snippets"))) is .Err {
-            out.rest = [f.clone() for f in r.files]
-            return out
-        }
+    if r.files.any(|f| f.had && f.name.starts_with("snippets/")) && (try std.sys.Fs.make_dir_all(own_path("snippets"))) is .Err {
+        out.rest = [f.clone() for f in r.files]
+        return out
     }
     let u = Unbinding { bound: [b.clone() for b in r.bound] }
     let links: Option<TakenOut> = .None

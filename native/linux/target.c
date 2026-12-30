@@ -134,14 +134,6 @@ static char *x_title(xcb_window_t window) {
     return title ? title : bloodcast_x_property(window, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, NULL);
 }
 
-static uint32_t x_number(xcb_window_t window, const char *name, xcb_atom_t type) {
-    size_t len;
-    uint32_t *got = bloodcast_x_property(window, bloodcast_x_atom(name), type, &len);
-    uint32_t v = got && len >= 4 ? got[0] : 0;
-    free(got);
-    return v;
-}
-
 static bool x_is_ours(xcb_window_t window) {
     for (Window **w = bloodcast_windows(); *w; w++) if ((*w)->with == &bloodcast_x11 && (*w)->on.window == window) return true;
     return false;
@@ -149,7 +141,7 @@ static bool x_is_ours(xcb_window_t window) {
 
 static xcb_window_t x_active(void) {
     if (!bloodcast_x()) return 0;
-    xcb_window_t window = x_number(bloodcast_x_root(), "_NET_ACTIVE_WINDOW", XCB_ATOM_WINDOW);
+    xcb_window_t window = bloodcast_x_number(bloodcast_x_root(), "_NET_ACTIVE_WINDOW", XCB_ATOM_WINDOW);
     if (window || bloodcast_x_supports("_NET_ACTIVE_WINDOW")) return window;
     xcb_get_input_focus_reply_t *at = xcb_get_input_focus_reply(bloodcast_x(), xcb_get_input_focus(bloodcast_x()), NULL);
     if (at && at->focus > 1) window = at->focus;
@@ -463,21 +455,14 @@ void bloodcast_ask_around(void) { bloodcast_on_main(ask_now, NULL); }
 // Writes that answer, once: a line with 1 when Bloodcast may paste, else 0, a tab and `bloodcast_window_powers`, then
 // the desktop file of each running app. Returns the length, or 0 while there is nothing new. When `out` is too small it
 // only returns the length.
-uint64_t bloodcast_around(uint8_t *out, size_t cap) {
-    size_t need = around.data ? strlen(around.data) : 0;
-    if (!need || cap < need) return need;
-    memcpy(out, around.data, need);
-    free(around.data);
-    around = (Text){};
-    return need;
-}
+uint64_t bloodcast_around(uint8_t *out, size_t cap) { return bloodcast_take_listed(&around.data, out, cap); }
 
 // Asks the windows of one process to close, which can still ask what to do with unsaved work. Returns whether it has any.
 bool bloodcast_close_windows_of(int64_t pid) {
     size_t count;
     uint32_t *windows = x_windows(&count);
     bool any = false;
-    for (size_t i = 0; i < count; i++) if (x_number(windows[i], "_NET_WM_PID", XCB_ATOM_CARDINAL) == (uint32_t)pid) {
+    for (size_t i = 0; i < count; i++) if (bloodcast_x_number(windows[i], "_NET_WM_PID", XCB_ATOM_CARDINAL) == (uint32_t)pid) {
         bloodcast_x_tell(windows[i], "_NET_CLOSE_WINDOW", bloodcast_x_time(), 2, 0);
         any = true;
     }

@@ -28,7 +28,7 @@
     X(hb_buffer_set_direction) X(hb_buffer_get_glyph_infos) X(hb_buffer_get_glyph_positions) X(hb_shape) \
     X(hb_ft_font_create_referenced) X(hb_ft_font_set_load_flags) X(hb_font_destroy)
 #define FC_CALLS(X) X(FcInit) X(FcPatternCreate) X(FcPatternDestroy) X(FcPatternAddString) X(FcPatternAddInteger) \
-    X(FcPatternAddCharSet) X(FcPatternAddBool) X(FcCharSetCreate) X(FcCharSetAddChar) X(FcCharSetDestroy) X(FcCharSetHasChar) \
+    X(FcPatternAddCharSet) X(FcCharSetCreate) X(FcCharSetAddChar) X(FcCharSetDestroy) X(FcCharSetHasChar) \
     X(FcConfigSubstitute) X(FcDefaultSubstitute) X(FcFontMatch) X(FcPatternGetString) X(FcPatternGetInteger) X(FcPatternGetCharSet)
 
 #define POINTER(name) static typeof(&name) p_##name;

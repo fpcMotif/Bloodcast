@@ -86,11 +86,7 @@ priv fn pinned_bytes(items: Vec<Clip>) -> u64 {
     sum
 }
 
-pub fn pin_count(items: Vec<Clip>) -> u64 {
-    let n: u64 = 0
-    for c in items { if c.pin > 0u64 { n += 1u64 } }
-    n
-}
+pub fn pin_count(items: Vec<Clip>) -> u64 { items.count(|c| c.pin > 0u64) }
 
 /// Pin the copy at `at` after the ones that are pinned, or take its pin away. Returns why that can't be done, or
 /// `""`.
@@ -122,7 +118,7 @@ pub fn drop_expired(mut items: Vec<Clip>, now: i64, hours: i64) {
 }
 
 pub fn is_link(text: str) -> bool {
-    let t = text.trim()
+    let t = text.trim_view()
     let host = if t.starts_with("https://") { 8u64 } else if t.starts_with("http://") { 7u64 } else { return false }
     for i in host..t.len() { if t.byte(i) <= 32u8 { return false } }
     t.len() > host
@@ -143,11 +139,11 @@ pub fn byte_size(n: u64) -> str {
 
 /// The colour written as `#RGB` or `#RRGGBB`, as `0xRRGGBB`.
 pub fn hex_color(text: str) -> Option<u32> {
-    let t = text.trim()
+    let t = text.trim_view()
     if (t.len() != 4u64 && t.len() != 7u64) || t.byte(0u64) != 35u8 { return .None }
     let rgb: u32 = 0
     for i in 1..t.len() {
-        let b = ascii_lower(t.byte(i))
+        let b = std.text.ascii_lower(t.byte(i))
         let digit = if b >= 48u8 && b <= 57u8 { b - 48u8 } else if b >= 97u8 && b <= 102u8 { b - 87u8 } else { return .None }
         rgb = rgb * 16u32 + digit.to_u32()
         if t.len() == 4u64 { rgb = rgb * 16u32 + digit.to_u32() }

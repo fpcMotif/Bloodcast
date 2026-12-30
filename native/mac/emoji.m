@@ -56,9 +56,7 @@ uint64_t bloodcast_emoji_draw(NSString *text, float box, float pt, float scale, 
     size_t side = (size_t)lroundf(box * scale);
     if (side == 0 || side * side * 4 > cap) return 0;
     memset(out, 0, side * side * 4);
-    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef ctx = CGBitmapContextCreate(out, side, side, 8, side * 4, space, (uint32_t)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(space);
+    CGContextRef ctx = bloodcast_bitmap(out, side, side);
     if (!ctx) return 0;
     CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
     double large = pt * scale;
@@ -84,9 +82,6 @@ uint64_t bloodcast_emoji_draw(NSString *text, float box, float pt, float scale, 
     CFRelease(font);
     CGContextRelease(ctx);
     if (!drawn) return 0;
-    for (size_t i = 0; i < side * side; i++) {
-        uint8_t *p = out + i * 4;
-        if (p[3] > 0 && p[3] < 255) for (int k = 0; k < 3; k++) p[k] = (uint8_t)MIN(255, (p[k] * 255 + p[3] / 2) / p[3]);
-    }
+    bloodcast_straighten(out, side * side);
     return side;
 }

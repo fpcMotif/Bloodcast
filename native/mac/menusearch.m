@@ -9,7 +9,6 @@
 #import <ApplicationServices/ApplicationServices.h>
 #include <stdatomic.h>
 
-int64_t bloodcast_target(void);
 uint64_t bloodcast_can_paste(void);
 void bloodcast_tell(const uint8_t *text, size_t len);
 
@@ -276,11 +275,8 @@ uint64_t bloodcast_menus_read(void) {
 // key code, the modifiers, and whether it is ticked. Returns the length, or 0 while there is nothing new. When `out`
 // is too small it only returns the length.
 uint64_t bloodcast_menus_found(uint8_t *out, size_t cap) {
-    if (!g_fresh) return 0;
-    size_t need = [g_fresh lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-    if (need > cap) return need;
-    uint64_t n = bloodcast_put_text(g_fresh, out, cap);
-    g_fresh = nil;
+    uint64_t n = bloodcast_hand_out(g_fresh, out, cap);
+    if (n <= cap) g_fresh = nil;
     return n;
 }
 

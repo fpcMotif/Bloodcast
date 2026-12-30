@@ -34,11 +34,7 @@ static bool started_with(const char *word) {
     return false;
 }
 
-char *bloodcast_word(size_t n) {
-    char **w = words();
-    for (size_t i = 0; w[i]; i++) if (i == n) return w[i];
-    return NULL;
-}
+char *bloodcast_word(size_t n) { return n < 64 ? words()[n] : NULL; }
 
 bool bloodcast_started_as(const char *word) {
     char *first = bloodcast_word(1);
@@ -69,7 +65,6 @@ uint64_t bloodcast_version(uint8_t *out, size_t cap) {
 
 static int door = -1, lock = -1;
 static bool reopened;
-static char *front; // what lets the palette take the keyboard, from whoever called
 
 static char *door_path(const char *ending) {
     const char *dir = getenv("XDG_RUNTIME_DIR");
@@ -116,17 +111,6 @@ static bool tell_other(const char *what) {
 
 static uint64_t menu_choice;
 
-void bloodcast_give_front(const char *token) {
-    free(front);
-    front = *token ? strdup(token) : NULL;
-}
-
-char *bloodcast_take_front(void) {
-    char *was = front;
-    front = NULL;
-    return was;
-}
-
 static void do_as_told(const char *what) {
     if (!strcmp(what, "toggle")) bloodcast_hotkey_pressed(1);
     else if (!strncmp(what, "press ", 6)) bloodcast_hotkey_pressed(strtoull(what + 6, NULL, 10));
@@ -149,10 +133,9 @@ static void somebody_came(void *unused) {
     size_t n = 0;
     for (ssize_t got; n < sizeof line - 1 && (got = read(fd, line + n, sizeof line - 1 - n)) > 0;) n += (size_t)got;
     line[n] = 0;
-    char *token = strchr(line, '\n');
-    if (token) {
-        *token++ = 0;
-        bloodcast_give_front(token);
+    char *end = strchr(line, '\n');
+    if (end) {
+        *end = 0;
         do_as_told(line);
     }
     (void)!write(fd, "", 1);
@@ -341,18 +324,15 @@ uint64_t bloodcast_renew(const uint8_t *keep, size_t len) {
         char text[16], *argv[] = { words()[0] ? words()[0] : "bloodcast", NULL };
         snprintf(text, sizeof text, "%d", fd);
         setenv("BLOODCAST_CARRIED", text, 1);
-        keep_open("BLOODCAST_LOCK", lock);
-        keep_open("BLOODCAST_DOOR", door);
-        keep_open("BLOODCAST_BUS", bloodcast_bus_fd());
+        const struct { const char *name; int fd; } kept[] = { { "BLOODCAST_LOCK", lock }, { "BLOODCAST_DOOR", door }, { "BLOODCAST_BUS", bloodcast_bus_fd() } };
+        for (int i = 0; i < 3; i++) keep_open(kept[i].name, kept[i].fd);
         // The same program, even when an update has put another one in its place.
         execv("/proc/self/exe", argv);
         unsetenv("BLOODCAST_CARRIED");
-        unsetenv("BLOODCAST_LOCK");
-        unsetenv("BLOODCAST_DOOR");
-        unsetenv("BLOODCAST_BUS");
-        if (bloodcast_bus_fd() >= 0) fcntl(bloodcast_bus_fd(), F_SETFD, FD_CLOEXEC);
-        if (lock >= 0) fcntl(lock, F_SETFD, FD_CLOEXEC);
-        if (door >= 0) fcntl(door, F_SETFD, FD_CLOEXEC);
+        for (int i = 0; i < 3; i++) {
+            unsetenv(kept[i].name);
+            if (kept[i].fd >= 0) fcntl(kept[i].fd, F_SETFD, FD_CLOEXEC);
+        }
     }
     close(fd);
     return 0;
@@ -446,13 +426,6 @@ uint64_t bloodcast_set_login_item(uint64_t on) {
 
 // --- Small things
 
-uint64_t bloodcast_app_name(const uint8_t *bytes, size_t len, uint8_t *out, size_t cap) {
-    char *path = bloodcast_text_of(bytes, len), *text = bloodcast_read_file(path, NULL), *name = text ? bloodcast_entry(text, "Desktop Entry", "Name", true) : NULL;
-    uint64_t n = bloodcast_put_text(name, out, cap);
-    free(path), free(text), free(name);
-    return n;
-}
-
 // Two names are the same here only when they are.
 uint64_t bloodcast_name_key(const uint8_t *name, size_t len, uint8_t *out, size_t cap) {
     if (len > cap) return 0;
@@ -463,16 +436,6 @@ uint64_t bloodcast_name_key(const uint8_t *name, size_t len, uint8_t *out, size_
 float bloodcast_scale(uint64_t settings) {
     for (Window **w = bloodcast_windows(); *w; w++) if ((((*w)->kind & WINDOW_KIND_MASK) == WINDOW_PANEL) == !settings) return (*w)->scale;
     return 1.0f;
-}
-
-static void add_hint(DBusMessageIter *list, const char *key, int type, const void *is) {
-    DBusMessageIter pair, value;
-    dbus_message_iter_open_container(list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, (char[]){ (char)type, 0 }, &value);
-    dbus_message_iter_append_basic(&value, type, is);
-    dbus_message_iter_close_container(&pair, &value);
-    dbus_message_iter_close_container(list, &pair);
 }
 
 typedef struct { int32_t ms; char text[]; } Said;
@@ -489,18 +452,13 @@ static void notify(const char *text, int32_t ms, const char *sound) {
     const char *name = "Bloodcast", *icon = "bloodcast", *body = "";
     uint32_t replaces = 0;
     dbus_bool_t yes = TRUE;
+    const char **actions = NULL;
+    dbus_message_append_args(call, DBUS_TYPE_STRING, &name, DBUS_TYPE_UINT32, &replaces, DBUS_TYPE_STRING, &icon, DBUS_TYPE_STRING, &text, DBUS_TYPE_STRING, &body, DBUS_TYPE_ARRAY, DBUS_TYPE_STRING, &actions, 0, DBUS_TYPE_INVALID);
     DBusMessageIter all, list;
     dbus_message_iter_init_append(call, &all);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &name);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_UINT32, &replaces);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &icon);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &text);
-    dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &body);
-    dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "s", &list);
-    dbus_message_iter_close_container(&all, &list);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &list);
-    if (sound) add_hint(&list, "sound-name", DBUS_TYPE_STRING, &sound);
-    else add_hint(&list, "transient", DBUS_TYPE_BOOLEAN, &yes);
+    if (sound) bloodcast_add_option(&list, "sound-name", DBUS_TYPE_STRING, &sound);
+    else bloodcast_add_option(&list, "transient", DBUS_TYPE_BOOLEAN, &yes);
     dbus_message_iter_close_container(&all, &list);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_INT32, &ms);
     Said *said = malloc(sizeof *said + strlen(text) + 1);

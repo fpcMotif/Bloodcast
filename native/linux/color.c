@@ -196,7 +196,7 @@ static char *awaited;
 
 static DBusHandlerResult portal_said(DBusConnection *bus, DBusMessage *m, void *unused) {
     (void)bus, (void)unused;
-    const char *path = dbus_message_get_path(m), *name, *before, *after;
+    const char *name, *before, *after;
     // It went away with the question. It comes the same way when the question starts it.
     if (awaited && dbus_message_is_signal(m, DBUS_INTERFACE_DBUS, "NameOwnerChanged") && dbus_message_get_args(m, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &before, DBUS_TYPE_STRING, &after, DBUS_TYPE_INVALID)
         && !strcmp(name, "org.freedesktop.portal.Desktop") && !*after) {
@@ -205,23 +205,11 @@ static DBusHandlerResult portal_said(DBusConnection *bus, DBusMessage *m, void *
         chosen((void *)(intptr_t)GAVE_UP);
         return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     }
-    if (!awaited || !path || !dbus_message_is_signal(m, "org.freedesktop.portal.Request", "Response") || strcmp(path, awaited)) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-    free(awaited);
-    awaited = NULL;
-    DBusMessageIter all, results;
-    uint32_t said = 2;
+    DBusMessageIter rest, value, parts;
+    uint32_t said;
+    if (!bloodcast_portal_said(m, &awaited, &said, &rest)) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     int64_t rgb = GAVE_UP;
-    dbus_message_iter_init(m, &all);
-    dbus_message_iter_get_basic(&all, &said);
-    dbus_message_iter_next(&all);
-    if (said == 0) for (dbus_message_iter_recurse(&all, &results); dbus_message_iter_get_arg_type(&results) == DBUS_TYPE_DICT_ENTRY; dbus_message_iter_next(&results)) {
-        DBusMessageIter pair, value, parts;
-        const char *key;
-        dbus_message_iter_recurse(&results, &pair);
-        dbus_message_iter_get_basic(&pair, &key);
-        dbus_message_iter_next(&pair);
-        dbus_message_iter_recurse(&pair, &value);
-        if (strcmp(key, "color") || dbus_message_iter_get_arg_type(&value) != DBUS_TYPE_STRUCT) continue;
+    if (said == 0 && bloodcast_option(&rest, "color", DBUS_TYPE_STRUCT, &value)) {
         rgb = 0;
         for (dbus_message_iter_recurse(&value, &parts); dbus_message_iter_get_arg_type(&parts) == DBUS_TYPE_DOUBLE; dbus_message_iter_next(&parts)) {
             double part = 0;
@@ -246,31 +234,20 @@ static bool ask_portal(void) {
     DBusConnection *bus = bloodcast_bus();
     if (!bus) return false;
     static bool listens;
-    if (!listens) {
-        listens = true;
-        dbus_bus_add_match(bus, "type='signal',interface='org.freedesktop.portal.Request',member='Response'", NULL);
-        dbus_bus_add_match(bus, "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.portal.Desktop'", NULL);
-        dbus_connection_add_filter(bus, portal_said, NULL, NULL);
-    }
+    if (bloodcast_portal_listen(&listens, portal_said)) dbus_bus_add_match(bus, "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.portal.Desktop'", NULL);
     static unsigned last;
-    char *name = bloodcast_format("bloodcast_color%u", ++last), *us = strdup(dbus_bus_get_unique_name(bus) + 1);
-    for (char *c = us; *c; c++) if (*c == '.') *c = '_';
-    awaited = bloodcast_format("/org/freedesktop/portal/desktop/request/%s/%s", us, name);
-    const char *no_window = "", *key = "handle_token";
+    char *name = bloodcast_format("bloodcast_color%u", ++last);
+    awaited = bloodcast_portal_request(name);
+    const char *no_window = "";
     DBusMessage *call = dbus_message_new_method_call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Screenshot", "PickColor");
-    DBusMessageIter all, list, pair, value;
+    DBusMessageIter all, list;
     dbus_message_iter_init_append(call, &all);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &no_window);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &list);
-    dbus_message_iter_open_container(&list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, "s", &value);
-    dbus_message_iter_append_basic(&value, DBUS_TYPE_STRING, &name);
-    dbus_message_iter_close_container(&pair, &value);
-    dbus_message_iter_close_container(&list, &pair);
+    bloodcast_add_option(&list, "handle_token", DBUS_TYPE_STRING, &name);
     dbus_message_iter_close_container(&all, &list);
     bloodcast_ask(bus, call, 10000, portal_answered, NULL);
-    free(name), free(us);
+    free(name);
     return true;
 }
 
@@ -282,12 +259,8 @@ static bool lacking;
 
 static void portal_known(DBusMessage *answer, void *unused) {
     (void)unused;
-    DBusMessageIter all, value;
     uint32_t version = 0;
-    if (answer && dbus_message_iter_init(answer, &all) && dbus_message_iter_get_arg_type(&all) == DBUS_TYPE_VARIANT) {
-        dbus_message_iter_recurse(&all, &value);
-        if (dbus_message_iter_get_arg_type(&value) == DBUS_TYPE_UINT32) dbus_message_iter_get_basic(&value, &version);
-    }
+    bloodcast_variant(answer, DBUS_TYPE_UINT32, &version);
     lacking = version < 2;
 }
 
@@ -298,10 +271,7 @@ bool bloodcast_can_pick(void) {
     if (!bloodcast_bus()) return false;
     if (!asked) {
         asked = true;
-        const char *of = "org.freedesktop.portal.Screenshot", *what = "version";
-        DBusMessage *call = dbus_message_new_method_call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Properties", "Get");
-        dbus_message_append_args(call, DBUS_TYPE_STRING, &of, DBUS_TYPE_STRING, &what, DBUS_TYPE_INVALID);
-        bloodcast_ask(bloodcast_bus(), call, 10000, portal_known, NULL);
+        bloodcast_ask_version("org.freedesktop.portal.Screenshot", portal_known);
     }
     return !lacking;
 }

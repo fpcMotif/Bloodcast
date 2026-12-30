@@ -80,6 +80,11 @@ uint64_t bloodcast_put_text(NSString *text, uint8_t *out, size_t cap) {
     return d.length;
 }
 
+uint64_t bloodcast_hand_out(NSString *text, uint8_t *out, size_t cap) {
+    size_t need = [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    return need > cap ? need : bloodcast_put_text(text, out, cap);
+}
+
 // Writes what two file names have in common when the disk takes one for the other: "Straße" and "STRASSE", or
 // letters with their marks apart. Returns its length.
 uint64_t bloodcast_name_key(const uint8_t *name, size_t len, uint8_t *out, size_t cap) {
@@ -119,6 +124,20 @@ void bloodcast_announce(const uint8_t *text, size_t len) {
 
 uint64_t bloodcast_less_motion(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
 uint64_t bloodcast_more_contrast(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast; }
+
+static NSColor *scrim_color(CGFloat alpha) { return [NSColor colorWithSRGBRed:0.055 green:0.043 blue:0.045 alpha:alpha]; }
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+API_AVAILABLE(macos(26.0))
+static void set_menu_glass(BloodcastGlass *g, CGFloat radius) {
+    bool clear = !bloodcast_more_contrast();
+    g.style = clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
+    g.wantsLayer = YES;
+    g.layer.cornerRadius = radius;
+    g.layer.cornerCurve = kCACornerCurveContinuous;
+    g.layer.backgroundColor = clear ? scrim_color(0.65).CGColor : nil;
+}
+#endif
 
 // Fades in the menu on a palette that was there already. Its words fade with it, in `draw`. The words of the
 // other controls come at once, so their glass does too: without it they would stand bare on the rows.
@@ -200,7 +219,7 @@ uint64_t bloodcast_glass_sync(float scrim_alpha, float fade_h, const float *rect
             g_scrim.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
             [root addSubview:g_scrim positioned:NSWindowBelow relativeTo:metal];
         }
-        g_scrim.layer.backgroundColor = [NSColor colorWithSRGBRed:0.055 green:0.043 blue:0.045 alpha:scrim_alpha].CGColor;
+        g_scrim.layer.backgroundColor = scrim_color(scrim_alpha).CGColor;
         sync_fade(metal, fade_h);
         size_t n = count / 5;
         for (size_t i = 0; i < MAX_CONTROLS; i++) {
@@ -217,7 +236,10 @@ uint64_t bloodcast_glass_sync(float scrim_alpha, float fade_h, const float *rect
                 g_controls[i] = g;
                 g.hidden = YES;
             }
-            if (g.hidden) { g.hidden = NO; if (i == MENU_CONTROL) appear(g); }
+            if (g.hidden) {
+                g.hidden = NO;
+                if (i == MENU_CONTROL) { set_menu_glass(g, r[4]); appear(g); }
+            }
             g.cornerRadius = r[4];
             if (!NSEqualRects(g.frame, frame)) g.frame = frame;
         }
@@ -580,15 +602,21 @@ uint64_t bloodcast_hand_over(void) {
     return 0;
 }
 
-// Writes the app's version, or nothing outside an app bundle.
-uint64_t bloodcast_app_name(const uint8_t *path, size_t len, uint8_t *out, size_t cap) {
+uint64_t bloodcast_app_names(const uint8_t *paths, size_t len, uint8_t *out, size_t cap) {
     @autoreleasepool {
-        NSString *name = [NSFileManager.defaultManager displayNameAtPath:bloodcast_text_of(path, len)];
-        // Finder can be set to show the ending.
-        return bloodcast_put_text([name.pathExtension isEqualToString:@"app"] ? name.stringByDeletingPathExtension : name, out, cap);
+        NSArray<NSString *> *all = [bloodcast_text_of(paths, len) componentsSeparatedByString:@"\0"];
+        NSMutableArray<NSString *> *names = [all mutableCopy];
+        dispatch_apply(all.count, DISPATCH_APPLY_AUTO, ^(size_t i) {
+            NSString *name = [NSFileManager.defaultManager displayNameAtPath:all[i]];
+            // Finder can be set to show the ending.
+            if ([name.pathExtension isEqualToString:@"app"]) name = name.stringByDeletingPathExtension;
+            @synchronized (names) { names[i] = name; }
+        });
+        return bloodcast_put_text([names componentsJoinedByString:@"\0"], out, cap);
     }
 }
 
+// Writes the app's version, or nothing outside an app bundle.
 uint64_t bloodcast_version(uint8_t *out, size_t cap) {
     return bloodcast_put_text([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], out, cap);
 }
@@ -684,28 +712,6 @@ uint64_t bloodcast_around(uint8_t *out, size_t cap) {
     return need > cap ? need : bloodcast_put_text(all, out, cap);
 }
 
-// Loads in the background what the first picture needs, while the main thread makes the window: the graphics driver
-// and the system font, in the sizes and weights of view.blood.
-void bloodcast_hurry(void) {
-    dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
-    dispatch_async(q, ^{ @autoreleasepool { (void)[MTLCreateSystemDefaultDevice() newCommandQueue]; } });
-    dispatch_async(q, ^{
-        @autoreleasepool {
-            static const struct { CGFloat pt, weight; } kinds[] = {{20, 0}, {13, 0}, {13, 0.23}, {12, 0}, {12, 0.23}, {11, 0.23}, {11, 0.3}};
-            uint8_t px[64 * 32];
-            CGContextRef c = CGBitmapContextCreate(px, 64, 32, 8, 64, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
-            for (size_t i = 0; c && i < sizeof kinds / sizeof *kinds; i++) {
-                NSDictionary *how = @{NSFontAttributeName: [NSFont systemFontOfSize:kinds[i].pt weight:kinds[i].weight]};
-                CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc] initWithString:@"Bloodcast" attributes:how]);
-                CGContextSetTextPosition(c, 2, 8);
-                CTLineDraw(line, c);
-                CFRelease(line);
-            }
-            CGContextRelease(c);
-        }
-    });
-}
-
 // Whether our settings window still has to make room for System Settings.
 static bool g_step_aside;
 
@@ -777,10 +783,12 @@ uint64_t bloodcast_key_code(uint64_t ch, uint64_t cmd, uint64_t fallback) {
     return key_for((UniChar)ch, cmd != 0, (CGKeyCode)fallback);
 }
 
+static UInt32 carbon_mods(uint64_t mods) { return (mods & 1 ? cmdKey : 0) | (mods & 2 ? shiftKey : 0) | (mods & 4 ? optionKey : 0) | (mods & 8 ? controlKey : 0); }
+
 // Whether macOS itself uses a shortcut, such as Cmd+Space for Spotlight. `mods` has Blood's bits: Cmd 1,
 // Shift 2, Option 4, Control 8.
 uint64_t bloodcast_shortcut_taken(uint64_t code, uint64_t mods) {
-    UInt32 want = (mods & 1 ? cmdKey : 0) | (mods & 2 ? shiftKey : 0) | (mods & 4 ? optionKey : 0) | (mods & 8 ? controlKey : 0);
+    UInt32 want = carbon_mods(mods);
     CFArrayRef list = NULL;
     if (CopySymbolicHotKeys(&list) != noErr || !list) return 0;
     for (NSDictionary *k in (__bridge_transfer NSArray *)list) {
@@ -796,22 +804,22 @@ uint64_t bloodcast_shortcut_by_hand(void) { return 0; }
 // Whether another app keeps a shortcut for itself, so that macOS would accept it here and never deliver it. An
 // app that merely has the same one can't be noticed: then both answer.
 uint64_t bloodcast_shortcut_kept(uint64_t code, uint64_t mods) {
-    UInt32 with = (mods & 1 ? cmdKey : 0) | (mods & 2 ? shiftKey : 0) | (mods & 4 ? optionKey : 0) | (mods & 8 ? controlKey : 0);
     EventHotKeyRef ref = NULL;
-    OSStatus said = RegisterEventHotKey((UInt32)code, with, (EventHotKeyID){'BLtr', 1}, GetApplicationEventTarget(), kEventHotKeyExclusive, &ref);
+    OSStatus said = RegisterEventHotKey((UInt32)code, carbon_mods(mods), (EventHotKeyID){'BLtr', 1}, GetApplicationEventTarget(), kEventHotKeyExclusive, &ref);
     if (ref) UnregisterEventHotKey(ref);
     return said == eventHotKeyExistsErr;
 }
 
-static void press_cmd_v(void) {
-    CGKeyCode key = key_for('v', true, kVK_ANSI_V);
+void bloodcast_press_command(CGKeyCode key, pid_t pid) {
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateCombinedSessionState);
     for (int down = 1; down >= 0; down--) {
         CGEventRef e = CGEventCreateKeyboardEvent(source, key, down == 1);
         if (!e) continue;
         CGEventSetFlags(e, kCGEventFlagMaskCommand);
+        // Straight to the app: the palette has the keyboard.
+        if (pid) CGEventPostToPid(pid, e);
         // Keys posted lower down do not arrive when only some apps are allowed.
-        CGEventPost(kCGSessionEventTap, e);
+        else CGEventPost(kCGSessionEventTap, e);
         CFRelease(e);
     }
     if (source) CFRelease(source);
@@ -848,7 +856,7 @@ static void paste_when_ready(int tries, int64_t back) {
         }
         // Its window needs a moment more to take the keyboard.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            if (target_in_front()) press_cmd_v();
+            if (target_in_front()) bloodcast_press_command(key_for('v', true, kVK_ANSI_V), 0);
             if (back == 0) {
                 g_under_way--;
                 return;
@@ -930,9 +938,9 @@ void bloodcast_ring(const uint8_t *text, size_t len) {
 
 static double to_linear(double c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
 
-static CGContextRef bitmap(uint8_t *px, size_t side) {
+CGContextRef bloodcast_bitmap(uint8_t *px, size_t w, size_t h) {
     CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(px, side, side, 8, side * 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGContextRef c = CGBitmapContextCreate(px, w, h, 8, w * 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(cs);
     return c;
 }
@@ -971,7 +979,7 @@ static NSData *icon_coverage(NSString *name, double pt, double scale, size_t sid
     double best_score = -1.0;
     for (int step = 0; step < 16; step++) {
         NSMutableData *px = [NSMutableData dataWithLength:side * side * 4];
-        CGContextRef c = bitmap(px.mutableBytes, side);
+        CGContextRef c = bloodcast_bitmap(px.mutableBytes, side, side);
         if (!c) return nil;
         double x = floor((side - size.width) / 2.0) + (step % 4) * 0.25, y = floor((side - size.height) / 2.0) + (step / 4) * 0.25;
         draw_image(c, image, NSMakeRect(x, y, size.width, size.height));
@@ -1458,49 +1466,6 @@ uint64_t bloodcast_carried(uint8_t *out, size_t cap) {
     return len;
 }
 
-// The shortcuts while resting. Blood's belong to a window.
-#define MAX_KEYS 32
-static EventHotKeyRef g_keys[MAX_KEYS];
-static size_t g_key_count;
-static EventHandlerRef g_key_handler;
-static uint64_t g_pressed;
-
-static OSStatus key_pressed(EventHandlerCallRef next, EventRef event, void *context) {
-    (void)next; (void)context;
-    EventHotKeyID which;
-    if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof which, NULL, &which) != noErr
-        || which.signature != 'BLcr') return eventNotHandledErr;
-    if (!g_pressed) g_pressed = which.id;
-    bloodcast_wake_loop();
-    return noErr;
-}
-
-// Has macOS tell of a shortcut under the number `which`. `mods` as in bloodcast_shortcut_taken.
-uint64_t bloodcast_watch_key(uint64_t which, uint64_t code, uint64_t mods) {
-    EventTypeSpec kind = {kEventClassKeyboard, kEventHotKeyPressed};
-    if (g_key_count == MAX_KEYS) return 0;
-    if (!g_key_handler && InstallApplicationEventHandler(key_pressed, 1, &kind, NULL, &g_key_handler) != noErr) return 0;
-    UInt32 with = (mods & 1 ? cmdKey : 0) | (mods & 2 ? shiftKey : 0) | (mods & 4 ? optionKey : 0) | (mods & 8 ? controlKey : 0);
-    EventHotKeyID number = {'BLcr', (UInt32)which};
-    if (RegisterEventHotKey((UInt32)code, with, number, GetApplicationEventTarget(), 0, &g_keys[g_key_count]) != noErr) return 0;
-    g_key_count++;
-    return 1;
-}
-
-// The number of the shortcut pressed first, once, or 0.
-uint64_t bloodcast_pressed_key(void) {
-    uint64_t which = g_pressed;
-    g_pressed = 0;
-    return which;
-}
-
-// Gives the shortcuts back.
-void bloodcast_drop_keys(void) {
-    while (g_key_count > 0) UnregisterEventHotKey(g_keys[--g_key_count]);
-    if (g_key_handler) RemoveEventHandler(g_key_handler);
-    g_key_handler = NULL;
-}
-
 // The number of the row chosen last, once, or 0.
 uint64_t bloodcast_menu_choice(void) {
     uint64_t row = g_choice;
@@ -1544,7 +1509,7 @@ static void make_file_icon(NSString *path, size_t side, void (^done)(NSData *)) 
     dispatch_async(q, ^{
         @autoreleasepool {
             NSMutableData *px = [NSMutableData dataWithLength:side * side * 4];
-            CGContextRef c = bitmap(px.mutableBytes, side);
+            CGContextRef c = bloodcast_bitmap(px.mutableBytes, side, side);
             if (c) draw_image(c, [NSWorkspace.sharedWorkspace iconForFile:path], NSMakeRect(0, 0, side, side));
             CGContextRelease(c);
             done(px);
@@ -1561,7 +1526,7 @@ void bloodcast_file_icon(NSString *path, CGFloat pt, CGFloat scale, void (^done)
     if (kept) { done(kept); return; }
     size_t side = (size_t)lround(pt * scale);
     make_file_icon(path, side, ^(NSData *px) {
-        CGContextRef c = bitmap((uint8_t *)px.bytes, side);
+        CGContextRef c = bloodcast_bitmap((uint8_t *)px.bytes, side, side);
         CGImageRef i = c ? CGBitmapContextCreateImage(c) : NULL;
         CGContextRelease(c);
         if (!i) return;
@@ -1614,8 +1579,8 @@ static NSString *icon_path(NSString *name) {
 }
 
 // Premultiplied pixels as straight ones.
-static void straighten(uint8_t *px, size_t side) {
-    for (size_t i = 0; i < side * side; i++) {
+void bloodcast_straighten(uint8_t *px, size_t count) {
+    for (size_t i = 0; i < count; i++) {
         uint8_t *p = px + i * 4;
         if (p[3] > 0 && p[3] < 255) for (int k = 0; k < 3; k++) p[k] = (uint8_t)MIN(255, (p[k] * 255 + p[3] / 2) / p[3]);
     }
@@ -1671,7 +1636,7 @@ uint64_t bloodcast_draw_icon(uint64_t kind, uint64_t wait, float box, float pt, 
         NSData *px = file_icon(icon_path(n), side, wait);
         if (!px) return UINT64_MAX;
         memcpy(out, px.bytes, px.length);
-        straighten(out, side);
+        bloodcast_straighten(out, side * side);
         return side;
     }
 }
@@ -1706,7 +1671,7 @@ void bloodcast_check_icons(void) {
             NSData *was = [NSData dataWithBytes:px.bytes length:px.length];
             make_file_icon(icon_path(name), side, ^(NSData *is) {
                 NSMutableData *now = [is mutableCopy];
-                straighten(now.mutableBytes, side);
+                bloodcast_straighten(now.mutableBytes, side * side);
                 if ([now isEqualToData:was]) return;
                 dispatch_async(dispatch_get_main_queue(), ^{ g_outdated = true; bloodcast_wake_loop(); });
             });

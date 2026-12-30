@@ -81,7 +81,7 @@ fn expect(mut c: SelfCheck, name: str, ok: bool) needs { Native, std.sys.Stdio }
 
 /// Whether every icon that rows and menus can ask for exists.
 fn icons_complete() -> bool needs { Native } {
-    let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "bookmark", "choice", "choice-default", "choose", "clipboard", "command", "dice", "equals", "external-link", "file-text", "globe", "info", "link", "lock", "more", "out", "return", "search", "sliders", "terminal", "timer"]
+    let names: Vec<str> = ["align-left", "back", "bloodcast", "book", "bookmark", "choice", "choice-default", "choose", "clipboard", "command", "dice", "equals", "external-link", "file-text", "globe", "info", "link", "lock", "more", "return", "search", "sliders", "terminal", "timer"]
     for c in builtin_commands() { names.push(c.value.clone()) }
     for e in builtin_system(this_os(), Desk { tools: TOOLS.clone() }) { names.push(e.symbol.clone()) }
     for c in window_commands() { names.push(c.2.clone()) }
@@ -207,6 +207,7 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
             c.failed += 1u64
             expect(mut c, "opens visible with apps listed", p.visible && s.results.len() > 0u64)
             expect(mut c, "every icon is drawn", icons_complete())
+            if s.os is .Mac { expect(mut c, "the glow shader is ready", s.glow) }
             if !s.headless { save_frame(mut c, p.sh, "01-initial.png") }
             save_palette(mut c, s, p, "01-initial")
             post_key(p.sh, 63233)
@@ -793,6 +794,18 @@ fn selfcheck_tick(mut c: SelfCheck, p: PaletteWindow, mut s: State) needs { ui.W
         102 => {
             expect(mut c, "a timer starts from the search", s.results.len() > 0u64 && s.results[0].title == "Start 25 Minute Timer")
             save_palette(mut c, s, p, "53-timer")
+            update(mut s, .SetMode(.Snippets))
+            update(mut s, .SetQuery("zzzz"))
+            s.dirty = true
+        }
+        103 => {
+            expect(mut c, "a search without results offers to clear it", s.results.len() == 0u64 && s.query == "zzzz")
+            save_palette(mut c, s, p, "54-no-results")
+            let clear = p.w.rect_of(main_id().child("empty").child("hero").child("actions").child("clear")) ?? ui.Rect.zero()
+            post_click(p.sh, clear.x + clear.w / 2.0, clear.y + clear.h / 2.0)
+        }
+        104 => {
+            expect(mut c, "and the button clears it", s.query == "" && s.results.len() > 0u64)
             c.failed -= 1u64
             c.finished = true
             let _ = p.sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)

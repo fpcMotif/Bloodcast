@@ -164,7 +164,7 @@ struct Behind {
     BehindPlace   at;
     BehindPicture picture;
     uint8_t      *own;
-    enum { NOTHING, SCREEN, WALLPAPER, PRETENDED } from;
+    enum { NOTHING, SCREEN, WALLPAPER } from;
     uint32_t      wall_made;
 };
 
@@ -297,7 +297,7 @@ void bloodcast_behind_expect(Behind *b) {
 }
 
 bool bloodcast_behind_look(Behind *b) {
-    if (!b || b->from == PRETENDED) return b && b->picture.pixels;
+    if (!b) return false;
     drop(b);
     if (b->kind == BLOODCAST_GPU_OFFSCREEN) return false;
     bool seen = b->kind == BLOODCAST_GPU_X11 ? bloodcast_x11_take(&b->at, &b->picture, &b->own) : bloodcast_wayland_take(b->seer, &b->at, &b->picture, &b->own);
@@ -316,7 +316,7 @@ void bloodcast_behind_forget(Behind *b) {
 }
 
 bool bloodcast_behind_changed(Behind *b) {
-    if (!b || b->from == SCREEN || b->from == PRETENDED || g_wall.fd < 0) return false;
+    if (!b || b->from == SCREEN || g_wall.fd < 0) return false;
     eventfd_t count;
     eventfd_read(g_wall.fd, &count);
     return b->wall_made != g_wall.made && take_wallpaper(b);
@@ -329,13 +329,4 @@ void bloodcast_behind_taken(Behind *b) {
     free(b->own);
     b->own = NULL;
     b->picture.pixels = NULL;
-}
-
-void bloodcast_behind_pretend(Behind *b, const uint8_t *rgba, int w, int h, float x, float y, float scale) {
-    size_t size = (size_t)w * (size_t)h * 4;
-    drop(b);
-    if (!(b->own = malloc(size))) return;
-    memcpy(b->own, rgba, size);
-    b->picture = (BehindPicture){.pixels = b->own, .w = w, .h = h, .x = x, .y = y, .scale = scale};
-    b->from = PRETENDED;
 }

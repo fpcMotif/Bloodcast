@@ -6,9 +6,25 @@
 
 static const CGFloat kSide = 212, kMargin = 20, kInset = 12, kWidest = 620;
 
-@class BloodcastSettings;
+@interface BloodcastSettings : NSObject <NSWindowDelegate, NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate>
+@property(nonatomic) NSWindow *window;
+@property(nonatomic) NSTableView *side, *table;
+@property(nonatomic) NSSearchField *find, *find_target;
+@property(nonatomic) NSPopUpButton *shown;
+@property(nonatomic) NSScrollView *scroll, *grid;
+@property(nonatomic) NSView *head;
+@property(nonatomic) NSToolbarItemGroup *ways;
+@property(nonatomic) NSTextField *note, *none;
+@property(nonatomic) NSUInteger notes;
+@property(nonatomic) NSView *note_box;
+@property(nonatomic) NSArray<NSArray<NSString *> *> *pages, *rows;
+@property(nonatomic) NSMutableDictionary<NSString *, NSView *> *controls;
+@property(nonatomic) NSMutableDictionary<NSString *, NSTextField *> *subs;
+@property(nonatomic, copy) NSString *shape, *shown_note, *recording, *where, *last;
+@property(nonatomic) BOOL filling, fresh;
+@end
+
 static BloodcastSettings *g_settings;
-static void forget_shown(void);
 
 static NSMutableArray<NSString *> *g_events;
 static void tell(NSString *key, NSString *value) {
@@ -16,7 +32,7 @@ static void tell(NSString *key, NSString *value) {
     if (!g_settings) return;
     // The control shows what the user did already. If Bloodcast decides otherwise it has to be put back, even
     // when `form` says the same as before.
-    forget_shown();
+    g_settings.last = nil;
     if (!g_events) g_events = [NSMutableArray array];
     [g_events addObject:[NSString stringWithFormat:@"%@\t%@", key, [value stringByReplacingOccurrencesOfString:@"\t" withString:@" "]]];
     bloodcast_wake_loop();
@@ -52,7 +68,7 @@ static void announce(NSWindow *w, NSString *text) {
 
 // A shortcut that is recorded anew by a click. While it records, every key is its own and not the menus'.
 @interface BloodcastKeys : NSButton
-@property(nonatomic, copy) NSString *target_, *caps;
+@property(nonatomic, copy) NSString *target_;
 @property(nonatomic) BOOL recording, brand;
 @end
 @implementation BloodcastKeys
@@ -70,7 +86,6 @@ static void announce(NSWindow *w, NSString *text) {
     if (self.recording) tell(@"stop", @""); else tell([@"record:" stringByAppendingString:self.target_], @"");
 }
 - (void)show:(NSString *)caps recording:(BOOL)on name:(NSString *)name {
-    self.caps = caps;
     BOOL was = self.recording;
     self.recording = on;
     BOOL lit = self.brand && !on, empty = !on && !caps.length;
@@ -135,24 +150,6 @@ static void announce(NSWindow *w, NSString *text) {
 - (BOOL)isFlipped { return YES; }
 @end
 
-@interface BloodcastSettings : NSObject <NSWindowDelegate, NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate>
-@property(nonatomic) NSWindow *window;
-@property(nonatomic) NSTableView *side, *table;
-@property(nonatomic) NSSearchField *find, *find_target;
-@property(nonatomic) NSPopUpButton *shown;
-@property(nonatomic) NSScrollView *scroll, *grid;
-@property(nonatomic) NSView *content, *head;
-@property(nonatomic) NSToolbarItemGroup *ways;
-@property(nonatomic) NSTextField *note, *none;
-@property(nonatomic) NSUInteger notes;
-@property(nonatomic) NSView *note_box;
-@property(nonatomic) NSArray<NSArray<NSString *> *> *pages, *rows;
-@property(nonatomic) NSMutableDictionary<NSString *, NSView *> *controls;
-@property(nonatomic) NSMutableDictionary<NSString *, NSTextField *> *subs;
-@property(nonatomic, copy) NSString *shape, *shown_note, *recording, *where, *last;
-@property(nonatomic) BOOL filling, fresh;
-@end
-
 @interface BloodcastSettingsWindow : NSWindow
 @end
 @implementation BloodcastSettingsWindow
@@ -174,8 +171,6 @@ static void announce(NSWindow *w, NSString *text) {
     return YES;
 }
 @end
-
-static void forget_shown(void) { g_settings.last = nil; }
 
 @implementation BloodcastSettings
 
@@ -464,7 +459,6 @@ static void forget_shown(void) { g_settings.last = nil; }
         words.orientation = NSUserInterfaceLayoutOrientationVertical;
         words.alignment = NSLayoutAttributeLeading;
         words.spacing = 0;
-        words.translatesAutoresizingMaskIntoConstraints = NO;
         [c addSubview:i];
         [c addSubview:words];
         c.imageView = i;
@@ -596,7 +590,6 @@ static void forget_shown(void) { g_settings.last = nil; }
         made = b;
     }
     made.identifier = key;
-    made.translatesAutoresizingMaskIntoConstraints = NO;
     [made setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     [made setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     self.controls[[NSString stringWithFormat:@"%@:%@", kind, key]] = made;
@@ -632,7 +625,6 @@ static void forget_shown(void) { g_settings.last = nil; }
 
 - (NSView *)row:(NSArray<NSString *> *)r controls:(NSArray<NSArray<NSString *> *> *)controls {
     NSView *row = [NSView new];
-    row.translatesAutoresizingMaskIntoConstraints = NO;
     NSTextField *title = paragraph(field(r, 2), 13, NSColor.labelColor);
     NSMutableArray<NSView *> *words = [NSMutableArray arrayWithObject:title];
     if (field(r, 3).length) {
@@ -646,12 +638,10 @@ static void forget_shown(void) { g_settings.last = nil; }
     left.orientation = NSUserInterfaceLayoutOrientationVertical;
     left.alignment = NSLayoutAttributeLeading;
     left.spacing = 2;
-    left.translatesAutoresizingMaskIntoConstraints = NO;
     NSMutableArray<NSView *> *ends = [NSMutableArray array];
     for (NSArray<NSString *> *c in controls) [ends addObject:[self control:c name:field(r, 2)]];
     NSStackView *right = [NSStackView stackViewWithViews:ends];
     right.spacing = 10;
-    right.translatesAutoresizingMaskIntoConstraints = NO;
     [right setHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     [row addSubview:left];
     [row addSubview:right];
@@ -678,7 +668,6 @@ static void forget_shown(void) { g_settings.last = nil; }
     icon.accessibilityElement = NO;
     NSStackView *s = [NSStackView stackViewWithViews:@[icon, label(field(h, 1), 22, NSFontWeightBold, NSColor.labelColor), label(field(h, 2), 13, NSFontWeightRegular, NSColor.secondaryLabelColor), label(field(h, 3), 11, NSFontWeightRegular, NSColor.tertiaryLabelColor)]];
     s.orientation = NSUserInterfaceLayoutOrientationVertical;
-    s.alignment = NSLayoutAttributeCenterX;
     s.spacing = 3;
     return s;
 }
@@ -689,11 +678,10 @@ static void forget_shown(void) { g_settings.last = nil; }
     [self.subs removeAllObjects];
     BloodcastPage *page = [BloodcastPage new];
     page.translatesAutoresizingMaskIntoConstraints = NO;
-    NSStackView *all = [NSStackView new];
+    NSStackView *all = [NSStackView stackViewWithViews:@[]];
     all.orientation = NSUserInterfaceLayoutOrientationVertical;
     all.alignment = NSLayoutAttributeLeading;
     all.spacing = 20;
-    all.translatesAutoresizingMaskIntoConstraints = NO;
     [page addSubview:all];
     NSStackView *card = nil;
     for (NSUInteger i = 0; i < lines.count; i++) {
@@ -707,10 +695,9 @@ static void forget_shown(void) { g_settings.last = nil; }
         } else if ([kind isEqualToString:@"G"]) {
             BloodcastCard *ground = [BloodcastCard new];
             ground.wantsLayer = YES;
-            card = [NSStackView new];
+            card = [NSStackView stackViewWithViews:@[]];
             card.orientation = NSUserInterfaceLayoutOrientationVertical;
             card.spacing = 0;
-            card.translatesAutoresizingMaskIntoConstraints = NO;
             [ground addSubview:card];
             [NSLayoutConstraint activateConstraints:@[[card.topAnchor constraintEqualToAnchor:ground.topAnchor], [card.bottomAnchor constraintEqualToAnchor:ground.bottomAnchor], [card.leadingAnchor constraintEqualToAnchor:ground.leadingAnchor], [card.trailingAnchor constraintEqualToAnchor:ground.trailingAnchor]]];
             if (field(l, 1).length) {

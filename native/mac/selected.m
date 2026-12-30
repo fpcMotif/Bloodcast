@@ -28,19 +28,14 @@ static const float kQuestion = 1;
 @implementation BloodcastSelection
 @end
 
-static id fact(AXUIElementRef of, CFStringRef name) {
-    CFTypeRef value = NULL;
-    return AXUIElementCopyAttributeValue(of, name, &value) == kAXErrorSuccess ? CFBridgingRelease(value) : nil;
-}
-
 // Looks at what is selected where the cursor is. Returns false when the app doesn't say where that is.
 static bool look(AXUIElementRef app, BloodcastSelection *found) {
-    id focus = fact(app, kAXFocusedUIElementAttribute);
+    id focus = ax_value(app, kAXFocusedUIElementAttribute);
     found.unsure = true;
     if (!focus) return false;
     AXUIElementRef element = (__bridge AXUIElementRef)focus;
     AXUIElementSetMessagingTimeout(element, kQuestion);
-    if ([fact(element, kAXSubroleAttribute) isEqual:(__bridge id)kAXSecureTextFieldSubrole]) {
+    if ([ax_value(element, kAXSubroleAttribute) isEqual:(__bridge id)kAXSecureTextFieldSubrole]) {
         found.unsure = false;
         return true;
     }
@@ -49,7 +44,7 @@ static bool look(AXUIElementRef app, BloodcastSelection *found) {
     id text = CFBridgingRelease(value);
     if (![text isKindOfClass:NSString.class] || ![text length]) {
         // Web pages know their selection as a range of marks.
-        id range = fact(element, CFSTR("AXSelectedTextMarkerRange"));
+        id range = ax_value(element, CFSTR("AXSelectedTextMarkerRange"));
         value = NULL;
         if (range && AXUIElementCopyParameterizedAttributeValue(element, CFSTR("AXStringForTextMarkerRange"), (__bridge CFTypeRef)range, &value) == kAXErrorSuccess) text = CFBridgingRelease(value);
     }
@@ -59,7 +54,7 @@ static bool look(AXUIElementRef app, BloodcastSelection *found) {
     CFArrayRef names = NULL;
     AXUIElementCopyAttributeNames(element, &names);
     NSArray *drawn = @[(__bridge id)kAXGroupRole, (__bridge id)kAXScrollAreaRole, (__bridge id)kAXLayoutAreaRole, (__bridge id)kAXWindowRole, (__bridge id)kAXUnknownRole];
-    found.unsure = [CFBridgingRelease(names) containsObject:@"AXDOMIdentifier"] || (said != kAXErrorSuccess && [drawn containsObject:fact(element, kAXRoleAttribute) ?: @""]);
+    found.unsure = [CFBridgingRelease(names) containsObject:@"AXDOMIdentifier"] || (said != kAXErrorSuccess && [drawn containsObject:ax_value(element, kAXRoleAttribute) ?: @""]);
     return true;
 }
 
@@ -67,7 +62,7 @@ static void ask(pid_t pid, BloodcastSelection *found) {
     AXUIElementRef app = AXUIElementCreateApplication(pid);
     AXUIElementSetMessagingTimeout(app, kQuestion);
     // Browsers describe their pages only once somebody asks what kind of app they are, and need a moment then.
-    fact(app, kAXRoleAttribute);
+    ax_value(app, kAXRoleAttribute);
     CFAbsoluteTime until = CFAbsoluteTimeGetCurrent() + kCursor;
     for (bool known = false; CFAbsoluteTimeGetCurrent() < until; usleep(20000)) {
         bool now = look(app, found);
@@ -82,21 +77,8 @@ static void await_front(pid_t pid) {
     AXUIElementRef app = AXUIElementCreateApplication(pid);
     AXUIElementSetMessagingTimeout(app, kQuestion);
     CFAbsoluteTime until = CFAbsoluteTimeGetCurrent() + kCursor;
-    while (![fact(app, kAXFrontmostAttribute) boolValue] && CFAbsoluteTimeGetCurrent() < until) usleep(5000);
+    while (![ax_value(app, kAXFrontmostAttribute) boolValue] && CFAbsoluteTimeGetCurrent() < until) usleep(5000);
     CFRelease(app);
-}
-
-static void press_copy(pid_t pid, CGKeyCode key) {
-    CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateCombinedSessionState);
-    for (int down = 1; down >= 0; down--) {
-        CGEventRef e = CGEventCreateKeyboardEvent(source, key, down == 1);
-        if (!e) continue;
-        CGEventSetFlags(e, kCGEventFlagMaskCommand);
-        // Straight to the app: the palette has the keyboard.
-        CGEventPostToPid(pid, e);
-        CFRelease(e);
-    }
-    if (source) CFRelease(source);
 }
 
 #pragma mark The clipboard, lent to an app
@@ -170,7 +152,7 @@ static NSString *copy_there(pid_t pid, CGKeyCode key, CFAbsoluteTime latest) {
     if (CFAbsoluteTimeGetCurrent() > latest || pb.changeCount != count) return nil;
     g_lent_at = count;
     g_lent = stamp;
-    press_copy(pid, key);
+    bloodcast_press_command(key, pid);
     CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
     for (; pb.changeCount == count && CFAbsoluteTimeGetCurrent() - start < kCopied; usleep(5000));
     if (pb.changeCount == count) {

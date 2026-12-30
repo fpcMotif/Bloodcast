@@ -83,6 +83,15 @@ fn wash(alpha: f32) -> ui.Color {
     ui.Color.srgb(128u8, 128u8, 132u8, alpha)
 }
 
+pub fn glass_theme() -> hero.theme.Theme {
+    let t = hero.theme.Theme.skin(.Dark, .BloodRed)
+    let faint = t.foreground
+    faint.a = 0.02
+    t.separator = faint
+    t.default = faint
+    t
+}
+
 /// The one coloured thing on screen: the Return key, on whatever Return acts on.
 fn return_key(mut v: ui.View<Msg>, s: State, icon_st: ui.StyleId) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(INK_BRAND, 1.0)), radius: 6.5, corners: .Squircle })
@@ -155,13 +164,19 @@ fn row_word(mut v: ui.View<Msg>, s: State, item: ResultItem, on: bool, font: ui.
 /// How much of a row's note shows while the highlight, with its own word and key, passes over it. Both are
 /// given by their middle.
 pub fn note_shown(light: f32, row: f32) -> f32 {
-    let apart = if light > row { light - row } else { row - light }
-    if apart <= 20.0 { 0.0 } else if apart >= 32.0 { 1.0 } else { (apart - 20.0) / 12.0 }
+    clamped((std.f32.abs(light - row) - 20.0) / 12.0)
 }
 
 /// Words in a box of whole points, or what stands beside them would blur on a 1x display.
 fn words(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, st: ui.StyleId) {
     v.row(key, ui.Box { w: .Fixed { pt: std.f32.ceil(v.measure_text(text, font)) }, h: .Hug }) { mut v => v.text("text", text, st) }
+}
+
+fn pill_button(mut v: ui.View<Msg>, key: str, label: str, t: hero.theme.Theme, icon: Option<hero.theme.IconName>, st: ui.StyleId, move press: Msg) {
+    let room = std.f32.ceil(v.measure_text(label, ui.Font.sized(t.font_xs, ui.FACE_MEDIUM))) + if icon.is_some() { 48.0 } else { 24.0 }
+    v.row(key, ui.Box { w: .Fixed { pt: room }, h: .Fixed { pt: PILL_H }, style: st }) { mut v =>
+        hero.button(mut v, "button", label, t, hero.Button { variant: .Ghost, size: .Sm, icon, trailing: true, full_width: true }, move press)
+    }
 }
 
 /// Whether the first letter of `text` belongs to a script that is written from right to left.
@@ -296,8 +311,7 @@ fn miss(mut v: ui.View<Msg>) {
 
 /// How far number `n` of something counted has come in, while `at` is on its way there.
 fn arrived(at: f32, n: u64) -> f32 {
-    let p = 1.0 - (n.to_f32() - at)
-    if p < 0.0 { 0.0 } else if p > 1.0 { 1.0 } else { p }
+    clamped(1.0 - (n.to_f32() - at))
 }
 
 fn cap_font() -> ui.Font { ui.Font.aligned(11.0, ui.FACE_MEDIUM, ui.TextAlign.Center) }
@@ -340,8 +354,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let clear = ui.Color.clear()
     let menu = s.menu.open
     // How far what was opened last has come in, from 0 to 1. It counts up, as a spring can only start at rest.
-    let view_in = arrived(v.spring("views_${s.shows}", s.views.to_f32(), ui.motion.SWIFT), s.views)
-    let menu_in = arrived(v.spring("menus_${s.shows}", s.menus.to_f32(), ui.motion.SWIFT), s.menus)
+    let view_in = arrived(v.spring("views_${s.shows}", s.views.to_f32(), motion.SWIFT), s.views)
+    let menu_in = arrived(v.spring("menus_${s.shows}", s.menus.to_f32(), motion.SWIFT), s.menus)
 
     // The panel scrim over the native glass: dark, translucent, rounded by the window layer.
     // With native controls the scrim is a native layer too, below their glass.
@@ -384,16 +398,22 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let printed_st = v.style(ui.Style { font: printed_font, color: .Some(ink_title) })
     let answer_font = ui.Font.sized(28.0, ui.FACE_SEMIBOLD)
     let answer_st = v.style(ui.Style { font: answer_font, color: .Some(ink) })
-    let empty_title_st = v.style(ui.Style { font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, ui.TextAlign.Center), color: .Some(ink) })
-    let empty_sub_st = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, ui.TextAlign.Center), color: .Some(ink_quiet) })
     let sheet_st = v.style(ui.Style { bg: .Some(wash(0.018)), radius: FLOAT_RADIUS, corners: .Squircle })
     let body_st = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink_title) })
     let body_rtl_st = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, ui.TextAlign.Right), color: .Some(ink_title) })
     let fact_st = v.style(ui.Style { font: quiet_font, color: .Some(ink_soft) })
     let dot_st = v.style(ui.Style { bg: .Some(white(0.45)), radius: 1.5 })
     let plain = ui.StyleId.none()
-    let glide_st = v.style(ui.Style { bg: .Some(sel_fill), radius: 10.0, corners: .Squircle })
-    let menu_glide_st = v.style(ui.Style { bg: .Some(white(0.014)), radius: 10.0, corners: .Squircle, overlay: true, blocks_input: false })
+    let glow = s.glow && !s.more_contrast
+    let glide_st = v.style(ui.Style { bg: if glow { .None } else { .Some(sel_fill) }, radius: 10.0, corners: .Squircle })
+    let menu_lit = if linux || s.more_contrast { ui.Style { bg: .Some(white(0.014)) } } else { ui.Style {
+        bg: .Some(white(0.004))
+        glass: .Pill
+        glass_rim: .Some(ui.GlassRim { width: 0.75, glow_spread: 8.0, glow: 0.02, wash: 0.012 })
+        border: .Some(white(0.10))
+        border_w: 0.5
+    } }
+    let menu_glide_st = v.style(ui.Style { radius: 10.0, corners: .Squircle, overlay: true, blocks_input: false, ..menu_lit })
     let cap_st = v.style(ui.Style { bg: .Some(white(0.007)), radius: 5.0, corners: .Squircle })
     let cap_ink = v.style(ui.Style { font: cap_font(), color: .Some(ink_soft) })
     let sum_font = ui.Font.sized(12.0, ui.FACE_REGULAR)
@@ -431,7 +451,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let tile_sel_st = v.style(ui.Style { bg: .Some(clear), hover_bg: .Some(clear), radius: 12.0, corners: .Squircle })
     let tile_glide_st = v.style(ui.Style { bg: .Some(wash(0.050)), radius: 12.0, corners: .Squircle })
     let pill_st = v.style(ui.Style { radius: FLOAT_RADIUS, pad: ui.Insets.xy(12.0, 0.0), ..glass_base })
-    let button_pill_st = v.style(ui.Style { radius: FLOAT_RADIUS, pad: ui.Insets.xy(12.0, 0.0), hover_bg: .Some(white(0.020)), ..glass_base })
+    let button_pill_st = v.style(ui.Style { radius: FLOAT_RADIUS, ..glass_base })
     let say_st = v.style(ui.Style { font: word_font, color: .Some(if s.status_bad { red } else { ink_title }) })
 
     let menu_st = v.style(ui.Style { radius: FLOAT_RADIUS, pad: ui.Insets.xy(MENU_PAD, MENU_PAD), opacity: menu_in, ..glass_base })
@@ -441,16 +461,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let menu_text_st = v.style(ui.Style { font: title_font, color: .Some(ink) })
     let menu_red_st = v.style(ui.Style { font: title_font, color: .Some(red) })
     let menu_red_lit_st = v.style(ui.Style { font: title_font, color: .Some(ui.Color.from_rgb(INK_DANGER_LIT, 1.0)) })
-    let menu_line_st = v.style(ui.Style { bg: .Some(white(0.020)) })
+    let list_keys: [(ui.KeyIn, ui.Mods, Msg); 7] = [
+        (ui.KeyIn.Escape, ui.Mods {}, .Hide)
+        (ui.KeyIn.Enter, ui.Mods {}, .ActivateSelected)
+        (ui.KeyIn.Enter, ui.Mods { cmd: true }, .SecondAction)
+        (ui.KeyIn.Tab, ui.Mods {}, .CycleMode(false))
+        (ui.KeyIn.Tab, ui.Mods { shift: true }, .CycleMode(true))
+        (ui.KeyIn.Down, ui.Mods {}, .Move(1))
+        (ui.KeyIn.Up, ui.Mods {}, .Move(-1))
+    ]
 
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
-        v.key(ui.KeyIn.Escape, ui.Mods {}, .Hide)
-        v.key(ui.KeyIn.Enter, ui.Mods {}, .ActivateSelected)
-        v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .SecondAction)
-        v.key(ui.KeyIn.Tab, ui.Mods {}, .CycleMode(false))
-        v.key(ui.KeyIn.Tab, ui.Mods { shift: true }, .CycleMode(true))
-        v.key(ui.KeyIn.Down, ui.Mods {}, .Move(1))
-        v.key(ui.KeyIn.Up, ui.Mods {}, .Move(-1))
+        for k in list_keys { v.key(k.0, k.1, k.2.clone()) }
         v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { cmd: true }, .Quit)
         v.key(ui.KeyIn.Char { ch: 114u32 }, ui.Mods { cmd: true }, .Reload)
         v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .OpenSettings)
@@ -469,13 +491,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     }
                     v.field("search", field_hint(s), s.query, field_spec, |move t| .SetQuery(move t))
                     place_letters(mut v, s.query, field_font)
-                    v.on_key(ui.KeyIn.Down, ui.Mods {}, .Move(1))
-                    v.on_key(ui.KeyIn.Up, ui.Mods {}, .Move(-1))
-                    v.on_key(ui.KeyIn.Enter, ui.Mods {}, .ActivateSelected)
-                    v.on_key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .SecondAction)
-                    v.on_key(ui.KeyIn.Escape, ui.Mods {}, .Hide)
-                    v.on_key(ui.KeyIn.Tab, ui.Mods {}, .CycleMode(false))
-                    v.on_key(ui.KeyIn.Tab, ui.Mods { shift: true }, .CycleMode(true))
+                    for k in list_keys { v.on_key(k.0, k.1, k.2.clone()) }
                     // Off a Mac the field would take this one for itself, to redo.
                     if selected_file(s).len() > 0u64 { v.on_key(ui.KeyIn.Char { ch: 121u32 }, ui.Mods { cmd: true }, .Peek) }
                     // Deleting what is not there steps out of a view.
@@ -512,10 +528,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 // Spotlight or the app answers in a moment. Words that flash by would only be in the way.
                 v.spacer("wait", .Fill, .Fill)
             } else if s.results.len() == 0u64 {
-                v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets { left: 24.0, right: 24.0, bottom: FOOTER_H }, style: view_st }) { mut v =>
-                    icon(mut v, s, "empty_ic", empty_art(s), plain)
-                    v.text("empty_title", fit(mut v, empty_title(s), ui.Font.sized(17.0, ui.FACE_SEMIBOLD), WIN_W - 80.0), empty_title_st)
-                    v.text("empty_sub", empty_subtitle(s), empty_sub_st)
+                v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 24.0, right: 24.0, bottom: FOOTER_H }, style: view_st }) { mut v =>
+                    let title = fit(mut v, empty_title(s), ui.Font.sized(s.theme.font_sm, ui.FACE_MEDIUM), WIN_W - 80.0)
+                    hero.empty_state(mut v, "hero", s.theme, hero.EmptyState { icon: .Some(empty_icon(s)), title, description: empty_subtitle(s) }) { mut v =>
+                        if s.query.len() > 0u64 { hero.button(mut v, "clear", "Clear Search", s.theme, hero.Button {}, .SetQuery("")) }
+                    }
                 }
             } else if previewing(s) {
                 draw_peek(s, s.results[s.sel], mut v, ink, ink_title, ink_soft)
@@ -532,12 +549,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         // One highlight under the rows, with the keys on it. It takes no room and no clicks.
                         let sel_word = if split || menu { "" } else if s.results.get_view(s.sel) is .Some(it) { row_word(mut v, s, it, true, word_font) } else { "" }
                         let sel_h = cell_height(s, s.sel) - ROW_GAP
-                        let sel_y = v.spring("glide_${s.shows}_${s.rows}", item_top(s, s.sel) + section_height(s, s.sel), ui.motion.LEAD)
+                        let sel_y = v.spring("glide_${s.shows}_${s.rows}", item_top(s, s.sel) + section_height(s, s.sel), motion.LEAD)
                         v.col("glide", ui.Box { w: .Fill, h: .Fixed { pt: 0.0 } }) { mut v =>
                             v.spacer("drop", .Fill, .Fixed { pt: sel_y })
                             if grid {
                                 let g = s.mode.grid()
-                                let sel_x = v.spring("slide_${s.shows}_${s.rows}", tile_x(g, s.results[s.sel].col) - EDGE, ui.motion.LEAD)
+                                let sel_x = v.spring("slide_${s.shows}_${s.rows}", tile_x(g, s.results[s.sel].col) - EDGE, motion.LEAD)
                                 v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: sel_h } }) { mut v =>
                                     v.spacer("left", .Fixed { pt: sel_x }, .Fixed { pt: 1.0 })
                                     v.col("light", ui.Box { w: .Fixed { pt: g.w }, h: .Fill, justify: .End, style: tile_glide_st }) { mut v =>
@@ -553,6 +570,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                     }
                                 }
                             } else { v.row("light", ui.Box { w: .Fill, h: .Fixed { pt: sel_h }, align: .Center, style: glide_st }) { mut v =>
+                                if glow { let _ = v.paint_rect(glow_mark(list_w - 2.0 * EDGE, sel_h, sel_y / ROW_H)) }
                                 v.space()
                                 // What Return does, the key and the button are one thing, and move as one.
                                 if sel_word.len() > 0u64 { v.text("word", sel_word, word_st) }
@@ -723,7 +741,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                 v.col("facts", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 18.0, right: 18.0, bottom: 10.0 } }) { mut v =>
                                     let known = facts(s)
                                     for i in 0..known.len() {
-                                        v.rect("line_$i", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: menu_line_st })
+                                        hero.separator(mut v, "line_$i", .Horizontal, s.theme)
                                         v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 25.0 }, align: .Center }) { mut v =>
                                             v.text("name", known[i].0, quiet_st)
                                             v.space()
@@ -748,10 +766,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     v.stack("place", ui.Box { w: .Fixed { pt: MENU_W }, h: .Fixed { pt: menu_height(s.menu) } }) { mut v =>
                         miss(mut v)
                         v.col("menu", ui.Box { w: .Fixed { pt: MENU_W }, h: .Hug, style: menu_st }) { mut v =>
-                            let lit = v.spring("light_${s.menus}", menu_row_top(s.menu, s.menu.sel) - MENU_PAD, ui.motion.LEAD)
+                            let goal = menu_row_top(s.menu, s.menu.sel) - MENU_PAD
+                            let front = v.spring("light_${s.menus}", goal, motion.LEAD)
+                            let back = v.spring("tail_${s.menus}", goal, motion.TRAIL)
+                            let pull = std.f32.max(0.0 - MENU_ROW_H, std.f32.min(MENU_ROW_H, front - back))
                             v.col("glide", ui.Box { w: .Fill, h: .Fixed { pt: 0.0 } }) { mut v =>
-                                v.spacer("drop", .Fill, .Fixed { pt: lit })
-                                v.row("light", ui.Box { w: .Fill, h: .Fixed { pt: MENU_ROW_H }, align: .Center, pad: ui.Insets { right: 4.0 }, style: menu_glide_st }) { mut v =>
+                                v.spacer("drop", .Fill, .Fixed { pt: front - std.f32.max(0.0, pull) })
+                                v.row("light", ui.Box { w: .Fill, h: .Fixed { pt: MENU_ROW_H + std.f32.abs(pull) }, align: .Center, pad: ui.Insets { right: 4.0 }, style: menu_glide_st }) { mut v =>
                                     v.space()
                                     return_key(mut v, s, over_st)
                                 }
@@ -770,7 +791,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                 let hint = s.os.keys(choice.hint)
                                 let label_room = std.f32.min(MENU_W - 80.0, MENU_W - 32.0 - caps_room(mut v, hint))
                                 if choice.apart {
-                                    v.col("apart_$i", ui.Box { w: .Fill, h: .Fixed { pt: MENU_APART_H }, pad: ui.Insets.xy(10.0, 5.0) }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: menu_line_st }) }
+                                    v.col("apart_$i", ui.Box { w: .Fill, h: .Fixed { pt: MENU_APART_H }, pad: ui.Insets.xy(10.0, 5.0) }) { mut v => hero.separator(mut v, "line", .Horizontal, s.theme) }
                                 }
                                 v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: MENU_ROW_H }, align: .Center, gap: 8.0, style: if on { menu_sel_st } else { menu_row_st } }) { mut v =>
                                     v.on_click(.Pick(i))
@@ -795,12 +816,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.row("news", ui.Box { w: .Hug, h: .Fixed { pt: PILL_H }, align: .Center }) { mut v =>
                                 let newer = newer_version(s)
                                 if newer.len() > 0u64 {
-                                    v.row("update", ui.Box { w: .Hug, h: .Fixed { pt: PILL_H }, align: .Center, gap: 8.0, style: button_pill_st }) { mut v =>
-                                        v.on_click(.GetUpdate)
-                                        words(mut v, "words", "Update available", word_font, word_st)
-                                        words(mut v, "number", newer, quiet_font, quiet_st)
-                                        icon(mut v, s, "ic", update_art(), over_st)
-                                    }
+                                    pill_button(mut v, "update", "Update available $newer", s.theme, .Some(.ArrowUpRight), button_pill_st, .GetUpdate)
                                     v.spacer("after", .Fixed { pt: 12.0 }, .Fixed { pt: 1.0 })
                                 }
                             }
@@ -829,11 +845,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             }
                         }
                         v.space()
-                        v.row("settings", ui.Box { w: .Hug, h: .Fixed { pt: PILL_H }, align: .Center, gap: 8.0, style: button_pill_st }) { mut v =>
-                            v.on_click(.OpenSettings)
-                            words(mut v, "label", "Settings", word_font, word_st)
-                            words(mut v, "keys", s.os.press("⌘,"), quiet_font, quiet_st)
-                        }
+                        pill_button(mut v, "settings", "Settings ${s.os.press("⌘,")}", s.theme, .None, button_pill_st, .OpenSettings)
                     }
                 }
             }

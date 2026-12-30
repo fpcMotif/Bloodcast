@@ -15,7 +15,7 @@ typedef struct {
     xcb_window_t id;
     xcb_colormap_t colors;
     uint32_t depth;
-    bool mapped, rounded;
+    bool mapped;
     unsigned insist; // the timer that takes the keyboard when the window manager does not give it
 } XWindow;
 
@@ -25,7 +25,7 @@ static xcb_window_t helper;
 static xcb_window_t under; // see `watch_clicks`
 static bool dismissed;
 static Keyboard keyboard;
-static uint8_t fixes_event, randr_event, xkb_event, input_opcode;
+static uint8_t randr_event, xkb_event, input_opcode;
 static uint16_t master_pointer; // the one that pressed last
 static int32_t keyboard_id;
 static uint32_t held; // the key that is down, to tell a repeat from a press
@@ -73,12 +73,19 @@ void *bloodcast_x_property(xcb_window_t window, xcb_atom_t property, xcb_atom_t 
     return t.data;
 }
 
-static uint32_t number_property(xcb_window_t window, const char *name, xcb_atom_t type) {
+uint32_t bloodcast_x_number(xcb_window_t window, const char *name, xcb_atom_t type) {
     size_t len;
     uint32_t *got = bloodcast_x_property(window, bloodcast_x_atom(name), type, &len);
     uint32_t v = got && len >= 4 ? got[0] : 0;
     free(got);
     return v;
+}
+
+xcb_window_t bloodcast_x_owner(xcb_atom_t selection) {
+    xcb_get_selection_owner_reply_t *got = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), selection), NULL);
+    xcb_window_t who = got ? got->owner : 0;
+    free(got);
+    return who;
 }
 
 bool bloodcast_x_supports(const char *name) {
@@ -94,10 +101,9 @@ char *bloodcast_x_setting(const char *key) {
     if (!bloodcast_x()) return NULL;
     size_t n = strlen(key);
     char *name = NULL;
-    xcb_get_selection_owner_reply_t *who = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), bloodcast_x_atom("_XSETTINGS_S0")), NULL);
     size_t len = 0;
     xcb_atom_t all = bloodcast_x_atom("_XSETTINGS_SETTINGS");
-    uint8_t *list = who && who->owner ? bloodcast_x_property(who->owner, all, all, &len) : NULL;
+    uint8_t *list = bloodcast_x_property(bloodcast_x_owner(bloodcast_x_atom("_XSETTINGS_S0")), all, all, &len);
     // The type, a gap, the name's length, the name, a serial of four bytes, then the value's length and the value.
     uint8_t *at = list ? memmem(list, len, key, n) : NULL;
     if (at) {
@@ -108,21 +114,13 @@ char *bloodcast_x_setting(const char *key) {
         if (size && size < 128 && value + 4 + size <= list + len) name = strndup((char *)value + 4, size);
     }
     free(list);
-    free(who);
     return name;
 }
 
-static bool managed(void) { return number_property(screen->root, "_NET_SUPPORTING_WM_CHECK", XCB_ATOM_WINDOW) != 0; }
+static bool managed(void) { return bloodcast_x_number(screen->root, "_NET_SUPPORTING_WM_CHECK", XCB_ATOM_WINDOW) != 0; }
 
 // Whether windows can be see-through: somebody owns the selection that says so.
-static bool composited(void) {
-    char name[24];
-    snprintf(name, sizeof name, "_NET_WM_CM_S%d", 0);
-    xcb_get_selection_owner_reply_t *got = xcb_get_selection_owner_reply(x, xcb_get_selection_owner(x, bloodcast_x_atom(name)), NULL);
-    bool there = got && got->owner;
-    free(got);
-    return there;
-}
+static bool composited(void) { return bloodcast_x_owner(bloodcast_x_atom("_NET_WM_CM_S0")) != 0; }
 
 void bloodcast_x_tell(xcb_window_t window, const char *type, uint32_t a, uint32_t b, uint32_t c) {
     xcb_client_message_event_t ev = { .response_type = XCB_CLIENT_MESSAGE, .format = 32, .window = window, .type = bloodcast_x_atom(type), .data.data32 = { a, b, c, 1 } };
@@ -342,7 +340,7 @@ float bloodcast_x_scale(void) {
 typedef struct { int32_t x, y, w, h; } Box;
 
 // The display that `w` is on. With none, or `at_pointer`, it is the one with the pointer.
-static bool monitor_box(Window *w, bool at_pointer, Box *out, bool *primary) {
+static void monitor_box(Window *w, bool at_pointer, Box *out, bool *primary) {
     int32_t px = 0, py = 0;
     if (at_pointer || !((XWindow *)w->own)->mapped) {
         xcb_query_pointer_reply_t *p = xcb_query_pointer_reply(x, xcb_query_pointer(x, screen->root), NULL);
@@ -366,7 +364,6 @@ static bool monitor_box(Window *w, bool at_pointer, Box *out, bool *primary) {
         if (holds) break;
     }
     free(all);
-    return true;
 }
 
 static bool x_display(Window *w, bool at_pointer, DisplayMetrics *out) {
@@ -375,7 +372,7 @@ static bool x_display(Window *w, bool at_pointer, DisplayMetrics *out) {
     monitor_box(w, at_pointer, &all, &primary);
     room = all;
     size_t len;
-    uint32_t desk = number_property(screen->root, "_NET_CURRENT_DESKTOP", XCB_ATOM_CARDINAL);
+    uint32_t desk = bloodcast_x_number(screen->root, "_NET_CURRENT_DESKTOP", XCB_ATOM_CARDINAL);
     uint32_t *work = bloodcast_x_property(screen->root, bloodcast_x_atom("_NET_WORKAREA"), XCB_ATOM_CARDINAL, &len);
     if (work && len >= (desk + 1) * 16u) {
         int32_t *a = (int32_t *)work + desk * 4, right = a[0] + a[2], bottom = a[1] + a[3];
@@ -621,7 +618,7 @@ static void insist(void *window) {
 static void center(Window *w) {
     Box on;
     bool primary;
-    if (!monitor_box(w, true, &on, &primary)) return;
+    monitor_box(w, true, &on, &primary);
     w->x = floorf((on.x + (on.w - w->w_pt * w->scale) / 2) / w->scale);
     w->y = floorf((on.y + (on.h - w->h_pt * w->scale) / 2) / w->scale);
     w->placed = true;
@@ -854,10 +851,7 @@ xcb_connection_t *bloodcast_x(void) {
     xcb_create_window(x, 0, helper, screen->root, -1, -1, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, XCB_COPY_FROM_PARENT, XCB_CW_EVENT_MASK, &events);
     xcb_change_window_attributes(x, screen->root, XCB_CW_EVENT_MASK, &events);
     const xcb_query_extension_reply_t *there = xcb_get_extension_data(x, &xcb_xfixes_id);
-    if (there && there->present) {
-        fixes_event = there->first_event;
-        free(xcb_xfixes_query_version_reply(x, xcb_xfixes_query_version(x, 5, 0), NULL));
-    }
+    if (there && there->present) free(xcb_xfixes_query_version_reply(x, xcb_xfixes_query_version(x, 5, 0), NULL));
     there = xcb_get_extension_data(x, &xcb_randr_id);
     if (there && there->present) {
         xcb_randr_query_version_reply_t *got = xcb_randr_query_version_reply(x, xcb_randr_query_version(x, 1, 5), NULL);

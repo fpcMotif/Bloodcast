@@ -260,13 +260,9 @@ pub fn asked_money(query: str) -> Option<Exchange> {
 /// The same for an amount that is a sum, such as `$20 + 15% in eur` or `3 * 40 usd to eur`.
 priv fn counted_money(q: str) -> Option<Exchange> {
     if q.len() > MAX_ASKED { return .None }
+    let lower = std.text.ascii_lower_str(q)
     for sep in [" to ", " in ", " into ", " as "] {
-        let at = q.len()
-        let from: u64 = 0
-        while find_ci(sep, q, from) is .Some(i) {
-            at = i
-            from = i + 1u64
-        }
+        let at = lower.rfind(sep) ?? q.len()
         if at == q.len() { continue }
         let r = read(q[at + sep.len()..].clone())
         let .Some(to) = r.money_code() else { continue }
@@ -300,8 +296,7 @@ priv fn exchange(amount: f64, from: str, to: str) -> Option<Exchange> {
 }
 
 priv fn Rates.of(k: Rates, code: str) -> Option<Rate> {
-    for e in k.each { if e.code == code { return .Some(e.clone()) } }
-    .None
+    k.each.find(|e| e.code == code)
 }
 
 /// The latest day that any of the rates is from.
@@ -393,9 +388,7 @@ priv fn read_table(text: str) -> Vec<Rate> fails { std.json.Bad } {
     let docs = std.json.Cursor.new(text)
     let .Some(list) = docs.next_doc()? else { return out }
     // Whatever follows would mean that this is something else.
-    let ahead = std.json.Cursor.new(text)
-    let _ = ahead.next_doc()?
-    if ahead.next_doc()? is .Some(_) || !(list.kind()? is .Array) { return out }
+    if !is_one_doc(text)? || !(list.kind()? is .Array) { return out }
     let known: Set<str> = Set.new<str>()
     for line in MONEY_NAMES.lines() { let _ = known.insert(line.split("|")[0].clone()) }
     while list.next_elem()? is .Some(row) {
@@ -489,16 +482,7 @@ fn save_rates(k: Rates) -> bool needs { std.sys.Fs, std.sys.Env } {
     let half = "$path.half"
     // One that was left behind may be readable for others.
     if (std.sys.Fs.exists(half) ?? false) && (try std.sys.Fs.remove(half)) is .Err { return false }
-    let opened = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(half), .Truncate, 384u32)
-    let whole = match move opened {
-        .Err(_) => false
-        .Ok(fd) => {
-            let wrote = try std.sys.Fs.write_all(fd, write_rates(k))
-            let closed = try std.sys.Fs.close(move fd)
-            wrote is .Ok && closed is .Ok
-        }
-    }
-    if whole && (try std.sys.Fs.rename(half, path)) is .Ok { return true }
+    if write_private(half, write_rates(k)) && (try std.sys.Fs.rename(half, path)) is .Ok { return true }
     if (try std.sys.Fs.remove(half)) is .Err { return false }
     false
 }
@@ -561,14 +545,12 @@ priv fn half_asked(query: str) -> Option<(f64, str, str)> {
     if q.len() > MAX_ASKED { return .None }
     let at: u64 = 0
     let said = ""
+    let lower = std.text.ascii_lower_str(q)
     for sep in [" to ", " in ", " into "] {
-        let from: u64 = 0
-        while find_ci(sep, q, from) is .Some(i) {
-            if i > at {
-                at = i
-                said = q[i + sep.len()..].trim()
-            }
-            from = i + 1u64
+        let i = lower.rfind(sep) ?? 0u64
+        if i > at {
+            at = i
+            said = q[i + sep.len()..].trim()
         }
     }
     let have = q[0u64..at].trim()

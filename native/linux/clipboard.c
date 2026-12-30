@@ -208,9 +208,7 @@ static bool x_open(void) {
     clipboard = bloodcast_x_atom("CLIPBOARD");
     bloodcast_x_listen(x_heard);
     xcb_xfixes_select_selection_input(bloodcast_x(), bloodcast_x_helper(), clipboard, XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER | XCB_XFIXES_SELECTION_EVENT_MASK_SELECTION_WINDOW_DESTROY | XCB_XFIXES_SELECTION_EVENT_MASK_SELECTION_CLIENT_CLOSE);
-    xcb_get_selection_owner_reply_t *now = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), clipboard), NULL);
-    owner = now ? now->owner : 0;
-    free(now);
+    owner = bloodcast_x_owner(clipboard);
     xcb_flush(bloodcast_x());
     return is = 1;
 }
@@ -309,10 +307,7 @@ static void x_kinds(char ***out, size_t *count) {
 static bool x_own(void) {
     owned_at = bloodcast_x_time();
     xcb_set_selection_owner(bloodcast_x(), bloodcast_x_helper(), clipboard, owned_at);
-    xcb_get_selection_owner_reply_t *now = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), clipboard), NULL);
-    bool is = now && now->owner == bloodcast_x_helper();
-    free(now);
-    return is;
+    return bloodcast_x_owner(clipboard) == bloodcast_x_helper();
 }
 
 // --- Wayland. wlroots had it first, and the protocol all agreed on later has the same messages under other names.
@@ -384,11 +379,6 @@ static uint8_t *wl_read(struct zwlr_data_control_offer_v1 *from, const char *kin
     return NULL;
 }
 
-static bool wl_has(const char *kind) {
-    for (size_t i = 0; i < offered_count; i++) if (!strcmp(offered[i], kind)) return true;
-    return false;
-}
-
 static void on_selection(void *data, struct zwlr_data_control_device_v1 *d, struct zwlr_data_control_offer_v1 *o) {
     (void)data, (void)d;
     drop_offer(&offer, offered, &offered_count);
@@ -404,7 +394,7 @@ static void on_selection(void *data, struct zwlr_data_control_device_v1 *d, stru
     if (first_offer) first_offer = false;
     else changes++;
     secret = false;
-    if (wl_has(SECRET)) {
+    if (any_of(offered, offered_count, SECRET)) {
         size_t len;
         uint8_t *mark = wl_read(offer, SECRET, 64, &len, NULL);
         secret = says_secret(mark, len);
@@ -598,9 +588,7 @@ int64_t bloodcast_selected_text(uint8_t *out, size_t cap) {
         wl_display_roundtrip(bloodcast_wl());
         if (selected_kind) text = wl_read(selected, selected_kind, cap, &len, &too_much);
     } else {
-        xcb_get_selection_owner_reply_t *r = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), XCB_ATOM_PRIMARY), NULL);
-        xcb_window_t from = r ? r->owner : 0;
-        free(r);
+        xcb_window_t from = bloodcast_x_owner(XCB_ATOM_PRIMARY);
         // It is ours after a paste, and then nothing is selected.
         if (!from || from == bloodcast_x_helper()) return 0;
         for (int i = 0; i < 2 && !text && !too_much; i++) text = x_read(XCB_ATOM_PRIMARY, i ? XCB_ATOM_STRING : bloodcast_x_atom("UTF8_STRING"), cap, &len, &too_much);
@@ -826,10 +814,7 @@ void bloodcast_clipboard_leave(void) {
         for (uint64_t end = bloodcast_now_ns() + 150000000u, now; (now = bloodcast_now_ns()) < end;) bloodcast_pump((uint32_t)((end - now) / 1000000u) + 1);
         return;
     }
-    xcb_get_selection_owner_reply_t *manager_is = xcb_get_selection_owner_reply(bloodcast_x(), xcb_get_selection_owner(bloodcast_x(), bloodcast_x_atom("CLIPBOARD_MANAGER")), NULL);
-    bool there = manager_is && manager_is->owner;
-    free(manager_is);
-    if (!there) return;
+    if (!bloodcast_x_owner(bloodcast_x_atom("CLIPBOARD_MANAGER"))) return;
     xcb_atom_t got, property = bloodcast_x_atom("BLOODCAST_SAVE");
     xcb_convert_selection(bloodcast_x(), bloodcast_x_helper(), bloodcast_x_atom("CLIPBOARD_MANAGER"), bloodcast_x_atom("SAVE_TARGETS"), property, bloodcast_x_time());
     xcb_flush(bloodcast_x());

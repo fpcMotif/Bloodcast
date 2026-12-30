@@ -62,7 +62,7 @@ pub fn read_emoji(data: str) -> Vec<Emoji> {
         if part.len() < 3u64 {
             if line.len() == 0u64 { continue }
             group = part[0].clone()
-            symbol = is_symbol_group(group)
+            symbol = SYMBOL_GROUPS.any(|g| g == group)
             continue
         }
         let has_tone = part[0].contains(tone)
@@ -75,11 +75,6 @@ pub fn read_emoji(data: str) -> Vec<Emoji> {
     out
 }
 
-priv fn is_symbol_group(group: str) -> bool {
-    for g in SYMBOL_GROUPS { if g == group { return true } }
-    false
-}
-
 /// The text of `e` with skin tone number `tone`, for everyone in it.
 pub fn Emoji.with_tone(e: Emoji, tone: u64) -> str {
     if e.tones.len() == 0u64 || tone == 0u64 || tone >= TONES.len() { return e.text.clone() }
@@ -90,14 +85,14 @@ pub fn Emoji.with_tone(e: Emoji, tone: u64) -> str {
 }
 
 /// How a word of the query is in `text`: 2 as a whole word, 1 as the start of one, 0 not at all.
-priv fn word_fit(word: str, text: str, by_space: bool) -> u64 {
+priv fn word_fit(word: [u8], text: [u8], by_space: bool) -> u64 {
     let best: u64 = 0
     for at in 0..text.len() {
-        if ascii_lower(text.byte(at)) != ascii_lower(word.byte(0u64)) || !continues(word, 0u64, text, at) { continue }
+        if std.text.ascii_lower(text[at]) != std.text.ascii_lower(word[0]) || !continues(word, 0u64, text, at) { continue }
         // The words are apart by spaces, and may be signs such as <3, whose 3 is no word.
-        if by_space { if at > 0u64 && text.byte(at - 1u64) != 32u8 && text.byte(at - 1u64) != 45u8 { continue } } else if !is_boundary(text, at) { continue }
+        if by_space { if at > 0u64 && text[at - 1u64] != 32u8 && text[at - 1u64] != 45u8 { continue } } else if !is_boundary(text, at) { continue }
         let end = at + word.len()
-        if end == text.len() || !is_letter_or_digit(text.byte(end)) { return 2u64 }
+        if end == text.len() || !std.text.is_ascii_alnum(text[end]) { return 2u64 }
         best = 1u64
     }
     best
@@ -126,10 +121,10 @@ pub fn emoji_query(typed: str) -> str {
     let q = typed.trim()
     let name = q.replace(":", "")
     // Faces such as :D and -_- are looked for as they are.
-    if name.len() < 2u64 || !(is_letter_or_digit(name.byte(0u64)) || name == "+1" || name == "-1") { return q }
+    if name.len() < 2u64 || !(std.text.is_ascii_alnum(name.byte(0u64)) || name == "+1" || name == "-1") { return q }
     for i in 0..name.len() {
         let b = name.byte(i)
-        if b < 128u8 && !is_letter_or_digit(b) && b != 95u8 && b != 45u8 && b != 43u8 && b != 32u8 { return q }
+        if b < 128u8 && !std.text.is_ascii_alnum(b) && b != 95u8 && b != 45u8 && b != 43u8 && b != 32u8 { return q }
     }
     name.replace("_", " ").trim()
 }
@@ -205,9 +200,7 @@ pub fn code_points(text: str) -> str {
     for c in text.chars() {
         if out.len() > 0u64 { out.push(" ") }
         out.push("U+")
-        let digits: u32 = 4
-        while digits < 6u32 && (c >> (digits * 4u32)) > 0u32 { digits += 1u32 }
-        for k in 0..digits { std.text.push_scalar(mut out, "0123456789ABCDEF".byte(((c >> ((digits - 1u32 - k) * 4u32)) & 15u32).to_u64()).to_u32()) }
+        std.text.push_hex_u64_upper(mut out, c.to_u64(), 4u64)
     }
     out
 }

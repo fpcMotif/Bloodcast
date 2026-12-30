@@ -210,7 +210,7 @@ static size_t sway_look(struct window *windows, size_t most, struct box *rooms, 
     char *tree = sway(SWAY_TREE, ""), *spaces = sway(SWAY_WORKSPACES, "");
     struct walk k = {.out = windows, .most = most, .shown = spaces};
     size_t n = 0;
-    for (const char *w = spaces ? first(spaces) : NULL; w && n < *room_count; w = after(w)) if (is_true(get(w, "visible"))) rooms[n++] = box_of(get(w, "rect"));
+    for (const char *w = first(spaces); w && n < *room_count; w = after(w)) if (is_true(get(w, "visible"))) rooms[n++] = box_of(get(w, "rect"));
     *room_count = n;
     if (tree && spaces) walk(tree, &k);
     free(tree);
@@ -233,7 +233,7 @@ static bool sway_do(uint64_t id, const char *what) {
     snprintf(line, sizeof line, "[con_id=%llu] %s", (unsigned long long)id, what);
     char *told = sway(SWAY_COMMAND, line);
     bool ok = false;
-    for (const char *c = told ? first(told) : NULL; c; c = after(c)) ok = is_true(get(c, "success"));
+    for (const char *c = first(told); c; c = after(c)) ok = is_true(get(c, "success"));
     free(told);
     return ok;
 }
@@ -354,7 +354,7 @@ static size_t hypr_look(struct window *windows, size_t most, struct box *rooms, 
     char *all = hyprland("j/clients"), *screens = hyprland("j/monitors");
     int64_t shown[MAX_ROOMS * 2], used[MAX_WINDOWS];
     size_t n = 0, count = 0;
-    for (const char *m = screens ? first(screens) : NULL; m && n < *room_count; m = after(m)) {
+    for (const char *m = first(screens); m && n < *room_count; m = after(m)) {
         double scale = get(m, "scale") ? strtod(get(m, "scale"), NULL) : 1;
         struct box b = box_of(m);
         if (scale <= 0) scale = 1;
@@ -371,7 +371,7 @@ static size_t hypr_look(struct window *windows, size_t most, struct box *rooms, 
     }
     *room_count = n;
     int64_t border = hypr_border();
-    for (const char *c = all ? first(all) : NULL; c && count < most; c = after(c)) {
+    for (const char *c = first(all); c && count < most; c = after(c)) {
         struct window w;
         if (!hypr_window(c, border, &w) || number(get(c, "pid")) == getpid()) continue;
         int64_t space = number(get(get(c, "workspace"), "id")), since = number(get(c, "focusHistoryID"));
@@ -392,7 +392,7 @@ static size_t hypr_look(struct window *windows, size_t most, struct box *rooms, 
 static bool hypr_find(uint64_t id, int64_t border, struct window *out, bool *floats, bool *ours) {
     char *all = hyprland("j/clients");
     bool found = false;
-    for (const char *c = all ? first(all) : NULL; c && !found; c = after(c)) {
+    for (const char *c = first(all); c && !found; c = after(c)) {
         if (!(found = hypr_window(c, border, out) && out->id == id)) continue;
         *floats = is_true(get(c, "floating"));
         *ours = false;

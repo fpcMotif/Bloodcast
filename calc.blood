@@ -60,15 +60,6 @@ priv fn skip_ws(mut p: Parser) {
     }
 }
 
-priv fn lower_str(s: str) -> str {
-    let out = ""
-    for i in 0..s.len() {
-        let b = ascii_lower(s.byte(i))
-        std.text.push_scalar(mut out, if b < 128u8 { b } else { 63u8 }.to_u32())
-    }
-    out
-}
-
 /// The byte at the next position that is not a space, or 0 at the end.
 priv fn peek(mut p: Parser) -> u8 {
     skip_ws(mut p)
@@ -78,17 +69,15 @@ priv fn peek(mut p: Parser) -> u8 {
 /// Read `word` if it comes next as a word of its own.
 priv fn take_word(mut p: Parser, word: str) -> bool {
     skip_ws(mut p)
-    let end = p.pos + word.len()
-    if end > p.src.len() || !eq_ci(p.src[p.pos..end], word) || (end < p.src.len() && is_alnum(p.src.byte(end))) { return false }
-    p.pos = end
+    if !at_word(p, word) { return false }
+    p.pos += word.len()
     true
 }
 
 priv fn take_sign(mut p: Parser, sign: str) -> bool {
     skip_ws(mut p)
-    let end = p.pos + sign.len()
-    if end > p.src.len() || p.src[p.pos..end] != sign { return false }
-    p.pos = end
+    if !p.src.matches_at(p.pos, sign) { return false }
+    p.pos += sign.len()
     true
 }
 
@@ -202,13 +191,13 @@ priv fn starts_operand(p: Parser, from: u64) -> bool {
 
 priv fn at_word(p: Parser, word: str) -> bool {
     let end = p.pos + word.len()
-    end <= p.src.len() && eq_ci(p.src[p.pos..end], word) && (end == p.src.len() || !is_alnum(p.src.byte(end)))
+    end <= p.src.len() && p.src.is_char_boundary(end) && eq_ci(p.src[p.pos..end], word) && (end == p.src.len() || !is_alnum(p.src.byte(end)))
 }
 
 /// Whether the word `of` comes next.
 priv fn at_of(mut p: Parser) -> bool {
-    if ascii_lower(peek(mut p)) != 111u8 || p.pos + 2u64 >= p.src.len() { return false }
-    ascii_lower(p.src.byte(p.pos + 1u64)) == 102u8 && !is_alnum(p.src.byte(p.pos + 2u64))
+    if std.text.ascii_lower(peek(mut p)) != 111u8 || p.pos + 2u64 >= p.src.len() { return false }
+    std.text.ascii_lower(p.src.byte(p.pos + 1u64)) == 102u8 && !is_alnum(p.src.byte(p.pos + 2u64))
 }
 
 /// A value with its signs. Everything that nests passes through here.
@@ -261,6 +250,12 @@ priv fn factorial(v: f64) -> f64 fails { CalcError } {
     out
 }
 
+priv fn past_digits(s: str, from: u64) -> u64 {
+    let end = from
+    while end < s.len() && is_digit(s.byte(end)) { end += 1 }
+    end
+}
+
 /// Whether a comma between digits is at the current position, with exactly three digits after it.
 priv fn at_group(p: Parser) -> bool {
     if p.calls > 0u64 || p.pos + 3u64 >= p.src.len() || p.src.byte(p.pos) != 44u8 { return false }
@@ -272,13 +267,12 @@ priv fn at_group(p: Parser) -> bool {
 /// group of three, and no further point or comma that would make it unclear.
 priv fn at_decimal_comma(p: Parser) -> bool {
     if p.calls > 0u64 || p.pos >= p.src.len() || p.src.byte(p.pos) != 44u8 { return false }
-    let end = p.pos + 1u64
-    while end < p.src.len() && is_digit(p.src.byte(end)) { end += 1 }
+    let end = past_digits(p.src, p.pos + 1u64)
     end > p.pos + 1u64 && (end >= p.src.len() || (p.src.byte(end) != 44u8 && p.src.byte(end) != 46u8))
 }
 
 priv fn hex_digit(b: u8) -> Option<u8> {
-    let c = ascii_lower(b)
+    let c = std.text.ascii_lower(b)
     if is_digit(c) { .Some(c - 48u8) } else if c >= 97u8 && c <= 102u8 { .Some(c - 87u8) } else { .None }
 }
 
@@ -304,7 +298,7 @@ priv fn parse_based(mut p: Parser, base: u8) -> f64 fails { CalcError } {
 
 /// The base that a number starting with a zero and the letter `b` counts in, or 0.
 pub fn base_of(b: u8) -> u8 {
-    match ascii_lower(b) {
+    match std.text.ascii_lower(b) {
         120u8 => 16u8
         98u8 => 2u8
         111u8 => 8u8
@@ -346,30 +340,24 @@ priv fn parse_number(mut p: Parser) -> f64 fails { CalcError } {
         p.pos += 1
         if !seen { digits.push("0") }
         digits.push(".")
-        let decimals = false
-        while p.pos < p.src.len() && is_digit(p.src.byte(p.pos)) {
-            std.text.push_scalar(mut digits, p.src.byte(p.pos).to_u32())
-            decimals = true
-            p.pos += 1
-        }
-        if !decimals {
+        let from = p.pos
+        p.pos = past_digits(p.src, from)
+        digits.push(p.src[from..p.pos])
+        if p.pos == from {
             if !seen { fail CalcError.Syntax }
             digits.push("0")
         }
     }
     // 2.5e3, but not 2e, which is twice Euler's number.
-    if p.pos + 1u64 < p.src.len() && ascii_lower(p.src.byte(p.pos)) == 101u8 {
+    if p.pos + 1u64 < p.src.len() && std.text.ascii_lower(p.src.byte(p.pos)) == 101u8 {
         let next = p.src.byte(p.pos + 1u64)
         let sign = next == 43u8 || next == 45u8
         let at = p.pos + if sign { 2u64 } else { 1u64 }
         if at < p.src.len() && is_digit(p.src.byte(at)) {
             digits.push("e")
             if next == 45u8 { digits.push("-") }
-            p.pos = at
-            while p.pos < p.src.len() && is_digit(p.src.byte(p.pos)) {
-                std.text.push_scalar(mut digits, p.src.byte(p.pos).to_u32())
-                p.pos += 1
-            }
+            p.pos = past_digits(p.src, at)
+            digits.push(p.src[at..p.pos])
         }
     }
     let got = try std.num.parse_f64(digits)
@@ -492,7 +480,7 @@ priv fn parse_primary(mut p: Parser) -> f64 fails { CalcError } {
         while p.pos < p.src.len() && is_alnum(p.src.byte(p.pos)) {
             p.pos += 1
         }
-        let name = lower_str(p.src[start..p.pos])
+        let name = std.text.ascii_lower_str(p.src[start..p.pos].clone())
         skip_ws(mut p)
         if p.pos < p.src.len() && p.src.byte(p.pos) == 40u8 {
             p.pos += 1
@@ -669,7 +657,7 @@ priv fn only_known(s: str) -> bool {
         }
         let from = i
         while i < s.len() && is_alpha(s.byte(i)) { i += 1 }
-        let word = lower_str(s[from..i])
+        let word = std.text.ascii_lower_str(s[from..i].clone())
         let based = from > 0u64 && s.byte(from - 1u64) == 48u8 && base_of(s.byte(from)) > 0u8
         // The digits of a hexadecimal number are letters too. The parser tells whether all of them are.
         if based || find_ci("0x", s, 0u64) is .Some(_) { continue }
@@ -749,7 +737,7 @@ priv fn is_idiom(q: str) -> bool {
 /// Whether `q` ends in a number whose exponent is still to come, as `2e` does on the way to `2e3`.
 priv fn is_unfinished(q: str) -> bool {
     let n = q.len()
-    n > 1u64 && ascii_lower(q.byte(n - 1u64)) == 101u8 && is_digit(q.byte(n - 2u64)) && find_ci("0x", q, 0u64) is .None
+    n > 1u64 && std.text.ascii_lower(q.byte(n - 1u64)) == 101u8 && is_digit(q.byte(n - 2u64)) && find_ci("0x", q, 0u64) is .None
 }
 
 /// Numbers with more digits than this are shown with an exponent, exact or not.
@@ -805,7 +793,7 @@ priv fn exact_power(mut p: Parser) -> std.bigint.BigInt fails { CalcError } {
     } else {
         skip_ws(mut p)
         let from = p.pos
-        while p.pos < p.src.len() && is_digit(p.src.byte(p.pos)) { p.pos += 1 }
+        p.pos = past_digits(p.src, from)
         if from == p.pos || p.pos - from > 300u64 { fail CalcError.Syntax }
         v = std.bigint.BigInt.parse(p.src[from..p.pos]) catch { _ => fail CalcError.Syntax }
     }
@@ -870,10 +858,5 @@ priv fn is_share(q: str) -> bool { q.ends_with("%") && all_digits(q.replace("%",
 
 /// Whether a sum of `5k` or `1 & 2` is meant as one: it has another sign, or a number that only programmers write.
 priv fn has_reason(q: str) -> bool {
-    if find_ci("0x", q, 0u64) is .Some(_) || find_ci("0b", q, 0u64) is .Some(_) { return true }
-    for i in 0..q.len() {
-        let b = q.byte(i)
-        if b == 43u8 || b == 45u8 || b == 42u8 || b == 47u8 || b == 94u8 || b == 37u8 { return true }
-    }
-    false
+    find_ci("0x", q, 0u64) is .Some(_) || find_ci("0b", q, 0u64) is .Some(_) || ["+", "-", "*", "/", "^", "%"].any(|sign| q.contains(sign))
 }

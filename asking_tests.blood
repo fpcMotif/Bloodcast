@@ -23,14 +23,6 @@ priv fn choose(mut s: State, query: str) {
     update(mut s, .ActivateSelected)
 }
 
-priv fn titles_now(s: State) -> str { std.text.join([r.title.clone() for r in s.results], "|") }
-
-priv fn titles_under(s: State, section: str) -> str {
-    let out: Vec<str> = []
-    for r in s.results { if r.section == section { out.push(r.title.clone()) } }
-    std.text.join(out, "|")
-}
-
 test "a snippet asks one thing after another and pastes the whole" {
     let s = desk()
     choose(mut s, "reply")
@@ -40,19 +32,19 @@ test "a snippet asks one thing after another and pastes the whole" {
     update(mut s, .ActivateSelected)
     assert s.asking.what.answers.len() == 0u64
     update(mut s, .SetQuery("Ann"))
-    assert titles_now(s) == "Ann" && s.results[0u64].section == "Reply, 1 of 3" && primary_label(s, s.results[0u64]) == "Next"
+    assert titles(s) == "Ann" && s.results[0u64].section == "Reply, 1 of 3" && primary_label(s, s.results[0u64]) == "Next"
     update(mut s, .ActivateSelected)
     assert s.query == "" && field_hint(s) == "Reply: tone (2 of 3)…"
     // The default leads the choices, and letters narrow them down.
-    assert titles_now(s) == "short|kind|formal" && s.results[0u64].note == "Default"
+    assert titles(s) == "short|kind|formal" && s.results[0u64].note == "Default"
     update(mut s, .SetQuery("for"))
-    assert titles_now(s) == "formal"
+    assert titles(s) == "formal"
     update(mut s, .SetQuery("loud"))
     assert s.results.len() == 0u64 && empty_title(s) == "No results"
     update(mut s, .SetQuery(""))
     update(mut s, .Move(1))
     update(mut s, .ActivateSelected)
-    assert titles_now(s) == "Leave it empty" && primary_label(s, s.results[0u64]) == "Paste into Notes" && second_label(s, s.results[0u64]) == "Copy"
+    assert titles(s) == "Leave it empty" && primary_label(s, s.results[0u64]) == "Paste into Notes" && second_label(s, s.results[0u64]) == "Copy"
     update(mut s, .ActivateSelected)
     assert s.action == Action.Paste("Dear Ann,\na kind answer. ")
 }
@@ -171,13 +163,13 @@ test "what has to be looked up is filled in only when it is used" {
 test "links and commands ask too, and only links with one question are offered for any text" {
     let s = desk()
     update(mut s, .SetQuery("zq zq"))
-    assert titles_under(s, "Look elsewhere") == "Wiki|Now|Search Google"
+    assert in_section(s, "Look elsewhere") == "Wiki|Now|Search Google"
     assert s.results[0u64].action == Action.Open("https://w.example/zq%20zq") && s.results[1u64].action is .Fill(_)
     choose(mut s, "two")
     choose(mut s, "1 2")
     assert field_hint(s) == "Two: b (2 of 2)…"
     update(mut s, .SetQuery("3/4"))
-    assert titles_now(s) == "3/4" && primary_label(s, s.results[0u64]) == "Open" && second_label(s, s.results[0u64]) == "Copy"
+    assert titles(s) == "3/4" && primary_label(s, s.results[0u64]) == "Open" && second_label(s, s.results[0u64]) == "Copy"
     update(mut s, .ActivateSelected)
     assert s.action == Action.Open("https://t.example/1%202/3%2F4")
     update(mut s, .SetMode(.All))
@@ -187,7 +179,7 @@ test "links and commands ask too, and only links with one question are offered f
     assert t.then is .Open && t.into is .Link && t.answers.len() == 1u64
     update(mut s, .SetMode(.All))
     choose(mut s, "pick")
-    assert titles_now(s) == "x|y"
+    assert titles(s) == "x|y"
     update(mut s, .SetMode(.All))
     choose(mut s, "day")
     choose(mut s, "a b")
@@ -214,9 +206,9 @@ test "a copy becomes a snippet under a name that is free" {
     update(mut s, .Pick(at))
     assert is_asking(s) && field_hint(s) == "Save as Snippet: name…" && empty_subtitle(s) == "Type a name for the snippet, then press Return" && s.results.len() == 0u64
     update(mut s, .SetQuery("today"))
-    assert titles_now(s) == "Save as “today 2”" && s.results[0u64].note == "“today” is there already" && primary_label(s, s.results[0u64]) == "Save" && second_label(s, s.results[0u64]) == ""
+    assert titles(s) == "Save as “today 2”" && s.results[0u64].note == "“today” is there already" && primary_label(s, s.results[0u64]) == "Save" && second_label(s, s.results[0u64]) == ""
     update(mut s, .SetQuery("a/b"))
-    assert titles_now(s) == "Save as “a-b”" && s.results[0u64].note == ""
+    assert titles(s) == "Save as “a-b”" && s.results[0u64].note == ""
     update(mut s, .ActivateSelected)
     assert s.action == Action.SaveSnippet { name: "a-b", text: "copied \\{date}" }
     // A picture is no text.
@@ -231,9 +223,9 @@ test "a snippet is made from its name and text, or in the text editor" {
     choose(mut s, "new snippet")
     assert is_asking(s) && field_hint(s) == "New Snippet: name (1 of 2)…" && empty_subtitle(s) == "Type a name for the snippet, then press Return"
     update(mut s, .SetQuery("plain"))
-    assert titles_now(s) == "plain 2" && s.results[0u64].note == "“plain” is there already" && primary_label(s, s.results[0u64]) == "Next"
+    assert titles(s) == "plain 2" && s.results[0u64].note == "“plain” is there already" && primary_label(s, s.results[0u64]) == "Next"
     choose(mut s, "Hi")
-    assert field_hint(s) == "New Snippet: text (2 of 2)…" && titles_now(s) == "Write it in your text editor" && primary_label(s, s.results[0u64]) == "Open Editor"
+    assert field_hint(s) == "New Snippet: text (2 of 2)…" && titles(s) == "Write it in your text editor" && primary_label(s, s.results[0u64]) == "Open Editor"
     update(mut s, .ActivateSelected)
     assert s.action == Action.SaveSnippet { name: "Hi", text: "" }
     update(mut s, .SetMode(.All))
@@ -249,7 +241,7 @@ test "a link is made from its name and address" {
     choose(mut s, "new link")
     assert field_hint(s) == "New Link: name (1 of 2)…" && primary_label(s, ResultItem { kind: .Command, title: "New Link", payload: "", action: ask_link("") }) == "Next"
     update(mut s, .SetQuery("wiki"))
-    assert titles_now(s) == "wiki 2"
+    assert titles(s) == "wiki 2"
     choose(mut s, "# Blood")
     assert empty_subtitle(s).starts_with("Type a web address or a path")
     update(mut s, .SetQuery("blood"))

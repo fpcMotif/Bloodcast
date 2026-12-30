@@ -3,8 +3,6 @@
 #include "desktop.h"
 #include "settings.h"
 #include "window.h"
-#include <fcntl.h>
-#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -122,17 +120,9 @@ static void chooser_said(void *unused) {
 }
 
 static bool ask_program(char *const *argv) {
-    int ends[2];
-    if (pipe2(ends, O_CLOEXEC)) return false;
-    posix_spawn_file_actions_t files;
-    posix_spawn_file_actions_init(&files);
-    posix_spawn_file_actions_adddup2(&files, ends[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    bool ok = posix_spawnp(&chooser, argv[0], &files, NULL, argv, environ) == 0;
-    posix_spawn_file_actions_destroy(&files);
-    close(ends[1]);
-    if (!ok) return close(ends[0]), false;
-    from_chooser = ends[0];
+    int from = bloodcast_spawn_read(&chooser, argv);
+    if (from < 0) return false;
+    from_chooser = from;
     bloodcast_watch(from_chooser, chooser_said, NULL);
     return true;
 }
@@ -146,23 +136,11 @@ static void without_portal(void) {
 
 static DBusHandlerResult portal_said(DBusConnection *bus, DBusMessage *m, void *unused) {
     (void)bus, (void)unused;
-    const char *path = dbus_message_get_path(m), *uri = NULL;
-    if (!awaited || !path || !dbus_message_is_signal(m, "org.freedesktop.portal.Request", "Response") || strcmp(path, awaited)) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-    free(awaited);
-    awaited = NULL;
-    DBusMessageIter all, results;
-    uint32_t said = 2;
-    dbus_message_iter_init(m, &all);
-    dbus_message_iter_get_basic(&all, &said);
-    dbus_message_iter_next(&all);
-    if (said == 0) for (dbus_message_iter_recurse(&all, &results); dbus_message_iter_get_arg_type(&results) == DBUS_TYPE_DICT_ENTRY; dbus_message_iter_next(&results)) {
-        DBusMessageIter pair, value, list;
-        const char *key;
-        dbus_message_iter_recurse(&results, &pair);
-        dbus_message_iter_get_basic(&pair, &key);
-        dbus_message_iter_next(&pair);
-        dbus_message_iter_recurse(&pair, &value);
-        if (strcmp(key, "uris") || dbus_message_iter_get_arg_type(&value) != DBUS_TYPE_ARRAY) continue;
+    const char *uri = NULL;
+    DBusMessageIter rest, value, list;
+    uint32_t said;
+    if (!bloodcast_portal_said(m, &awaited, &said, &rest)) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    if (said == 0 && bloodcast_option(&rest, "uris", DBUS_TYPE_ARRAY, &value)) {
         dbus_message_iter_recurse(&value, &list);
         if (dbus_message_iter_get_arg_type(&list) == DBUS_TYPE_STRING) dbus_message_iter_get_basic(&list, &uri);
     }
@@ -178,23 +156,15 @@ static void portal_answered(DBusMessage *answer, void *unused) {
     without_portal();
 }
 
-static void add_option(DBusMessageIter *list, const char *key, const char *signature, void (*fill)(DBusMessageIter *, const char *), const char *text) {
-    DBusMessageIter pair, value;
+// One filter: its name, and the patterns that belong to it.
+static void add_filters(DBusMessageIter *list, const char *pattern) {
+    DBusMessageIter pair, value, filters, filter, patterns, one;
+    const char *key = "filters";
+    uint32_t glob = 0;
     dbus_message_iter_open_container(list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
     dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, signature, &value);
-    fill(&value, text);
-    dbus_message_iter_close_container(&pair, &value);
-    dbus_message_iter_close_container(list, &pair);
-}
-
-static void fill_text(DBusMessageIter *value, const char *text) { dbus_message_iter_append_basic(value, DBUS_TYPE_STRING, &text); }
-
-// One filter: its name, and the patterns that belong to it.
-static void fill_filters(DBusMessageIter *value, const char *pattern) {
-    DBusMessageIter filters, filter, patterns, one;
-    uint32_t glob = 0;
-    dbus_message_iter_open_container(value, DBUS_TYPE_ARRAY, "(sa(us))", &filters);
+    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, "a(sa(us))", &value);
+    dbus_message_iter_open_container(&value, DBUS_TYPE_ARRAY, "(sa(us))", &filters);
     dbus_message_iter_open_container(&filters, DBUS_TYPE_STRUCT, NULL, &filter);
     dbus_message_iter_append_basic(&filter, DBUS_TYPE_STRING, &pattern);
     dbus_message_iter_open_container(&filter, DBUS_TYPE_ARRAY, "(us)", &patterns);
@@ -204,7 +174,9 @@ static void fill_filters(DBusMessageIter *value, const char *pattern) {
     dbus_message_iter_close_container(&patterns, &one);
     dbus_message_iter_close_container(&filter, &patterns);
     dbus_message_iter_close_container(&filters, &filter);
-    dbus_message_iter_close_container(value, &filters);
+    dbus_message_iter_close_container(&value, &filters);
+    dbus_message_iter_close_container(&pair, &value);
+    dbus_message_iter_close_container(list, &pair);
 }
 
 // Has the user choose the file that Raycast exported. It comes as "import_file".
@@ -213,15 +185,10 @@ void bloodcast_form_choose_export(void) {
     if (awaited || from_chooser >= 0) return;
     if (!bus) return without_portal();
     static bool listens;
-    if (!listens) {
-        listens = true;
-        dbus_bus_add_match(bus, "type='signal',interface='org.freedesktop.portal.Request',member='Response'", NULL);
-        dbus_connection_add_filter(bus, portal_said, NULL, NULL);
-    }
+    bloodcast_portal_listen(&listens, portal_said);
     static unsigned last;
-    char *name = bloodcast_format("bloodcast_file%u", ++last), *us = strdup(dbus_bus_get_unique_name(bus) + 1);
-    for (char *c = us; *c; c++) if (*c == '.') *c = '_';
-    awaited = bloodcast_format("/org/freedesktop/portal/desktop/request/%s/%s", us, name);
+    char *name = bloodcast_format("bloodcast_file%u", ++last);
+    awaited = bloodcast_portal_request(name);
     // On X11 the portal puts its window over ours.
     char *parent = NULL;
     for (Window **w = bloodcast_windows(); *w; w++) if ((*w)->focused && (*w)->on.window) parent = bloodcast_format("x11:%x", (unsigned)(*w)->on.window);
@@ -232,9 +199,9 @@ void bloodcast_form_choose_export(void) {
     dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &over);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &title);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &list);
-    add_option(&list, "handle_token", "s", fill_text, name);
-    add_option(&list, "filters", "a(sa(us))", fill_filters, "*.json");
+    bloodcast_add_option(&list, "handle_token", DBUS_TYPE_STRING, &name);
+    add_filters(&list, "*.json");
     dbus_message_iter_close_container(&all, &list);
     bloodcast_ask(bus, call, 10000, portal_answered, NULL);
-    free(name), free(us), free(parent);
+    free(name), free(parent);
 }

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 #include <dbus/dbus.h>
 #include <xcb/xcb.h>
 
@@ -36,6 +37,14 @@ typedef struct {
 } Text;
 void bloodcast_add(Text *t, const char *more);
 void bloodcast_add_bytes(Text *t, const void *more, size_t len);
+
+#define MAKE_ROOM(all, count, cap, first) do { \
+    if ((count) == (cap)) { \
+        (cap) = (cap) ? (cap) * 2 : (first); \
+        (all) = realloc((all), (size_t)(cap) * sizeof *(all)); \
+        if (!(all)) abort(); \
+    } \
+} while (0)
 
 // The whole of a small file, or NULL. To free.
 char *bloodcast_read_file(const char *path, size_t *len);
@@ -70,6 +79,7 @@ uint64_t bloodcast_now_ns(void);
 
 // --- The desktop
 
+int bloodcast_spawn_read(pid_t *pid, char *const *argv);
 // The session's bus, or NULL. Only for the main thread. Answers to calls are taken by the loop.
 DBusConnection *bloodcast_bus(void);
 // Bloodcast's own socket to it, or -1. A new Bloodcast that takes our place keeps it for a moment, so that the icon in
@@ -82,6 +92,13 @@ void bloodcast_join_bus(DBusConnection *with);
 void bloodcast_part_bus(DBusConnection *with);
 // Sends `call` and hands the answer to `done`, or NULL when none came. Takes over `call`.
 void bloodcast_ask(DBusConnection *bus, DBusMessage *call, int timeout_ms, void (*done)(DBusMessage *, void *), void *data);
+bool bloodcast_portal_listen(bool *listens, DBusHandleMessageFunction heard);
+char *bloodcast_portal_request(const char *name);
+bool bloodcast_portal_said(DBusMessage *m, char **awaited, uint32_t *said, DBusMessageIter *rest);
+void bloodcast_add_option(DBusMessageIter *list, const char *key, int type, const void *value);
+bool bloodcast_option(DBusMessageIter *dict, const char *key, int type, DBusMessageIter *value);
+bool bloodcast_variant(DBusMessage *answer, int type, void *out);
+void bloodcast_ask_version(const char *of, void (*done)(DBusMessage *, void *));
 
 // The X server and its root window, or NULL and 0. On Wayland that is Xwayland's, if the desktop needs it.
 xcb_connection_t *bloodcast_x(void);
@@ -113,9 +130,6 @@ size_t bloodcast_toplevels(struct toplevel *out, size_t most);
 // What a row of the menus does, as `menu_choice_at` in menus.blood has it.
 enum { MENU_OPEN = 1, MENU_SETTINGS = 4, MENU_QUIT = 6 };
 void bloodcast_choose(uint64_t row);
-// What lets the palette take the keyboard, from whoever called for it just now. To free, or NULL.
-char *bloodcast_take_front(void);
-void bloodcast_give_front(const char *token);
 // For the icon in the bar: the desktop's colors are known now, or changed.
 void bloodcast_tray_colors(void);
 // The accent color in the low 24 bits, or 0, and the bit above them when the desktop is light.

@@ -12,11 +12,7 @@ typedef struct { float x0, y0, x1, y1; } Line;
 typedef struct { Line *lines; int count, cap; } Shape;
 
 static void add_line(Shape *s, float x0, float y0, float x1, float y1) {
-    if (s->count == s->cap) {
-        s->cap = s->cap ? s->cap * 2 : 128;
-        s->lines = realloc(s->lines, (size_t)s->cap * sizeof *s->lines);
-        if (!s->lines) abort();
-    }
+    MAKE_ROOM(s->lines, s->count, s->cap, 128);
     s->lines[s->count++] = (Line){ x0, y0, x1, y1 };
 }
 

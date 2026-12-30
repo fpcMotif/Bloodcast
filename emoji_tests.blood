@@ -13,14 +13,6 @@ priv fn first_for(mut s: State, query: str) -> str {
     if s.results.get_view(0u64) is .Some(r) { r.payload.clone() } else { "" }
 }
 
-priv fn emoji_drawn(s: State) -> ui.Scene<Msg> {
-    let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w
-}
-
 test "the list is whole, and every entry has a name of its own text" {
     let all = read_emoji(EMOJI_DATA)
     let seen: Set<str> = Set.new<str>()
@@ -268,7 +260,7 @@ test "the arrows go through the grid, and into the next section below" {
 
 test "every tile is drawn where a click finds it, with its name for VoiceOver" {
     let s = emoji_view()
-    let w = emoji_drawn(s)
+    let w = drawn_in(s, 4096u64)
     let g = s.mode.grid()
     assert tile_x(g, g.across - 1u64) + g.w == WIN_W - EDGE
     for i in 0..60u64 {

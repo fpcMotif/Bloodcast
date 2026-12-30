@@ -19,7 +19,8 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git archive "$BASE_SHA" | tar -xf - -C "$tmp"
-(cd "$tmp" && BLOODCAST_SIGN_ID=- ./scripts/make-app.sh) >&2
+base_blood=$("$tmp/scripts/get-blood.sh" "$tmp/blood")
+(cd "$tmp" && PATH="$base_blood:$PATH" BLOODCAST_SIGN_ID=- ./scripts/make-app.sh) >&2
 base_binary=$(stat -f '%z' "$tmp/$app/$exe")
 base_bundle=$(bundle_bytes "$tmp/$app")
 

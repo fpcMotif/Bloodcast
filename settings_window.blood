@@ -39,7 +39,7 @@ fn poll_pane(mut s: State) -> bool needs { Native } {
     let any = false
     loop {
         let event = text_from(8192u64) { mut out => Native.form_event(mut out) }
-        if event.len() == 0u64 { return any }
+        if event.len() == 0u64 { break }
         any = true
         let parts = event.split("\t")
         let value = if parts.len() > 1u64 { parts[1].clone() } else { "" }
@@ -55,15 +55,16 @@ fn poll_pane(mut s: State) -> bool needs { Native } {
             update(mut s, .Pane(msg))
             s.dirty = true
         }
-        if s.pane.want_app {
-            s.pane.want_app = false
-            if !s.sandbox { Native.form_choose_app() }
-        }
-        if s.pane.importing.want_file {
-            s.pane.importing.want_file = false
-            if !s.sandbox { Native.form_choose_export() }
-        }
     }
+    if s.pane.want_app {
+        s.pane.want_app = false
+        if !s.sandbox { Native.form_choose_app() }
+    }
+    if s.pane.importing.want_file {
+        s.pane.importing.want_file = false
+        if !s.sandbox { Native.form_choose_export() }
+    }
+    any
 }
 
 /// Read, import or undo, as the Search page asked. The user's files are read anew afterwards.

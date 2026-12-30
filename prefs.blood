@@ -101,6 +101,8 @@ pub enum Switch {
     ReadScreenshots
 }
 
+pub const SWITCHES: [Switch; 12] = [.Clipboard, .Commands, .Snippets, .Panes, .System, .Paste, .MenuBar, .Updates, .Currency, .Images, .Files, .ReadScreenshots]
+
 /// Its name in the settings file.
 pub fn Switch.name(w: Switch) -> str {
     match w {
@@ -163,6 +165,11 @@ pub struct Hotkey {
     pub shift: bool = false
 }
 
+/// A shortcut's modifiers as the native side counts them.
+fn mods_of(hk: Hotkey) -> u64 {
+    (if hk.cmd { 1u64 } else { 0u64 }) + (if hk.shift { 2u64 } else { 0u64 }) + (if hk.opt { 4u64 } else { 0u64 }) + (if hk.ctrl { 8u64 } else { 0u64 })
+}
+
 /// Key codes of `a` to `z` on macOS, by key position on an ANSI keyboard.
 priv const LETTER_CODES: [u32; 26] = [0u32, 11u32, 8u32, 2u32, 14u32, 3u32, 5u32, 4u32, 34u32, 38u32, 40u32, 37u32, 46u32, 45u32, 31u32, 35u32, 12u32, 15u32, 1u32, 17u32, 32u32, 9u32, 13u32, 7u32, 16u32, 6u32]
 priv const DIGIT_CODES: [u32; 10] = [29u32, 18u32, 19u32, 20u32, 21u32, 23u32, 22u32, 26u32, 28u32, 25u32]
@@ -171,12 +178,12 @@ priv const F_CODES: [u32; 12] = [122u32, 120u32, 99u32, 118u32, 96u32, 97u32, 98
 priv fn key_code(name: str) -> Option<u32> {
     if eq_ci(name, "space") { return .Some(49u32) }
     if name.len() == 1u64 {
-        let b = ascii_lower(name.byte(0u64))
+        let b = std.text.ascii_lower(name.byte(0u64))
         if b >= 97u8 && b <= 122u8 { return .Some(LETTER_CODES[(b - 97u8).to_u64()]) }
         if b >= 48u8 && b <= 57u8 { return .Some(DIGIT_CODES[(b - 48u8).to_u64()]) }
         return .None
     }
-    if ascii_lower(name.byte(0u64)) == 102u8 {
+    if std.text.ascii_lower(name.byte(0u64)) == 102u8 {
         let n = std.num.parse_i64(name[1u64..]) ?? 0
         if n >= 1 && n <= 12 { return .Some(F_CODES[(n - 1).to_u64()]) }
     }
@@ -218,7 +225,7 @@ pub fn parse_hotkey(text: str) -> Option<Hotkey> {
 pub fn hotkey_letter(text: str) -> u8 {
     for part in text.split("+") {
         let key = part.trim()
-        if key.len() == 1u64 { return ascii_lower(key.byte(0u64)) }
+        if key.len() == 1u64 { return std.text.ascii_lower(key.byte(0u64)) }
     }
     0u8
 }
@@ -288,7 +295,7 @@ pub fn hotkey_caps(text: str) -> Vec<str> {
 /// A shortcut as a macOS menu row wants it: its character, and Cmd 1, Shift 2, Option 4, Control 8.
 pub fn menu_key(text: str) -> (u64, u64) {
     let hk = parse_hotkey(text) ?? Hotkey {}
-    let mods = (if hk.cmd { 1u64 } else { 0u64 }) + (if hk.shift { 2u64 } else { 0u64 }) + (if hk.opt { 4u64 } else { 0u64 }) + (if hk.ctrl { 8u64 } else { 0u64 })
+    let mods = mods_of(hk)
     for i in 0..F_CODES.len() { if F_CODES[i] == hk.code { return (0xF704u64 + i, mods) } }
     let letter = if hk.code == 49u32 { 0u8 } else { hotkey_letter(text) }
     (if letter == 0u8 { 32u64 } else { letter.to_u64() }, mods)
@@ -338,8 +345,7 @@ pub fn parse_prefs(text: str, mut problems: Vec<str>) -> Prefs {
     } else if hotkey.len() > 0u64 {
         problems.push("settings.txt: hotkey should be like option+space, which is used for now")
     }
-    let all: Vec<Switch> = [.Clipboard, .Commands, .Snippets, .Panes, .System, .Paste, .MenuBar, .Updates, .Currency, .Images, .Files, .ReadScreenshots]
-    for w in all {
+    for w in SWITCHES {
         let v = setting(text, w.name())
         if v.len() == 0u64 { continue }
         if eq_ci(v, "on") || eq_ci(v, "yes") || eq_ci(v, "true") {

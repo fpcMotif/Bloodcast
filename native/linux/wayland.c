@@ -329,16 +329,6 @@ static void on_axis(void *data, struct wl_pointer *p, uint32_t time, uint32_t ax
     else wheel_y += by;
 }
 
-static void on_frame(void *data, struct wl_pointer *p) {
-    (void)data, (void)p;
-    if (pointed_at && (wheel_x != 0 || wheel_y != 0)) {
-        point(pointed_at, EV_MOVE, 0);
-        bloodcast_push_wheel(pointed_at, bloodcast_keyboard_mods(&keyboard) | (wheel_fine ? WHEEL_PRECISE : 0), wheel_x, wheel_y);
-    }
-    wheel_x = wheel_y = 0;
-    wheel_fine = false;
-}
-
 static void on_source(void *data, struct wl_pointer *p, uint32_t source) {
     (void)data, (void)p;
     wheel_fine = source == WL_POINTER_AXIS_SOURCE_FINGER || source == WL_POINTER_AXIS_SOURCE_CONTINUOUS;
@@ -354,15 +344,21 @@ static void notches(uint32_t axis, float count) {
 static void on_discrete(void *data, struct wl_pointer *p, uint32_t axis, int32_t count) { (void)data, (void)p; notches(axis, (float)count); }
 static void on_value120(void *data, struct wl_pointer *p, uint32_t axis, int32_t count) { (void)data, (void)p; notches(axis, (float)count / 120.0f); }
 
-static void on_whole_frame(void *data, struct wl_pointer *p) {
+static void on_frame(void *data, struct wl_pointer *p) {
+    (void)data, (void)p;
     if (notch_x != 0) wheel_x = notch_x;
     if (notch_y != 0) wheel_y = notch_y;
     notch_x = notch_y = 0;
-    on_frame(data, p);
+    if (pointed_at && (wheel_x != 0 || wheel_y != 0)) {
+        point(pointed_at, EV_MOVE, 0);
+        bloodcast_push_wheel(pointed_at, bloodcast_keyboard_mods(&keyboard) | (wheel_fine ? WHEEL_PRECISE : 0), wheel_x, wheel_y);
+    }
+    wheel_x = wheel_y = 0;
+    wheel_fine = false;
 }
 
 static const struct wl_pointer_listener pointer_events = {
-    .enter = on_over, .leave = on_gone, .motion = on_move, .button = on_button, .axis = on_axis, .frame = on_whole_frame,
+    .enter = on_over, .leave = on_gone, .motion = on_move, .button = on_button, .axis = on_axis, .frame = on_frame,
     .axis_source = on_source, .axis_stop = on_stop, .axis_discrete = on_discrete, .axis_value120 = on_value120,
 };
 

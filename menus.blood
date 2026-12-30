@@ -53,30 +53,20 @@ pub fn icon_rows(s: State) -> str {
     "1\t$key\t$mods\tOpen Bloodcast\n2\t0\t0\tClipboard History\n10\t0\t0\tFiles\n11\t0\t0\tScreenshots\n3\t0\t0\tSnippets\n12\t0\t0\tEmoji & Symbols\n\n${if s.awake == 0 { "" } else { "13\t0\t0\tStop Keeping Awake\n" }}${pause}4\t44\t$own\tSettings…\n\n6\t113\t$own\tQuit Bloodcast\n"
 }
 
+priv fn summon_in(mut s: State, mode: Mode) {
+    update(mut s, .SetMode(mode))
+    s.summon = true
+}
+
 /// Apply a choice. Pure, like `update`.
 pub fn menu_chosen(mut s: State, choice: MenuChoice) {
     match choice {
         .Open => s.summon = true,
-        .Clipboard => {
-            update(mut s, .SetMode(.Clipboard))
-            s.summon = true
-        }
-        .Files => {
-            update(mut s, .SetMode(.Files))
-            s.summon = true
-        }
-        .Screenshots => {
-            update(mut s, .SetMode(.Screenshots))
-            s.summon = true
-        }
-        .Snippets => {
-            update(mut s, .SetMode(.Snippets))
-            s.summon = true
-        }
-        .Emoji => {
-            update(mut s, .SetMode(.Emoji))
-            s.summon = true
-        }
+        .Clipboard => summon_in(mut s, .Clipboard),
+        .Files => summon_in(mut s, .Files),
+        .Screenshots => summon_in(mut s, .Screenshots),
+        .Snippets => summon_in(mut s, .Snippets),
+        .Emoji => summon_in(mut s, .Emoji),
         .Settings => update(mut s, .OpenSettings),
         .About => {
             s.pane.page = .About

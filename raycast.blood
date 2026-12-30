@@ -165,10 +165,7 @@ priv fn read_items(text: str) -> Export fails { std.json.Bad } {
     let docs = std.json.Cursor.new(text)
     let .Some(list) = docs.next_doc()? else { return .Bad("The file is empty") }
     // Whatever follows would mean that this is something else.
-    let ahead = std.json.Cursor.new(text)
-    let _ = ahead.next_doc()?
-    if ahead.next_doc()? is .Some(_) { return .Bad("This is not a snippet or quicklink export from Raycast") }
-    if !(list.kind()? is .Array) { return .Bad("This is not a snippet or quicklink export from Raycast") }
+    if !is_one_doc(text)? || !(list.kind()? is .Array) { return .Bad("This is not a snippet or quicklink export from Raycast") }
     let kind: Option<ExportKind> = .None
     let count: u64 = 0
     let look = list
@@ -244,12 +241,12 @@ priv struct Names {
     /// The number to go on from for a name that is there more than once.
     next: Map<str, u64>
     /// What the import holds already: a name and its content.
-    seen: Map<str, bool>
+    seen: Set<str>
     /// The user's own ones that an entry of the import may replace already.
-    claimed: Map<str, bool>
+    claimed: Set<str>
 }
 
-priv fn no_names() -> Names { Names { taken: Map.new<str, Option<u64>>(), next: Map.new<str, u64>(), seen: Map.new<str, bool>(), claimed: Map.new<str, bool>() } }
+priv fn no_names() -> Names { Names { taken: Map.new<str, Option<u64>>(), next: Map.new<str, u64>(), seen: Set.new<str>(), claimed: Set.new<str>() } }
 
 priv fn Names.take(mut n: Names, key: str, own: Option<u64>) { if key.len() > 0u64 && !n.taken.contains(key) { n.taken.insert(key.clone(), own) } }
 
@@ -266,21 +263,22 @@ priv fn Names.free(mut n: Names, name: str, key: str) -> str {
     "$name $at"
 }
 
-/// Whether the import has this already. It does from now on.
-priv fn Names.is_again(mut n: Names, key: str, body: str) -> bool {
-    let all = "$key\n$body"
-    if n.seen.contains(all) { return true }
-    n.seen.insert(all, true)
-    false
+priv fn Names.number(mut n: Names, mut row: ImportRow) {
+    let free = n.free(row.name, row.key)
+    if free != row.name {
+        also(mut row.note, "Another one in the file has the same name")
+        row.key = "${row.key}${free[row.name.len()..]}"
+        row.name = free
+    }
 }
+
+/// Whether the import has this already. It does from now on.
+priv fn Names.is_again(mut n: Names, key: str, body: str) -> bool { !n.seen.insert("$key\n$body") }
 
 /// What Raycast fills in by itself and Bloodcast doesn't.
 priv const FILLED_IN: [str; 11] = ["clipboard", "selection", "cursor", "date", "time", "datetime", "day", "uuid", "calculator", "browser-tab", "snippet"]
 
-priv fn is_filled_in(word: str) -> bool {
-    for f in FILLED_IN { if eq_ci(f, word) { return true } }
-    false
-}
+priv fn is_filled_in(word: str) -> bool { FILLED_IN.any(|f| eq_ci(f, word)) }
 
 /// The first word between braces, which says what a placeholder is.
 priv fn first_word(inner: str) -> str {
@@ -332,26 +330,13 @@ pub const RUNS_NOTE: str = "It is a file that runs something. Bloodcast imports 
 pub fn is_runnable(path: str) -> bool {
     let low = std.text.ascii_lower_str(path)
     while low.ends_with("/") || low.ends_with(" ") || low.ends_with("/.") { low = low[0u64..low.len() - 1u64].clone() }
-    for ext in RUNS { if low.ends_with(ext) { return true } }
-    false
+    RUNS.any(|ext| low.ends_with(ext))
 }
 
 /// `text` with its `%20` and the like put back, or `None` when that gives no text.
 priv fn percent_decoded(text: str) -> Option<str> {
-    let out: Vec<u8> = []
-    let i: u64 = 0
-    while i < text.len() {
-        if text.byte(i) == 37u8 {
-            if i + 2u64 >= text.len() { return .None }
-            let .Some(b) = (try std.text.from_hex(text[i + 1u64..i + 3u64])).ok() else { return .None }
-            out.push(b[0u64])
-            i += 3u64
-        } else {
-            out.push(text.byte(i))
-            i += 1u64
-        }
-    }
-    (try std.text.from_utf8_slice(out)).ok()
+    let out = ""
+    if (try std.enc.push_percent_decode(mut out, text)) is .Err { .None } else { .Some(out) }
 }
 
 /// The path in a `file:` address, or `None` when it is on another computer or makes no sense.
@@ -474,8 +459,7 @@ priv fn clash(mut row: ImportRow, mut names: Names, mine: str, body: str, place:
     row.mine = mine.clone()
     row.mine_body = body.clone()
     // Only one entry of the file can take the place of the user's.
-    if !names.claimed.contains(row.key) { row.place = place.clone() }
-    names.claimed.insert(row.key.clone(), true)
+    if names.claimed.insert(row.key.clone()) { row.place = place.clone() }
 }
 
 priv fn keep_same(mut row: ImportRow, mine: str) {
@@ -522,12 +506,7 @@ priv fn plan_snippet(item: Exported, own: Own, mut names: Names) -> ImportRow {
         }
         return row
     }
-    let free = names.free(row.name, row.key)
-    if free != row.name {
-        also(mut row.note, "Another one in the file has the same name")
-        row.key = "${row.key}${free[row.name.len()..]}"
-        row.name = free
-    }
+    names.number(mut row)
     row
 }
 
@@ -559,12 +538,7 @@ priv fn plan_link(item: Exported, commands: Vec<OwnCommand>, mut names: Names) -
         row.shown = command_shown(row.body)
         return row
     }
-    let free = names.free(row.name, row.key)
-    if free != row.name {
-        also(mut row.note, "Another one in the file has the same name")
-        row.key = "${row.key}${free[row.name.len()..]}"
-        row.name = free
-    }
+    names.number(mut row)
     row
 }
 
@@ -592,10 +566,10 @@ pub fn settle(kind: ExportKind, mut rows: Vec<ImportRow>, known: Known) {
     for r in rows { if r.fate is .New { names.take(r.key, .None) } }
     // By what it stands for, and by the alias itself.
     let has: Map<str, str> = .new()
-    let taken: Map<str, bool> = .new()
+    let taken: Set<str> = Set.new<str>()
     for a in known.aliases {
         if !has.contains(a.0) { has.insert(a.0.clone(), a.1.clone()) }
-        if a.1.len() > 0u64 { taken.insert(name_key(a.1), true) }
+        if a.1.len() > 0u64 { let _ = taken.insert(name_key(a.1)) }
     }
     for r in mut rows {
         r.alias = ""
@@ -616,7 +590,7 @@ pub fn settle(kind: ExportKind, mut rows: Vec<ImportRow>, known: Known) {
         } else if taken.contains(name_key(r.word)) {
             also(mut r.said, "Without its keyword “${r.word}”, which is taken")
         } else {
-            taken.insert(name_key(r.word), true)
+            let _ = taken.insert(name_key(r.word))
             r.alias = r.word.clone()
         }
     }
@@ -663,17 +637,9 @@ pub fn keep_choices(kind: ExportKind, mut rows: Vec<ImportRow>, old: Vec<ImportR
 priv fn counts(r: ImportRow) -> bool { !(r.choice is .Leave) && !(r.fate is .Same && r.alias.len() == 0u64) }
 
 /// How many entries will be imported as things are chosen.
-pub fn chosen_count(rows: Vec<ImportRow>) -> u64 {
-    let n: u64 = 0
-    for r in rows { if counts(r) { n += 1u64 } }
-    n
-}
+pub fn chosen_count(rows: Vec<ImportRow>) -> u64 { rows.count(|r| counts(r)) }
 
-pub fn fate_count(rows: Vec<ImportRow>, fate: Fate) -> u64 {
-    let n: u64 = 0
-    for r in rows { if r.fate == fate { n += 1u64 } }
-    n
-}
+pub fn fate_count(rows: Vec<ImportRow>, fate: Fate) -> u64 { rows.count(|r| r.fate == fate) }
 
 // Everything that changes
 
@@ -794,12 +760,8 @@ priv fn choice_word(c: Choice) -> str {
 }
 
 pub fn choice_of(word: str) -> Option<Choice> {
-    match word {
-        "leave" => .Some(.Leave)
-        "replace" => .Some(.Replace)
-        "both" => .Some(.Both)
-        _ => .None
-    }
+    let choices: Vec<Choice> = [.Leave, .Replace, .Both]
+    choices.find(|c| choice_word(c) == word)
 }
 
 priv fn row_sub(p: Importing, r: ImportRow) -> str {

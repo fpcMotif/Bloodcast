@@ -157,8 +157,7 @@ priv fn capitalized(word: str, up: bool, shouted: bool) -> str {
 priv fn name_words(text: str) -> Vec<str> {
     let out: Vec<str> = []
     let word = ""
-    let all: Vec<std.text.Char> = []
-    for c in text.chars() { all.push(c) }
+    let all: Vec<std.text.Char> = [c for c in text.chars()]
     for i in 0..all.len() {
         let c = all[i]
         if !std.text.is_alphanumeric(c) {
@@ -201,12 +200,7 @@ priv fn as_name(text: str, join: str, humps: bool) -> Option<str> {
 
 /// Its lines without the empty ones and the spaces around them.
 priv fn filled_lines(text: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for line in text.lines() {
-        let t = line.trim()
-        if t.len() > 0u64 { out.push(t) }
-    }
-    out
+    [line.trim() for line in text.lines() if line.trim().len() > 0u64]
 }
 
 /// `lines` as a text that ends like `text`.
@@ -243,11 +237,13 @@ priv fn unique_lines(text: str) -> Option<str> {
 priv fn is_json(text: str) -> bool {
     let t = text.trim()
     if !(t.starts_with("{") || t.starts_with("[")) { return false }
-    try {
-        let docs = std.json.Cursor.new(t)
-        let one = docs.next_doc()? is .Some(_)
-        one && docs.next_doc()? is .None
-    } catch { std.json.Bad { .. } => false }
+    is_one_doc(t) catch { std.json.Bad { .. } => false }
+}
+
+priv fn is_one_doc(text: str) -> bool fails { std.json.Bad } {
+    let docs = std.json.Cursor.new(text)
+    let one = docs.next_doc()? is .Some(_)
+    one && docs.next_doc()? is .None
 }
 
 /// The same JSON with a line for each value, or without any space between them. Only the spaces change: numbers and
@@ -390,10 +386,7 @@ pub fn color_row(typed: str, score: i64) -> Option<ResultItem> {
     .Some(ResultItem { kind: .Calculator, title: title.clone(), note, payload: "equals", action: .Copy(title), score, section: "Answer" })
 }
 
-priv fn has_digit(text: str) -> bool {
-    for i in 0..text.len() { if is_digit(text.byte(i)) { return true } }
-    false
-}
+priv fn has_digit(text: str) -> bool { std.text.find_byte_from(text, 0u64, std.text.is_ascii_digit) is .Some(_) }
 
 /// `text` without any `end` at its end.
 priv fn without_end(text: str, end: str) -> str {

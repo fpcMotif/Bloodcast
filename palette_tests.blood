@@ -20,14 +20,7 @@ priv fn fixture() -> State {
     s
 }
 
-priv fn titles(s: State) -> str {
-    let out = ""
-    for i in 0..s.results.len() {
-        if i > 0u64 { out.push("|") }
-        out.push(s.results[i].title)
-    }
-    out
-}
+priv fn titles(s: State) -> str { std.text.join([r.title.clone() for r in s.results], "|") }
 
 priv fn action_tag(a: Action) -> str {
     match a {
@@ -78,15 +71,7 @@ priv fn action_text(a: Action) -> str {
 }
 
 /// Titles of the results in `section`.
-priv fn in_section(s: State, section: str) -> str {
-    let out = ""
-    for r in s.results {
-        if r.section != section { continue }
-        if out.len() > 0u64 { out.push("|") }
-        out.push(r.title)
-    }
-    out
-}
+priv fn in_section(s: State, section: str) -> str { std.text.join([r.title.clone() for r in s.results if r.section == section], "|") }
 
 test "empty query lists every source in its own section, apps first" {
     let s = fixture()
@@ -204,17 +189,14 @@ test "views are found by typing, open empty, and are left step by step" {
 test "Backspace in an empty view goes back, and otherwise only deletes" {
     let s = fixture()
     update(mut s, .SetMode(.Snippets))
-    let w = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = drawn_in(s, 512u64)
     w.input_with(mut s, ui.Input.Focus { id: search_id() }, draw, on_msg)
     w.input_with(mut s, ui.Input.Key { key: .Char { ch: 119u32 } }, draw, on_msg)
     assert s.query == "w"
     w.input_with(mut s, ui.Input.Key { key: .Backspace }, draw, on_msg)
     assert s.query == "" && s.mode is .Snippets
     w.invalidate()
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    draw_again(s, mut w)
     w.input_with(mut s, ui.Input.Key { key: .Backspace }, draw, on_msg)
     assert s.mode is .All && !s.want_hide
     w.input_with(mut s, ui.Input.Key { key: .Backspace }, draw, on_msg)
@@ -226,10 +208,9 @@ test "the back arrow leaves a view, and the lens does nothing" {
     update(mut s, .SetMode(.Clipboard))
     let w = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
     w.prefer(.Instant)
-    let sh = ui.FakeShell {}
     for _ in 0..2 {
         w.invalidate()
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        draw_again(s, mut w)
         let r = w.rect_of(back_id()) ?? ui.Rect.zero()
         w.input_with(mut s, ui.Input.Down { x: r.x + 12.0, y: r.y + 12.0 }, draw, on_msg)
         w.input_with(mut s, ui.Input.Up { x: r.x + 12.0, y: r.y + 12.0 }, draw, on_msg)
@@ -657,10 +638,7 @@ test "settings panes open by identifier" {
 
 test "typing keeps working after a mouse click on a control" {
     let s = fixture()
-    let w = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = drawn_in(s, 512u64)
     keep_search_focus(mut s, mut w)
     assert w.focused() == search_id()
     assert s.results[0u64].title == "Clipboard History"
@@ -730,10 +708,7 @@ test "captured clipboard text enters history and refreshes Clipboard mode" {
 
 test "headless scene routes typing, arrows, Tab, Enter, and Esc through draw" {
     let s = fixture()
-    let w = ui.Scene.open<Msg>(64u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = drawn_in(s, 64u64)
 
     w.input_with(mut s, ui.Input.Focus { id: search_id() }, draw, on_msg)
     w.input_with(mut s, ui.Input.Key { key: .Char { ch: 115u32 } }, draw, on_msg)
@@ -766,7 +741,7 @@ test "headless scene routes typing, arrows, Tab, Enter, and Esc through draw" {
     assert s.query == "sa" && s.results[0u64].title == "Safari"
     update(mut s, .OpenActions)
     w.invalidate()
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    draw_again(s, mut w)
     w.input_with(mut s, ui.Input.Key { key: .Char { ch: 99u32 } }, draw, on_msg)
     w.input_with(mut s, ui.Input.Key { key: .Char { ch: 111u32 } }, draw, on_msg)
     assert s.query == "sa" && s.menu.typed == "co" && s.menu.items[s.menu.sel].label == "Copy Path"
@@ -782,10 +757,7 @@ test "headless scene routes typing, arrows, Tab, Enter, and Esc through draw" {
 
 test "the wheel scrolls the list and arrows bring the selection back" {
     let s = with_notes(60u64)
-    let w = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = drawn_in(s, 512u64)
     let list = w.rect_of(list_id()) ?? ui.Rect.zero()
     assert list.y == HEADER_H && list.h == LIST_H
     w.input_with(mut s, ui.Input.Wheel { x: 300.0, y: 200.0, dy: 210.0, precise: true }, draw, on_msg)
@@ -803,16 +775,13 @@ test "a click on empty space closes the menu and nothing else" {
     let s = fixture()
     update(mut s, .SetMode(.Snippets))
     update(mut s, .OpenActions)
-    let w = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = drawn_in(s, 512u64)
     w.input_with(mut s, ui.Input.Down { x: 200.0, y: 300.0 }, draw, on_msg)
     w.input_with(mut s, ui.Input.Up { x: 200.0, y: 300.0 }, draw, on_msg)
     assert !s.menu.open && s.action is .None && !s.want_hide
     update(mut s, .OpenActions)
     w.invalidate()
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    draw_again(s, mut w)
     let menu = w.rect_of(menu_id()) ?? ui.Rect.zero()
     let y = menu.y + 6.0 + MENU_HEAD_H + 10.0
     w.input_with(mut s, ui.Input.Down { x: menu.x + 40.0, y }, draw, on_msg)
@@ -1054,20 +1023,25 @@ test "an unreadable file is reported when the palette opens" {
     assert problem_summary(s) == "a.txt can’t be read, and 1 more"
 }
 
-priv fn drawn(s: State) -> ui.Scene<Msg> {
-    let w = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
+priv fn draw_again(s: State, mut w: ui.Scene<Msg>) {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+priv fn drawn_in(s: State, room: u64) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(room, WIN_W, WIN_H)
+    w.prefer(.Instant)
+    draw_again(s, mut w)
     w
 }
+
+priv fn drawn(s: State) -> ui.Scene<Msg> { drawn_in(s, 1024u64) }
 
 /// The same with the list scrolled to where the state has it.
 priv fn drawn_scrolled(mut s: State) -> ui.Scene<Msg> {
     let w = drawn(s)
     push_scroll(mut s, mut w)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    draw_again(s, mut w)
     w
 }
 
@@ -1102,10 +1076,9 @@ test "one Return key is on screen, on what Return would act on" {
 
 /// The frame at `ms`, with everything that should move by then moved.
 priv fn at(mut s: State, mut w: ui.Scene<Msg>, ms: u64) {
-    let sh = ui.FakeShell {}
     w.invalidate()
     w.input_with(mut s, ui.Input.Tick { now_ns: ms * 1000000u64 }, draw, on_msg)
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    draw_again(s, mut w)
 }
 
 test "the highlight glides between rows, and starts afresh when the rows change" {
@@ -1157,6 +1130,24 @@ test "a menu drops from its row and comes to rest where it was placed" {
         s.menu.sel = i
         assert key_on(drawn(s), menu_id(), i)
     }
+}
+
+test "the highlight of a menu stretches on its way, and is one row tall when it arrives" {
+    let s = fixture()
+    let w = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
+    update(mut s, .OpenActions)
+    at(mut s, mut w, 1000u64)
+    let light = menu_id().child("glide").child("light")
+    let from = w.rect_of(light) ?? ui.Rect.zero()
+    assert from.h == MENU_ROW_H
+    s.menu.sel = s.menu.items.len() - 1u64
+    at(mut s, mut w, 1000u64)
+    at(mut s, mut w, 1040u64)
+    let between = w.rect_of(light) ?? ui.Rect.zero()
+    assert between.y >= from.y && between.h > MENU_ROW_H && between.h <= 2.0 * MENU_ROW_H
+    at(mut s, mut w, 2000u64)
+    let there = w.rect_of(light) ?? ui.Rect.zero()
+    assert there.h == MENU_ROW_H && there.y > between.y && key_on(w, menu_id(), s.menu.sel) && !w.wants_frame()
 }
 
 test "a palette that opens again is at rest, whatever was open before" {
@@ -1245,10 +1236,7 @@ test "a long command is never cut without a mark" {
     s.commands[0].value = ""
     for _ in 0..60 { s.commands[0].value.push("echo a; ") }
     rebuild(mut s)
-    let w = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let w = drawn_in(s, 512u64)
     let row = w.rect_of(list_id().index(0u64)) ?? ui.Rect.zero()
     let command = w.rect_of(list_id().index(0u64).child("command")) ?? ui.Rect.zero()
     let word = w.rect_of(list_id().index(0u64).child("word")) ?? ui.Rect.zero()
@@ -1450,11 +1438,10 @@ test "the list stays put under an open menu, which belongs to one of its rows" {
     let s = with_notes(60u64)
     update(mut s, .OpenActions)
     let w = drawn(s)
-    let sh = ui.FakeShell {}
     w.input_with(mut s, ui.Input.Wheel { x: 100.0, y: 300.0, dy: 90.0, precise: true }, draw, on_msg)
     pull_scroll(mut s, w)
     if s.scroll_push { push_scroll(mut s, mut w) }
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    draw_again(s, mut w)
     assert s.menu.open && s.scroll == 0.0 && w.scroll_of(list_id()) == 0.0
 }
 

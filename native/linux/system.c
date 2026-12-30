@@ -9,34 +9,43 @@
 
 #define WAIT_MS 500
 
+int bloodcast_spawn_read(pid_t *pid, char *const *argv) {
+    int ends[2];
+    if (pipe2(ends, O_CLOEXEC)) return -1;
+    posix_spawn_file_actions_t files;
+    posix_spawn_file_actions_init(&files);
+    posix_spawn_file_actions_adddup2(&files, ends[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    bool ok = posix_spawnp(pid, argv[0], &files, NULL, argv, environ) == 0;
+    posix_spawn_file_actions_destroy(&files);
+    close(ends[1]);
+    if (ok) return ends[0];
+    close(ends[0]);
+    return -1;
+}
+
 // Runs a tool and puts what it prints into `out`. The ones used here talk to the sound server and answer at once, unless
 // that hangs.
 static bool tool(char *out, size_t cap, const char *line) {
-    int ends[2], status = -1;
+    int status = -1;
     pid_t child;
     char full[300];
     snprintf(full, sizeof full, "LC_ALL=C; export LC_ALL; exec %s", line);
-    if (pipe2(ends, O_CLOEXEC)) return false;
-    posix_spawn_file_actions_t does;
-    posix_spawn_file_actions_init(&does);
-    posix_spawn_file_actions_adddup2(&does, ends[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addopen(&does, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    bool began = !posix_spawn(&child, "/bin/sh", &does, NULL, (char *[]){"sh", "-c", full, NULL}, environ);
-    posix_spawn_file_actions_destroy(&does);
-    close(ends[1]);
+    int from = bloodcast_spawn_read(&child, (char *[]){"/bin/sh", "-c", full, NULL});
+    if (from < 0) return false;
     size_t len = 0;
-    while (began) {
-        struct pollfd wait = {ends[0], POLLIN, 0};
+    for (;;) {
+        struct pollfd wait = {from, POLLIN, 0};
         if (poll(&wait, 1, WAIT_MS * 2) <= 0) { kill(child, SIGKILL); break; }
         char rest[512];
         bool room = len + 1 < cap;
-        ssize_t got = read(ends[0], room ? out + len : rest, room ? cap - 1 - len : sizeof rest);
+        ssize_t got = read(from, room ? out + len : rest, room ? cap - 1 - len : sizeof rest);
         if (got <= 0) break;
         if (room) len += (size_t)got;
     }
     out[len] = 0;
-    close(ends[0]);
-    return began && waitpid(child, &status, 0) == child && status == 0;
+    close(from);
+    return waitpid(child, &status, 0) == child && status == 0;
 }
 
 // The volume in percent and whether it is silent. PipeWire's own tool comes first, then the one of PulseAudio, which
@@ -167,19 +176,14 @@ void bloodcast_keep_time(uint64_t on) {
     timing = on != 0;
     if (!timing) { let_go(); return; }
     DBusMessage *call = dbus_message_new_method_call(PORTAL, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Inhibit", "Inhibit");
-    const char *window = "", *key = "reason", *why = "A timer is running";
+    const char *window = "", *why = "A timer is running";
     uint32_t suspend = 4;
-    DBusMessageIter all, list, pair, value;
+    DBusMessageIter all, list;
     dbus_message_iter_init_append(call, &all);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_STRING, &window);
     dbus_message_iter_append_basic(&all, DBUS_TYPE_UINT32, &suspend);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &list);
-    dbus_message_iter_open_container(&list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, "s", &value);
-    dbus_message_iter_append_basic(&value, DBUS_TYPE_STRING, &why);
-    dbus_message_iter_close_container(&pair, &value);
-    dbus_message_iter_close_container(&list, &pair);
+    bloodcast_add_option(&list, "reason", DBUS_TYPE_STRING, &why);
     dbus_message_iter_close_container(&all, &list);
     bloodcast_ask(bloodcast_bus(), call, 5000, holds, NULL);
 }

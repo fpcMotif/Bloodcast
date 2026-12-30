@@ -130,3 +130,71 @@ void bloodcast_ask(DBusConnection *on, DBusMessage *call, int timeout_ms, void (
     }
     if (call) dbus_message_unref(call);
 }
+
+bool bloodcast_portal_listen(bool *listens, DBusHandleMessageFunction heard) {
+    if (*listens) return false;
+    *listens = true;
+    dbus_bus_add_match(bloodcast_bus(), "type='signal',interface='org.freedesktop.portal.Request',member='Response'", NULL);
+    dbus_connection_add_filter(bloodcast_bus(), heard, NULL, NULL);
+    return true;
+}
+
+char *bloodcast_portal_request(const char *name) {
+    char *us = strdup(dbus_bus_get_unique_name(bloodcast_bus()) + 1);
+    for (char *c = us; *c; c++) if (*c == '.') *c = '_';
+    char *at = bloodcast_format("/org/freedesktop/portal/desktop/request/%s/%s", us, name);
+    free(us);
+    return at;
+}
+
+bool bloodcast_portal_said(DBusMessage *m, char **awaited, uint32_t *said, DBusMessageIter *rest) {
+    const char *path = dbus_message_get_path(m);
+    if (!*awaited || !path || !dbus_message_is_signal(m, "org.freedesktop.portal.Request", "Response") || strcmp(path, *awaited)) return false;
+    free(*awaited);
+    *awaited = NULL;
+    *said = 2;
+    dbus_message_iter_init(m, rest);
+    dbus_message_iter_get_basic(rest, said);
+    dbus_message_iter_next(rest);
+    return true;
+}
+
+void bloodcast_add_option(DBusMessageIter *list, const char *key, int type, const void *value) {
+    DBusMessageIter pair, inside;
+    dbus_message_iter_open_container(list, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
+    dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &key);
+    dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, (char[]){ (char)type, 0 }, &inside);
+    dbus_message_iter_append_basic(&inside, type, value);
+    dbus_message_iter_close_container(&pair, &inside);
+    dbus_message_iter_close_container(list, &pair);
+}
+
+bool bloodcast_option(DBusMessageIter *dict, const char *key, int type, DBusMessageIter *value) {
+    DBusMessageIter at;
+    for (dbus_message_iter_recurse(dict, &at); dbus_message_iter_get_arg_type(&at) == DBUS_TYPE_DICT_ENTRY; dbus_message_iter_next(&at)) {
+        DBusMessageIter pair;
+        const char *name;
+        dbus_message_iter_recurse(&at, &pair);
+        dbus_message_iter_get_basic(&pair, &name);
+        dbus_message_iter_next(&pair);
+        dbus_message_iter_recurse(&pair, value);
+        if (!strcmp(name, key) && dbus_message_iter_get_arg_type(value) == type) return true;
+    }
+    return false;
+}
+
+bool bloodcast_variant(DBusMessage *answer, int type, void *out) {
+    DBusMessageIter all, value;
+    if (!answer || !dbus_message_iter_init(answer, &all) || dbus_message_iter_get_arg_type(&all) != DBUS_TYPE_VARIANT) return false;
+    dbus_message_iter_recurse(&all, &value);
+    if (dbus_message_iter_get_arg_type(&value) != type) return false;
+    dbus_message_iter_get_basic(&value, out);
+    return true;
+}
+
+void bloodcast_ask_version(const char *of, void (*done)(DBusMessage *, void *)) {
+    const char *what = "version";
+    DBusMessage *call = dbus_message_new_method_call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Properties", "Get");
+    dbus_message_append_args(call, DBUS_TYPE_STRING, &of, DBUS_TYPE_STRING, &what, DBUS_TYPE_INVALID);
+    bloodcast_ask(bloodcast_bus(), call, 10000, done, NULL);
+}

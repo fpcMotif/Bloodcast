@@ -2,21 +2,21 @@
 # Download the Blood release that Bloodcast is built with into the folder $1, and check it against the
 # checksum below. Prints the folder to put on PATH.
 set -eu
-VERSION=0.0.23
+VERSION=0.0.25
 DIR=${1:?usage: get-blood.sh FOLDER}
 HOST=$(uname -sm)
 case "$HOST" in
     "Darwin arm64")
         PLATFORM=macos-arm64
-        SHA256=f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
+        SHA256=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
         ;;
     "Linux aarch64")
         PLATFORM=linux-arm64
-        SHA256=d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e
+        SHA256=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249
         ;;
     "Linux x86_64")
         PLATFORM=linux-x86_64
-        SHA256=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+        SHA256=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
         ;;
     *)
         echo "get-blood.sh: unsupported platform: $HOST" >&2

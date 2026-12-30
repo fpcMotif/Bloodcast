@@ -253,8 +253,6 @@ static uint64_t spawn(char *const *argv, const char *folder, const char *unit, b
     return number;
 }
 
-uint64_t bloodcast_spawn(char *const *argv, const char *folder, const char *unit, bool is_app) { return spawn(argv, folder, unit, is_app, 0); }
-
 // After Bloodcast has begun anew in its own place, what the one before it started is still its child, and would stay
 // around as a dead one.
 void bloodcast_adopt(void) {
@@ -391,27 +389,18 @@ static uint64_t launch_on_bus(const char *id, const char *what) {
     DBusMessage *call = bus ? dbus_message_new_method_call(id, path, "org.freedesktop.Application", what ? "Open" : "Activate") : NULL;
     free(path);
     if (!call) return 0;
-    DBusMessageIter all, list, data;
-    dbus_message_iter_init_append(call, &all);
     if (what) {
         char *uri = what[0] == '/' ? bloodcast_uri_of(what) : strdup(what);
-        dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "s", &list);
-        dbus_message_iter_append_basic(&list, DBUS_TYPE_STRING, &uri);
-        dbus_message_iter_close_container(&all, &list);
+        const char **list = (const char **)&uri;
+        dbus_message_append_args(call, DBUS_TYPE_ARRAY, DBUS_TYPE_STRING, &list, 1, DBUS_TYPE_INVALID);
         free(uri);
     }
     char *token = bloodcast_front_token(id);
+    DBusMessageIter all, data;
+    dbus_message_iter_init_append(call, &all);
     dbus_message_iter_open_container(&all, DBUS_TYPE_ARRAY, "{sv}", &data);
     static const char *const keys[] = { "desktop-startup-id", "activation-token" };
-    for (int i = 0; token && i < 2; i++) {
-        DBusMessageIter pair, value;
-        dbus_message_iter_open_container(&data, DBUS_TYPE_DICT_ENTRY, NULL, &pair);
-        dbus_message_iter_append_basic(&pair, DBUS_TYPE_STRING, &keys[i]);
-        dbus_message_iter_open_container(&pair, DBUS_TYPE_VARIANT, "s", &value);
-        dbus_message_iter_append_basic(&value, DBUS_TYPE_STRING, &token);
-        dbus_message_iter_close_container(&pair, &value);
-        dbus_message_iter_close_container(&data, &pair);
-    }
+    for (int i = 0; token && i < 2; i++) bloodcast_add_option(&data, keys[i], DBUS_TYPE_STRING, &token);
     dbus_message_iter_close_container(&all, &data);
     free(token);
     bloodcast_ask(bus, call, 25000, NULL, NULL);
@@ -433,7 +422,7 @@ uint64_t bloodcast_launch(const char *desktop_file, const char *what, const char
         Words words = {};
         if (terminal && !strcmp(terminal, "true")) add_terminal(&words);
         take_apart(&words, line, what, text, desktop_file);
-        if (words.n) run = bloodcast_spawn(words.words, folder, id, true);
+        if (words.n) run = spawn(words.words, folder, id, true, 0);
         free_words(&words);
     } else if (on_bus && !strcmp(on_bus, "true")) run = launch_on_bus(id, what);
     free(text);
@@ -460,7 +449,7 @@ static uint64_t open_with_usual(const char *kind, const char *what) {
         run = bloodcast_launch(apps[0], what, NULL);
         free(apps[0]);
     }
-    if (!run && bloodcast_in_path("xdg-open")) run = bloodcast_spawn((char *[]){ "xdg-open", (char *)what, NULL }, NULL, "xdg-open", true);
+    if (!run && bloodcast_in_path("xdg-open")) run = spawn((char *[]){ "xdg-open", (char *)what, NULL }, NULL, "xdg-open", true, 0);
     return run;
 }
 

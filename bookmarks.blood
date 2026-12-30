@@ -133,13 +133,9 @@ priv fn take_roots(mut out: Vec<Bookmark>, bytes: [u8], browser: str) fails { st
 pub fn add_bookmarks(mut out: Vec<Bookmark>, bytes: [u8], browser: str) -> bool {
     let found: Vec<Bookmark> = []
     let read = try take_roots(mut found, bytes, browser)
-    let known: Map<str, bool> = Map.new()
-    for b in out { known.insert(b.link.clone(), true) }
-    for b in found {
-        if known.lookup_str(b.link) is .Some(_) { continue }
-        known.insert(b.link.clone(), true)
-        out.push(b.clone())
-    }
+    let known: Set<str> = Set.new<str>()
+    for b in out { let _ = known.insert(b.link.clone()) }
+    for b in found { if known.insert(b.link.clone()) { out.push(b.clone()) } }
     read is .Ok
 }
 

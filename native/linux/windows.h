@@ -26,6 +26,7 @@ struct desktop {
 };
 
 uint64_t bloodcast_window_powers(void);
+uint64_t bloodcast_take_listed(char **text, uint8_t *out, size_t cap);
 
 #define MAX_WINDOWS 400
 #define MAX_ROOMS 16

@@ -146,17 +146,10 @@ pub fn action_of(s: State, item: ResultItem) -> Action {
 /// shares that.
 pub fn is_running(running: Vec<str>, path: str, shared: bool) -> bool {
     let file = path[folder_end(path)..]
-    for r in running {
-        if r == path || (!shared && r[folder_end(r)..] == file) { return true }
-    }
-    false
+    running.any(|r| r == path || (!shared && r[folder_end(r)..] == file))
 }
 
-priv fn folder_end(path: str) -> u64 {
-    let end: u64 = 0
-    for i in 0..path.len() { if path.byte(i) == 47u8 { end = i } }
-    end
-}
+priv fn folder_end(path: str) -> u64 { (try std.text.rfind(path, "/")).ok() ?? 0u64 }
 
 /// The query, ready to match, and the habits that lift a result.
 priv struct Search {
@@ -409,7 +402,7 @@ priv const PIN_SCORE: i64 = 100000
 priv fn add_clipboard(mut out: Vec<ResultItem>, s: State, f: Search) {
     for i in 0..s.clipboard.len() {
         let text = s.clipboard[i].text
-        let .Some(score) = rank(f, text_score(f.q, plain(text)), 0, "") else { continue }
+        let .Some(score) = rank(f, if f.q.len() == 0u64 { 0 } else { text_score(f.q, plain(text)) }, 0, "") else { continue }
         let kind = clip_kind(s.clipboard[i])
         if s.only.len() > 0u64 && kind != s.only { continue }
         let pin = s.clipboard[i].pin
@@ -530,11 +523,7 @@ pub fn targets(s: State, query: str) -> Vec<ResultItem> {
 }
 
 /// What `key` stands for, if it is there.
-pub fn find_target(s: State, key: str) -> Option<ResultItem> {
-    let all = targets(s, "")
-    let .Some(at) = all.find_index(|r| r.key == key) else { return .None }
-    all.get_cloned(at)
-}
+pub fn find_target(s: State, key: str) -> Option<ResultItem> { targets(s, "").find(|r| r.key == key) }
 
 /// Add what the alias `typed` stands for when the settings leave its kind out of the search: whoever gave it
 /// an alias wants it found.

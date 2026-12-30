@@ -47,11 +47,7 @@ static void keep(const char *path, time_t changed, const char *text) {
     size_t at = place_of(path, &there);
     if (there) free(known[at].text);
     else {
-        if (known_count == known_cap) {
-            known_cap = known_cap ? known_cap * 2 : 128;
-            known = realloc(known, known_cap * sizeof *known);
-            if (!known) abort();
-        }
+        MAKE_ROOM(known, known_count, known_cap, 128);
         memmove(known + at + 1, known + at, (known_count++ - at) * sizeof *known);
         known[at].path = strdup(path);
     }

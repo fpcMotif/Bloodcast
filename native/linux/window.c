@@ -91,7 +91,6 @@ void bloodcast_window_sized(Window *w, float w_pt, float h_pt, float scale) {
 void bloodcast_tick(Window *w) {
     if (w->tick_timer) bloodcast_cancel(w->tick_timer);
     w->tick_timer = 0;
-    w->tick_waits = false;
     if (w->active && w->visible) bloodcast_push(w, (HostEvent){ .kind = EV_TICK });
 }
 
@@ -102,7 +101,6 @@ static void tick_due(void *window) {
 
 void bloodcast_tick_in(Window *w, uint32_t ms) {
     if (w->tick_timer) return;
-    w->tick_waits = true;
     w->tick_timer = bloodcast_after(ms, tick_due, w);
 }
 
@@ -135,13 +133,6 @@ uint64_t HOST(poll_live)(uint64_t handle, uint64_t wait_ms, HostEvent *out, uint
 
 uint64_t HOST(poll)(uint64_t handle, uint64_t wait_ms, HostEvent *out, uint64_t cap) {
     return HOST(poll_live)(handle, wait_ms, out, cap, NULL, 0);
-}
-
-// The wait without a window, while Bloodcast rests. Whoever rang is looked after next, so the bell is off again: left on,
-// no wait would ever wait.
-void HOST(wait)(uint64_t wait_ms) {
-    bloodcast_pump(wait_ms > 2000 ? 2000 : (uint32_t)wait_ms);
-    bloodcast_take_wake();
 }
 
 uint64_t HOST(post_event)(uint64_t handle, uint64_t kind, uint64_t mods, int64_t a, int64_t b) {
@@ -375,7 +366,6 @@ static uint64_t present(Window *w, const BloodcastFrame *frame, uint64_t flags) 
     }
     if (shown) w->with->before_frame(w);
     uint64_t us = bloodcast_gpu_present(gpu, frame);
-    w->frames++;
     if (shown) w->with->after_frame(w);
     else if (w->active) bloodcast_tick_in(w, 8);
     return us ? us : 1;

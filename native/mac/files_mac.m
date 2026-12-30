@@ -69,7 +69,7 @@ static NSString *condition_for(char kind) {
 
 static NSArray<NSString *> *scope_for(NSString *place) {
     NSString *home = NSHomeDirectory();
-    if ([place isEqualToString:@"mac"]) return nil;
+    if ([place isEqualToString:@"mac"]) return @[(__bridge id)kMDQueryScopeComputer];
     if ([place isEqualToString:@"documents"]) return @[[home stringByAppendingPathComponent:@"Desktop"], [home stringByAppendingPathComponent:@"Documents"], [home stringByAppendingPathComponent:@"Downloads"]];
     return @[home];
 }
@@ -137,9 +137,7 @@ static NSArray<NSString *> *find_files(NSString *query, char kind, NSString *pla
     NSArray *values = @[(__bridge id)kMDItemFSName, (__bridge id)kMDItemFSContentChangeDate, (__bridge id)kMDItemLastUsedDate, (__bridge id)kMDItemFSSize, (__bridge id)kMDItemContentTypeTree];
     MDQueryRef q = newest_first([all componentsJoinedByString:@" && "], values, words.count || only ? kMDItemFSContentChangeDate : kMDItemLastUsedDate);
     if (!q) return @[];
-    NSArray *scope = scope_for(place);
-    if (scope) MDQuerySetSearchScope(q, (__bridge CFArrayRef)scope, 0);
-    else MDQuerySetSearchScope(q, (__bridge CFArrayRef)@[(__bridge id)kMDQueryScopeComputer], 0);
+    MDQuerySetSearchScope(q, (__bridge CFArrayRef)scope_for(place), 0);
     NSMutableArray<NSString *> *out = [NSMutableArray array];
     if (MDQueryExecute(q, kMDQuerySynchronous)) {
         CFIndex n = MDQueryGetResultCount(q);
@@ -248,11 +246,8 @@ void bloodcast_look_for(const uint8_t *what, size_t len) {
 // kind, time and size. Returns the length, or 0 while there is nothing new. When `out` is too small it only
 // returns the length.
 uint64_t bloodcast_found(uint8_t *out, size_t cap) {
-    if (!g_found) return 0;
-    size_t need = [g_found lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-    if (need > cap) return need;
-    uint64_t n = bloodcast_put_text(g_found, out, cap);
-    g_found = nil;
+    uint64_t n = bloodcast_hand_out(g_found, out, cap);
+    if (n <= cap) g_found = nil;
     return n;
 }
 
@@ -516,9 +511,7 @@ static NSMutableSet<NSString *> *g_making;
 
 static void fill_thumb(CGImageRef image, double w, double h, double scale, double radius, uint8_t *out) {
     size_t pw = (size_t)lround(w * scale), ph = (size_t)lround(h * scale);
-    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(out, pw, ph, 8, pw * 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(cs);
+    CGContextRef c = bloodcast_bitmap(out, pw, ph);
     if (!c) return;
     double iw = CGImageGetWidth(image), ih = CGImageGetHeight(image), by = MIN(MIN(pw / iw, ph / ih), scale);
     double dw = MAX(1, round(iw * by)), dh = MAX(1, round(ih * by));
@@ -533,10 +526,7 @@ static void fill_thumb(CGImageRef image, double w, double h, double scale, doubl
     CGContextRestoreGState(c);
     CGPathRelease(round_);
     CGContextRelease(c);
-    for (size_t i = 0; i < pw * ph; i++) {
-        uint8_t *p = out + i * 4;
-        if (p[3] > 0 && p[3] < 255) for (int k = 0; k < 3; k++) p[k] = (uint8_t)MIN(255, (p[k] * 255 + p[3] / 2) / p[3]);
-    }
+    bloodcast_straighten(out, pw * ph);
 }
 
 // Draws the picture of a file, or of the kept picture `#number`, into a box of `w` x `h` points at `scale`, as

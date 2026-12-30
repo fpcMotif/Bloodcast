@@ -140,9 +140,7 @@ pub fn mark_at(text: str, open: u64) -> Option<Mark> {
         m.word = "argument"
         m.name = "query"
     }
-    let known = false
-    for k in MARKS { if k == m.word { known = true } }
-    if !known { return .None }
+    if !MARKS.any(|k| k == m.word) { return .None }
     let dated = m.word == "date" || m.word == "time" || m.word == "datetime" || m.word == "day"
     let changing = false
     let due = false
@@ -156,9 +154,7 @@ pub fn mark_at(text: str, open: u64) -> Option<Mark> {
         }
         if changing {
             let change = std.text.ascii_lower_str(w)
-            let there = false
-            for c in CHANGES { if c == change { there = true } }
-            if !there || !due { return .None }
+            if !CHANGES.any(|c| c == change) || !due { return .None }
             m.changes.push(change)
             due = false
             continue
@@ -197,17 +193,22 @@ pub fn mark_at(text: str, open: u64) -> Option<Mark> {
     .Some(m)
 }
 
+priv fn next_mark(text: str, from: u64) -> Option<(u64, Mark)> {
+    let at = from
+    loop {
+        let open = text.find_from("{", at) ?? text.len()
+        if open == text.len() { return .None }
+        if mark_at(text, open) is .Some(m) { return .Some((open, m)) }
+        at = open + 1u64
+    }
+}
+
 pub fn read_pieces(text: str) -> Vec<Piece> {
     let out: Vec<Piece> = []
     let plain = ""
     let from: u64 = 0
-    let at: u64 = 0
-    loop {
-        let open = text.find_from("{", at) ?? text.len()
-        if open == text.len() { break }
-        at = open + 1u64
-        let .Some(m) = mark_at(text, open) else { continue }
-        at = open + m.text.len()
+    while next_mark(text, from) is .Some((open, m)) {
+        let end = open + m.text.len()
         if open > from && text.byte(open - 1u64) == 92u8 {
             // `\{date}` is how to write {date}.
             plain.push(text[from..open - 1u64])
@@ -218,7 +219,7 @@ pub fn read_pieces(text: str) -> Vec<Piece> {
             plain = ""
             out.push(.Fill(m))
         }
-        from = at
+        from = end
     }
     plain.push(text[from..])
     if plain.len() > 0u64 { out.push(.Plain(plain)) }
@@ -261,25 +262,18 @@ pub fn pieces_of(text: str, snippets: Vec<SnippetEntry>) -> Vec<Piece> {
 /// Whether anything in `text` is filled in.
 pub fn has_marks(text: str) -> bool {
     if !text.contains("{") { return false }
-    for p in read_pieces(text) { if p is .Fill(_) { return true } }
-    false
+    read_pieces(text).any(|p| p is .Fill(_))
 }
 
 /// `text` so that it comes out as it is.
 pub fn as_written(text: str) -> str {
     let out = ""
     let from: u64 = 0
-    let at: u64 = 0
-    loop {
-        let open = text.find_from("{", at) ?? text.len()
-        if open == text.len() { break }
-        at = open + 1u64
-        let .Some(m) = mark_at(text, open) else { continue }
+    while next_mark(text, from) is .Some((open, m)) {
         out.push(text[from..open])
         out.push("\\")
         out.push(m.text)
-        at = open + m.text.len()
-        from = at
+        from = open + m.text.len()
     }
     out.push(text[from..])
     out
@@ -304,8 +298,7 @@ pub fn questions_of(pieces: Vec<Piece>) -> Vec<Question> {
 
 /// Whether filling in takes anything that has to be looked up at that moment, such as the time.
 pub fn needs_now(pieces: Vec<Piece>) -> bool {
-    for p in pieces { if p is .Fill(m) { if m.word != "argument" { return true } } }
-    false
+    pieces.any(|p| if p is .Fill(m) { m.word != "argument" } else { false })
 }
 
 /// How often `word` is there.
@@ -416,17 +409,11 @@ priv fn padded(n: i64, width: u64) -> str {
     out
 }
 
-/// Days from Monday, 0 to 6.
-priv fn day_index(d: std.time.Date) -> u64 {
-    match std.time.weekday(d) { .Mon => 0u64, .Tue => 1u64, .Wed => 2u64, .Thu => 3u64, .Fri => 4u64, .Sat => 5u64, .Sun => 6u64 }
-}
-
 /// The ISO week that `d` is in, and the year that this week belongs to.
 priv fn week_of(d: std.time.Date) -> (i64, i64) {
+    let day = std.time.days_from_civil(d)
     // The week belongs to the year of its Thursday.
-    let thursday = std.time.add_days(d, 3 - day_index(d).to_i64())
-    let first = std.time.days_from_civil(std.time.Date { year: thursday.year, month: 1, day: 1 })
-    ((std.time.days_from_civil(thursday) - first) / 7 + 1, thursday.year.to_i64())
+    (week_number(day), civil(day - weekday(day) + 3).year)
 }
 
 priv fn zone_text(utc_offset: i64, colon: bool) -> str {
@@ -472,6 +459,7 @@ pub fn format_moment(at: std.time.DateTime, utc_offset: i64, pattern: str, w: Da
         let month = at.date.month.to_i64()
         let day = at.date.day.to_i64()
         let hour = at.time.hour.to_i64()
+        let nth = weekday(std.time.days_from_civil(at.date)).to_u64()
         out.push(match pattern[i..i + 1u64] {
             "y" | "u" => if n == 2u64 { padded(year % 100, 2u64) } else { padded(year, n) }
             "Y" => if n == 2u64 { padded(week_of(at.date).1 % 100, 2u64) } else { padded(week_of(at.date).1, n) }
@@ -480,7 +468,7 @@ pub fn format_moment(at: std.time.DateTime, utc_offset: i64, pattern: str, w: Da
             "w" => padded(week_of(at.date).0, n)
             "d" => padded(day, n)
             "D" => padded(std.time.days_from_civil(at.date) - std.time.days_from_civil(std.time.Date { year: at.date.year, month: 1, day: 1 }) + 1, n)
-            "E" | "c" | "e" => if n >= 5u64 { head_letter(w.days[day_index(at.date)]) } else if n == 4u64 { w.days[day_index(at.date)].clone() } else { w.short_days[day_index(at.date)].clone() }
+            "E" | "c" | "e" => if n >= 5u64 { head_letter(w.days[nth]) } else if n == 4u64 { w.days[nth].clone() } else { w.short_days[nth].clone() }
             "a" | "b" | "B" => w.halves[if hour < 12 { 0u64 } else { 1u64 }].clone()
             "H" => padded(hour, n)
             "h" => padded((hour + 11) % 12 + 1, n)

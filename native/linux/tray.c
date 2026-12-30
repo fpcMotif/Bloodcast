@@ -27,19 +27,14 @@ static void add(It *to, int type, const void *value) { dbus_message_iter_append_
 static void add_text(It *to, const char *text) { add(to, DBUS_TYPE_STRING, &text); }
 
 // Opens a variant that holds `type`, and an array in it when `of` tells of what.
-static void value_text(It *to, const char *text) {
-    It v;
-    dbus_message_iter_open_container(to, DBUS_TYPE_VARIANT, "s", &v);
-    add_text(&v, text);
-    dbus_message_iter_close_container(to, &v);
-}
-
 static void value(It *to, const char *signature, const void *of) {
     It v;
     dbus_message_iter_open_container(to, DBUS_TYPE_VARIANT, signature, &v);
     add(&v, *signature, of);
     dbus_message_iter_close_container(to, &v);
 }
+
+static void value_text(It *to, const char *text) { value(to, "s", &text); }
 
 static void entry_open(It *list, It *entry, const char *key) {
     dbus_message_iter_open_container(list, DBUS_TYPE_DICT_ENTRY, NULL, entry);
@@ -264,10 +259,9 @@ static DBusHandlerResult item_asked(DBusConnection *bus, DBusMessage *call, void
     if (dbus_message_get_type(call) != DBUS_MESSAGE_TYPE_METHOD_CALL) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     DBusMessage *with = common(call, about_item, item_has, sizeof item_has / sizeof *item_has, add_item_value);
     if (with) return answer(bus, call, with);
-    const char *what = dbus_message_get_member(call), *token = NULL;
-    if (!strcmp(what, "ProvideXdgActivationToken") && dbus_message_get_args(call, NULL, DBUS_TYPE_STRING, &token, DBUS_TYPE_INVALID)) bloodcast_give_front(token);
-    else if (!strcmp(what, "Activate") || !strcmp(what, "SecondaryActivate")) bloodcast_choose(MENU_OPEN);
-    else if (strcmp(what, "ContextMenu") && strcmp(what, "Scroll")) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    const char *what = dbus_message_get_member(call), *token;
+    if (!strcmp(what, "Activate") || !strcmp(what, "SecondaryActivate")) bloodcast_choose(MENU_OPEN);
+    else if (strcmp(what, "ContextMenu") && strcmp(what, "Scroll") && (strcmp(what, "ProvideXdgActivationToken") || !dbus_message_get_args(call, NULL, DBUS_TYPE_STRING, &token, DBUS_TYPE_INVALID))) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     return answer(bus, call, dbus_message_new_method_return(call));
 }
 

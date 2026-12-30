@@ -44,7 +44,6 @@ test "undoing brings back a link of the user's whose replacement they edited" {
 @tag("mac")
 test "every import can be undone, the last one first" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let states: Vec<str> = [all_files()]
         let _ = imported(ONE_LINK, .Replace)
@@ -68,7 +67,6 @@ test "every import can be undone, the last one first" {
 @tag("mac")
 test "an import that fails leaves the ones before it to be undone" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let _ = imported(ONE_LINK, .Replace)
         let before = all_files()
@@ -86,7 +84,6 @@ test "an import that fails leaves the ones before it to be undone" {
 @tag("mac")
 test "an undo file that makes no sense is never written over" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         for bad in ["{ damaged", "", "{\"version\":3,\"imports\":[]}", "{\"version\":2,\"imports\":[{\"what\":\"x\",\"files\":[{\"name\":\"../x\",\"had\":false,\"before\":\"\",\"after\":\"\"}],\"bound\":[]}]}"] {
             lay_file("import-undo.json", bad)
@@ -104,7 +101,6 @@ test "an undo file that makes no sense is never written over" {
 @tag("mac")
 test "what the first version of the undo file holds can be undone" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         lay_file("snippets/New.md", "new")
         lay_file("import-undo.json", std.json.encode(OldUndoFile { version: 1u64, what: "1 snippet from x.json", files: [ChangedFile { name: "snippets/New.md", had: false, before: "", after: "new" }] }))
@@ -120,7 +116,6 @@ test "what the first version of the undo file holds can be undone" {
 @tag("mac")
 test "aliases and shortcuts go with the snippet or link they are for, and stay with what stays" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         lay_file("bindings.tsv", "snip:Today\t\tctrl+option+t\nsnip:Address\tadr\t\n")
         let p = imported(r#"[{"name":"Greeting","text":"Hi","keyword":"hey"},{"name":"Bye","text":"Bye","keyword":"by"},{"name":"Edited","text":"E","keyword":"ed"},{"name":"Today","text":"T","keyword":"td"}]"#, .Leave)
@@ -142,7 +137,6 @@ test "aliases and shortcuts go with the snippet or link they are for, and stay w
 @tag("mac")
 test "undoing says which file it could not change, and goes on from there" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let before = all_files()
         let p = imported(SNIPPETS, .Replace)
@@ -160,7 +154,6 @@ test "undoing says which file it could not change, and goes on from there" {
 @tag("mac")
 test "undoing twice over after a crash changes nothing more" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let p = imported(SNIPPETS, .Replace)
         lay_file("snippets/Address.md", "edited")
@@ -185,7 +178,6 @@ test "undoing twice over after a crash changes nothing more" {
 @tag("mac")
 test "an import that was cut off can be undone" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let before = all_files()
         let q = previewed(SNIPPETS)
@@ -281,14 +273,7 @@ layer Failing(left: std.sync.Shared<std.sync.Atomic<i64>>, stays: bool): std.sys
 priv fn no_room(path: str) -> std.sys.IoError { std.sys.IoError { path: path.clone(), kind: .Denied } }
 
 /// Everything in the folder but the undo file and what a refused write left hidden.
-priv fn users_files() -> str needs { std.sys.Fs } {
-    let out = ""
-    for dir in [tester(), "${tester()}/snippets"] {
-        let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
-        for e in entries { if !(e.kind is .Dir) && e.name != UNDO_FILE && !e.name.starts_with(".") { out.push("[$dir/${e.name}]${std.sys.Fs.read_text("$dir/${e.name}") ?? "(unreadable)"}") } }
-    }
-    out
-}
+priv fn users_files() -> str needs { std.sys.Fs } { files_where(|name| name != UNDO_FILE && !name.starts_with(".")) }
 
 /// Undo until nothing is left, starting Bloodcast anew each time. Returns what could not be undone.
 priv fn undo_all() -> str needs { std.sys.Fs, std.sys.Env } {
@@ -312,7 +297,6 @@ test "wherever the disk fails, an import is whole or can be undone, and undoing 
         for n in 0..60u64 {
             let reached = true
             provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-                std.sys.Env.Test.set("HOME", "/home/tester")
                 set_up()
                 let before = users_files()
                 let p = previewed(text)
@@ -356,7 +340,6 @@ test "comments the user wrote into a file that the import made stay" {
 @tag("mac")
 test "a snippet comes back even when the whole folder is gone, and a record that makes no sense breaks nothing" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         let p = imported(SNIPPETS, .Replace)
         std.sys.Fs.remove_tree("${tester()}/snippets")?
@@ -379,7 +362,6 @@ test "undoing thousands of links after an edit doesn't hold up the window" {
 @tag("mac")
 test "an old text never comes back under a name that an import brought and takes along" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         // The import itself brings an entry that looks like one an undo put there.
         let p = imported(r#"[{"name":"Sign off","text":"See you"},{"name":"Sign off before import","text":"Bye"}]"#, .Replace)
@@ -396,7 +378,6 @@ test "an old text never comes back under a name that an import brought and takes
 @tag("mac")
 test "of lines that are alike, only the one the import wrote is taken out" {
     provide { std.sys.Env.Test, std.sys.MemFs, Native } {
-        std.sys.Env.Test.set("HOME", "/home/tester")
         set_up()
         lay_file("commands.tsv", "GitHub\tshell\tdate\nGitHub\turl\thttps://github.com/explore\n")
         let p = imported(ONE_LINK, .Replace)

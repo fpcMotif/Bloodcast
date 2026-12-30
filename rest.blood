@@ -22,17 +22,13 @@ pub fn pack(s: State) -> str {
 priv fn cut_line(text: str, at: u64) -> Option<(Vec<str>, u64)> {
     for i in at..text.len() {
         if text.byte(i) != 10u8 { continue }
-        let line = text[at..i].clone()
-        let parts: Vec<str> = []
-        for part in line.split("\t") { parts.push(part.clone()) }
-        return .Some((move parts, i + 1u64))
+        return .Some((text[at..i].clone().split("\t"), i + 1u64))
     }
     .None
 }
 
-priv fn number(text: str) -> Option<i64> {
-    try { .Some(std.text.parse_i64(text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
-}
+priv fn number(text: str) -> Option<i64> { (try std.text.parse_i64(text)).ok() }
+priv fn number_at(parts: Vec<str>, i: u64) -> Option<i64> { if i < parts.len() { number(parts[i]) } else { .Some(0) } }
 
 /// Take over what `pack` wrote. Returns false, and changes nothing, when it is damaged.
 pub fn unpack(mut s: State, text: str) -> bool {
@@ -44,20 +40,12 @@ pub fn unpack(mut s: State, text: str) -> bool {
     if head.0.len() < 4u64 || head.0.len() == 5u64 || head.0.len() > 12u64 { return false }
     let moved: Vec<Moved> = []
     if head.0.len() > 6u64 && !read_moved(head.0[6], mut moved) { return false }
-    let awake: i64 = 0
-    if head.0.len() > 7u64 {
-        let .Some(until) = number(head.0[7]) else { return false }
-        awake = until
-    }
+    let .Some(awake) = number_at(head.0, 7u64) else { return false }
     let timers: Vec<Timer> = []
     if head.0.len() > 8u64 && !read_timers(head.0[8], mut timers) { return false }
     let rung: Vec<Timer> = []
     if head.0.len() > 9u64 && !read_timers(head.0[9], mut rung) { return false }
-    let passed: i64 = 0
-    if head.0.len() > 10u64 {
-        let .Some(left) = number(head.0[10]) else { return false }
-        passed = left
-    }
+    let .Some(passed) = number_at(head.0, 10u64) else { return false }
     let .Some(stamp) = number(head.0[0]) else { return false }
     let .Some(ask_at) = number(head.0[2]) else { return false }
     let at = head.1
@@ -117,12 +105,6 @@ pub fn may_rest(s: State) -> bool {
         && s.binding_edits.len() == 0u64 && !s.habits_dirty
 }
 
-/// Whether something was asked for that needs the palette, Settings or the main loop.
-priv fn called(s: State) -> bool {
-    s.toggle || s.summon || s.pane.show || s.want_quit || s.need_reload || !(s.action is .None) || !(s.pane.action is .None)
-        || s.changed.len() > 0u64
-}
-
 /// Start anew, resting. Comes back when that is not possible, or not now.
 fn renew(s: State) needs { Native } {
     if !may_rest(s) || Native.busy() != 0u64 { return }
@@ -136,89 +118,4 @@ fn carried() -> str needs { Native } {
     let n = Native.carried(mut nothing)
     if n == 0u64 { return "" }
     text_from(n) { mut out => Native.carried(mut out) }
-}
-
-fn watch_key(id: u32, text: str) needs { Native } {
-    let hk = parse_hotkey(text) ?? Hotkey {}
-    let mods = (if hk.cmd { 1u64 } else { 0u64 }) + (if hk.shift { 2u64 } else { 0u64 }) + (if hk.opt { 4u64 } else { 0u64 }) + (if hk.ctrl { 8u64 } else { 0u64 })
-    let _ = Native.watch_key(id.to_u64(), hotkey_code(text, hk).to_u64(), mods)
-}
-
-/// Carry out the shortcut with this number when that takes no window of ours, and say whether it did.
-fn act_resting(mut s: State, pressed: u32) -> bool needs { Native, std.sys.Clock } {
-    let id = HOTKEY_ID
-    for b in s.bindings {
-        if b.shortcut.len() == 0u64 { continue }
-        id += 1u32
-        if id != pressed { continue }
-        let .Some(item) = find_target(s, b.target) else { return false }
-        // Choosing a colour from the screen takes a while, and its answer the main loop.
-        if item.confirm || !(item.action is .Arrange(_) | .Carry(_)) || item.action == Action.Carry(.PickColor) { return false }
-        s.front_app = front_app(true)
-        // Nothing has looked at the clock since the rest began.
-        s.now = wall_seconds()
-        s.utc_offset = Native.utc_offset()
-        if item.action is .Arrange(spot) { arrange(mut s, spot) }
-        if item.action is .Carry(deed) { carry_out(mut s, deed) }
-        s.want_hide = false
-        if s.status_bad { Native.tell(s.status) }
-        s.status = ""
-        s.status_bad = false
-        return true
-    }
-    false
-}
-
-/// Watch the clipboard, the shortcuts and the menu bar icon without a window, until one is needed. Returns
-/// the number of the shortcut that ended the rest, or 0. `apply_hotkeys` gives them the same numbers.
-fn rest(mut s: State) -> u32 needs { ui.WindowHost, Native, std.sys.Clock, std.sys.Fs, std.sys.Env } {
-    sync_menus(s)
-    watch_key(HOTKEY_ID, s.prefs.hotkey)
-    let id = HOTKEY_ID
-    for b in s.bindings {
-        if b.shortcut.len() == 0u64 { continue }
-        id += 1u32
-        watch_key(id, b.shortcut)
-    }
-    let pressed: u32 = 0
-    let asked = false
-    let expired_at = wall_seconds()
-    let acted_at: i64 = 0
-    loop {
-        Native.turn()
-        pressed = Native.pressed_key().to_u32()
-        if Native.reopened() == 1u64 { s.summon = true }
-        poll_menus(mut s)
-        if pressed != 0u32 && act_resting(mut s, pressed) {
-            pressed = 0
-            acted_at = wall_seconds()
-        }
-        if pressed != 0u32 || called(s) { break }
-        let soon = poll_clipboard(mut s)
-        poll_awake(mut s, wall_seconds())
-        // The sound took memory, like the shortcuts below.
-        if poll_timers(mut s, wall_seconds(), false) { acted_at = wall_seconds() }
-        poll_news(mut s, wall_seconds())
-        poll_rates(mut s, wall_seconds())
-        if s.news.asking || s.rates.asking {
-            asked = true
-        } else if asked {
-            // Going online took memory that only a new start gives back.
-            if s.news.failed || s.rates.failed > 0 { asked = false } else { renew(s) }
-        }
-        // So does what moved windows or changed the sound, but more of that may follow.
-        if acted_at > 0 && wall_seconds() - acted_at >= 60 { renew(s) }
-        if s.prefs.clip_hours > 0 && wall_seconds() - expired_at >= 60 {
-            expired_at = wall_seconds()
-            s.now = expired_at
-            expire_clips(mut s)
-        }
-        s.dirty = false
-        let usual = turn_ms(s, false)
-        ui.WindowHost.wait(if soon && usual > TURN_SOON_MS { TURN_SOON_MS } else { usual })
-    }
-    Native.hurry()
-    Native.drop_keys()
-    s.dirty = true
-    pressed
 }

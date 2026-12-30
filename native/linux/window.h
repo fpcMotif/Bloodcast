@@ -65,10 +65,8 @@ struct Window {
     HostEvent events[256];
     uint32_t head, tail;
     bool active;       // Blood wants a tick for each frame
-    bool tick_waits;   // one is on its way
     unsigned tick_timer;
-    uint64_t frames;
-    bool missed;       // a frame came while it could not be shown
+    bool missed;      // a frame came while it could not be shown
 
     ImeCursor ime;
     char preedit[1024], commit[1024];
@@ -98,6 +96,8 @@ xcb_window_t bloodcast_x_helper(void);
 void bloodcast_x_tell(xcb_window_t window, const char *type, uint32_t a, uint32_t b, uint32_t c);
 // Whether the window manager knows `name`, one of `_NET_SUPPORTED`.
 bool bloodcast_x_supports(const char *name);
+uint32_t bloodcast_x_number(xcb_window_t window, const char *name, xcb_atom_t type);
+xcb_window_t bloodcast_x_owner(xcb_atom_t selection);
 bool bloodcast_x_dismissed(void);
 // The display with the pointer, its scale, and what a window there is made of. Whether that can be see-through.
 bool bloodcast_x_place(float *scale, xcb_rectangle_t *on, xcb_visualid_t *visual, uint8_t *depth);
